@@ -829,7 +829,7 @@ function buildHome(homeId){
     texPlane(sc, T.poster('NIGHT\nVIEW', '도심 야경 뷰', '#101a2c', '#5ce1e6'), 4.64, 1.7, -0.4, 0.85, 1.15, -Math.PI/2);
     mirrorPanel(sc, 4.66, 1.5, 1.5, 1.0, 2.1, -Math.PI/2, 0x9aa4b8);
     floorLamp(sc, -4.0, -2.2, '#dfe8ff');
-    meta.spots.push({x:3.75, z:1.5, r:1.35, label:'🪞 거울 보기', action:'mirror'});
+    meta.spots.push({x:3.35, z:1.5, r:1.35, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-2.8, z:0.6, r:1.9, label:'🛏 휴식하기', action:'rest'});
   }
   else if(homeId === 'banpo'){

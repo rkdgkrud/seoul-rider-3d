@@ -349,13 +349,13 @@ T.faceTex = function(opt){
   for(const s of [-1, 1]){
     const ex = cx + s*27;
     x.save(); x.lineCap = 'round'; x.strokeStyle = opt.brow || '#3a2418'; x.globalAlpha = 0.9; x.lineWidth = browW;
-    x.beginPath(); x.moveTo(ex - s*13, 197); x.quadraticCurveTo(ex + s*4, 187, ex + s*19, 195); x.stroke();
+    x.beginPath(); x.moveTo(ex - s*14, 197); x.quadraticCurveTo(ex + s*5, 186, ex + s*22, 195); x.stroke();
     x.restore();
   }
   // eyes
   for(const s of [-1, 1]){
-    const ex = cx + s*27, ey = 225;
-    x.save(); x.translate(ex, ey - 1); x.scale(1.16, 1.16); x.translate(-ex, -(ey - 1));
+    const ex = cx + s*28, ey = 225;
+    x.save(); x.translate(ex, ey - 1); x.scale(1.26, 1.24); x.translate(-ex, -(ey - 1));
     g = x.createRadialGradient(ex, ey - 2, 2, ex, ey - 2, 22);
     g.addColorStop(0, 'rgba(130,70,55,.20)'); g.addColorStop(1, 'rgba(130,70,55,0)');
     x.fillStyle = g; x.fillRect(ex-24, ey-24, 48, 44);
@@ -399,28 +399,28 @@ T.faceTex = function(opt){
   x.fillStyle = 'rgba(120,66,48,.30)';
   x.beginPath(); x.ellipse(cx, 292, 12, 3.4, 0, 0, Math.PI*2); x.fill();
   x.fillStyle = 'rgba(70,35,28,.6)';
-  x.beginPath(); x.ellipse(cx - 6.5, 288.5, 3.0, 1.8, -0.25, 0, Math.PI*2); x.fill();
-  x.beginPath(); x.ellipse(cx + 6.5, 288.5, 3.0, 1.8, 0.25, 0, Math.PI*2); x.fill();
+  x.beginPath(); x.ellipse(cx - 7.5, 288.5, 3.2, 1.9, -0.25, 0, Math.PI*2); x.fill();
+  x.beginPath(); x.ellipse(cx + 7.5, 288.5, 3.2, 1.9, 0.25, 0, Math.PI*2); x.fill();
   // philtrum
   x.fillStyle = 'rgba(140,80,60,.12)'; x.fillRect(cx-1.5, 296, 3, 16);
   // lips
   x.fillStyle = lipC;
   x.beginPath();
-  x.moveTo(cx - 18, 322); x.quadraticCurveTo(cx - 8, 313, cx - 2, 317.5);
-  x.quadraticCurveTo(cx, 319, cx + 2, 317.5); x.quadraticCurveTo(cx + 8, 313, cx + 18, 322);
-  x.quadraticCurveTo(cx, 327, cx - 18, 322); x.closePath(); x.fill();
-  const lg = x.createLinearGradient(0, 322, 0, 342);
+  x.moveTo(cx - 21, 322); x.quadraticCurveTo(cx - 9, 312.5, cx - 2.2, 317.5);
+  x.quadraticCurveTo(cx, 319, cx + 2.2, 317.5); x.quadraticCurveTo(cx + 9, 312.5, cx + 21, 322);
+  x.quadraticCurveTo(cx, 327.5, cx - 21, 322); x.closePath(); x.fill();
+  const lg = x.createLinearGradient(0, 322, 0, 343);
   lg.addColorStop(0, opt.lip2 || '#d98b83'); lg.addColorStop(1, lipC);
   x.fillStyle = lg;
   x.beginPath();
-  x.moveTo(cx - 16, 323); x.quadraticCurveTo(cx, 343, cx + 16, 323);
-  x.quadraticCurveTo(cx, 328, cx - 16, 323); x.closePath(); x.fill();
+  x.moveTo(cx - 19, 323); x.quadraticCurveTo(cx, 344, cx + 19, 323);
+  x.quadraticCurveTo(cx, 328.5, cx - 19, 323); x.closePath(); x.fill();
   // mouth line (gentle smile)
-  x.strokeStyle = 'rgba(92,40,34,.62)'; x.lineWidth = 1.7; x.lineCap = 'round';
-  x.beginPath(); x.moveTo(cx - 18, 320.5); x.quadraticCurveTo(cx - 9, 324.6, cx, 324.2); x.quadraticCurveTo(cx + 9, 324.6, cx + 18, 320.5); x.stroke();
+  x.strokeStyle = 'rgba(92,40,34,.62)'; x.lineWidth = 1.8; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(cx - 21, 320.5); x.quadraticCurveTo(cx - 10, 324.8, cx, 324.4); x.quadraticCurveTo(cx + 10, 324.8, cx + 21, 320.5); x.stroke();
   x.strokeStyle = 'rgba(100,50,40,.35)'; x.lineWidth = 1.4;
-  x.beginPath(); x.moveTo(cx - 18, 320.5); x.lineTo(cx - 20.5, 318.4); x.stroke();
-  x.beginPath(); x.moveTo(cx + 18, 320.5); x.lineTo(cx + 20.5, 318.4); x.stroke();
+  x.beginPath(); x.moveTo(cx - 21, 320.5); x.lineTo(cx - 23.8, 318.2); x.stroke();
+  x.beginPath(); x.moveTo(cx + 21, 320.5); x.lineTo(cx + 23.8, 318.2); x.stroke();
   // lower lip highlight + under-lip shadow
   g = x.createRadialGradient(cx, 331, 1, cx, 331, 9);
   g.addColorStop(0, 'rgba(255,235,230,.5)'); g.addColorStop(1, 'rgba(255,235,230,0)');

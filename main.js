@@ -1248,7 +1248,10 @@ function updateInterior(dt, t){
       A.animateChar(charG, dt, 0, t);
       camInt.position.set(icam.x, icam.y, icam.z);
       camInt.lookAt(G.char.x, 1.76, G.char.z);
-      camInt.fov = U.damp(camInt.fov, 38, 5, dt); camInt.updateProjectionMatrix();
+      // 벽에 막혀 카메라가 가까워지면 FOV를 넓혀 구도를 일정하게 유지
+      const rd = Math.max(0.9, Math.hypot(tx2 - G.char.x, tz2 - G.char.z));
+      const fovT = clamp(2 * Math.atan(Math.tan(19 * Math.PI/180) * 2.32 / rd) * 180 / Math.PI, 22, 74);
+      camInt.fov = U.damp(camInt.fov, fovT, 5, dt); camInt.updateProjectionMatrix();
       I.update(dt, t);
       updateInteriorPrompt(false);
       return;

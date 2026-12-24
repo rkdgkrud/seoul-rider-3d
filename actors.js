@@ -58,8 +58,8 @@ function hairMaterial(color){
 function mkHair(hairMat, style){
   const hg = new THREE.Group();
   // top cap + back/side shell (face stays open)
-  const cap = new THREE.Mesh(HAIR_CAP, hairMat); cap.scale.set(0.2, 0.212, 0.212); cap.position.set(0, 0.006, -0.004); hg.add(cap);
-  const back = new THREE.Mesh(HAIR_BACK, hairMat); back.scale.set(0.204, 0.214, 0.214); back.position.set(0, 0, -0.006); hg.add(back);
+  const cap = new THREE.Mesh(HAIR_CAP, hairMat); cap.scale.set(0.193, 0.212, 0.212); cap.position.set(0, 0.006, -0.004); hg.add(cap);
+  const back = new THREE.Mesh(HAIR_BACK, hairMat); back.scale.set(0.197, 0.214, 0.214); back.position.set(0, 0, -0.006); hg.add(back);
   // bangs locks (fringe) — 눈썹을 살짝 보이게 위로
   const locks = [
     [ 0.000, 0.127, 0.148, 0.098, 0.040, 0.050, 0.30,  0.00,  0.00],
@@ -96,11 +96,11 @@ function mkHair(hairMat, style){
 function mkHead(kind, hairColor, hairStyle){
   const hg = new THREE.Group();
   const head = new THREE.Mesh(HEAD_GEO, faceMat(kind || 'woman'));
-  head.scale.set(0.185, 0.2, 0.195); hg.add(head);
+  head.scale.set(0.178, 0.2, 0.195); hg.add(head);
   const earMat = skinMat(kind);
   for(const s of [-1, 1]){
     const ear = new THREE.Mesh(G.sphereLo, earMat);
-    ear.scale.set(0.034, 0.055, 0.03); ear.position.set(s*0.183, -0.005, -0.008); hg.add(ear);
+    ear.scale.set(0.034, 0.055, 0.03); ear.position.set(s*0.176, -0.005, -0.008); hg.add(ear);
   }
   const hair = mkHair(hairMaterial(hairColor), hairStyle || 'fringe');
   hg.add(hair);
