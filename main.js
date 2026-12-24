@@ -1,0 +1,1299 @@
+/* ===== main.js — 서울 배달 라이더 3D: 게임 루프 · 입력 · UI · 경제 ===== */
+(function(){
+'use strict';
+const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Actors, S = SR.store;
+const $ = id => document.getElementById(id);
+const clamp = U.clamp;
+
+/* ============ 상태 ============ */
+const G = SR.G = {
+  started:false, mode:'title',
+  cash:D.startCash, hunger:D.startHunger, energy:D.startEnergy,
+  timeMin:D.clockStart, day:24,
+  scooterLv:1, boxLv:1,
+  outfit:JSON.parse(JSON.stringify(D.defaultOutfit)),
+  owned:[], homes:[], homeId:null,
+  stats:{deliveries:0, violations:0, stops:0, earned:0, cake:0},
+  buffs:{cine:0, rest:0},
+  sound:true,
+  stocks:{},
+  delivery:null, call:null, callTimer:9,
+  pos:{x:D.startPos.x, z:D.startPos.z, yaw:D.startPos.yaw},
+  char:{x:0, z:0, yaw:0},
+  speed:0, sigKey:null, sigCool:0, stopTimer:0, stopMark:null,
+  carHitCool:0, fading:false, filmOn:false,
+  receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
+  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:''
+};
+
+/* ============ 저장/불러오기 ============ */
+function loadState(){
+  G.cash = S.get('cash', D.startCash);
+  G.hunger = S.get('hunger', D.startHunger);
+  G.energy = S.get('energy', D.startEnergy);
+  G.scooterLv = clamp(S.get('scooterLv', 1), 1, 4);
+  G.boxLv = clamp(S.get('boxLv', 1), 1, 4);
+  const o = S.get('outfit', null);
+  if(o){
+    for(const c of ['jacket','pants','helmet']) if(o[c]) G.outfit[c] = o[c];
+  }
+  G.owned = S.get('owned', []);
+  G.homes = S.get('homes', []);
+  G.homeId = S.get('homeId', null);
+  const st = S.get('stats', null); if(st) Object.assign(G.stats, st);
+  const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; }
+  G.sound = S.get('sound', true);
+  G.day = S.get('day', 24);
+  const pos = S.get('pos', null); if(pos && isFinite(pos.x)) G.pos = pos;
+  // 주식
+  for(const d of D.stocks){
+    const sv = S.get('stock.'+d.id, null);
+    if(sv && isFinite(sv.p) && Array.isArray(sv.hist) && sv.hist.length > 3){
+      G.stocks[d.id] = {p:sv.p, open:sv.open||d.price, hist:sv.hist.slice(-60), q:sv.q||0, avg:sv.avg||0};
+    } else {
+      // 초기 히스토리 생성 (저장 안 함)
+      let seed = 0; for(let i=0;i<d.id.length;i++) seed += d.id.charCodeAt(i);
+      const rnd = ()=>{ seed = (seed*9301+49297)%233280; return seed/233280; };
+      const hist = []; let p = d.price * (0.94 + rnd()*0.1);
+      for(let i=0;i<40;i++){ p = Math.max(100, p * Math.exp(d.drift + d.vol*0.55*(rnd()*2-1))); hist.push(Math.round(p)); }
+      hist[hist.length-1] = d.price;
+      G.stocks[d.id] = {p:d.price, open:d.price, hist:hist, q:0, avg:0};
+    }
+  }
+}
+function saveProfile(){
+  S.set('cash', G.cash); S.set('hunger', Math.round(G.hunger)); S.set('energy', Math.round(G.energy));
+  S.set('scooterLv', G.scooterLv); S.set('boxLv', G.boxLv);
+  S.set('outfit', G.outfit); S.set('owned', G.owned); S.set('homes', G.homes); S.set('homeId', G.homeId);
+  S.set('stats', G.stats); S.set('buffs', {cine:Math.round(G.buffs.cine), rest:Math.round(G.buffs.rest)});
+  S.set('sound', G.sound);
+  S.set('day', G.day);
+  S.set('pos', {x:Math.round(G.pos.x*10)/10, z:Math.round(G.pos.z*10)/10, yaw:Math.round(G.pos.yaw*100)/100});
+}
+function saveStock(id){
+  const s = G.stocks[id]; if(!s) return;
+  S.set('stock.'+id, {p:Math.round(s.p*10)/10, open:s.open, hist:s.hist.map(v=>Math.round(v*10)/10), q:s.q, avg:s.avg});
+}
+function saveAllStocks(){ for(const d of D.stocks) saveStock(d.id); }
+function saveAll(){ saveProfile(); saveAllStocks(); }
+
+/* ============ 렌더러 · 씬 ============ */
+const canvas = $('gl');
+let renderer;
+let lastErr = null;
+const glOpts = [
+  {canvas:canvas, antialias:true, powerPreference:'high-performance'},
+  {canvas:canvas, antialias:false, powerPreference:'default'},
+  {canvas:canvas, antialias:false, preserveDrawingBuffer:false},
+];
+for(const opt of glOpts){
+  try{
+    renderer = new THREE.WebGLRenderer(opt);
+    break;
+  }catch(e){ lastErr = e; }
+}
+if(!renderer){
+  try{
+    const gl1 = canvas.getContext('webgl', {antialias:false}) || canvas.getContext('experimental-webgl', {antialias:false});
+    if(gl1) renderer = new THREE.WebGLRenderer({canvas:canvas, context:gl1});
+  }catch(e){ lastErr = e; }
+}
+if(!renderer){
+  $('loading').textContent = '이 기기(앱 화면)에서는 WebGL 3D가 차단돼 있어요. Safari로 열어 보시거나 캡처를 보내 주세요! (' + (lastErr ? lastErr.message : 'no context') + ')';
+  throw lastErr || new Error('WebGL unavailable');
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+
+const worldScene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(66, window.innerWidth/window.innerHeight, 0.1, 420);
+const titleCam = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 420);
+const camInt = I.cam;
+
+W.build(worldScene);
+const scooter = A.buildScooter(); worldScene.add(scooter);
+const charG = A.buildChar(); worldScene.add(charG); charG.visible = false;
+
+function refreshLooks(){
+  A.applyScooterLook(scooter, G.scooterLv, G.boxLv);
+  A.applyRiderOutfit(scooter, G.outfit);
+  A.applyCharOutfit(charG, G.outfit);
+}
+
+/* 카메라 상태 */
+const chase = {x:0, y:4, z:30, yaw:Math.PI, init:false};
+const icam = {x:0, y:2.4, z:8, lookX:0, lookY:1.2, lookZ:0, init:false};
+
+function onResize(){
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  for(const c of [cam, titleCam, camInt]){ c.aspect = w/h; c.updateProjectionMatrix(); }
+}
+window.addEventListener('resize', onResize);
+
+/* ============ UI 헬퍼 ============ */
+function toast(msg, kind, ms){
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' '+kind : '');
+  el.innerHTML = msg;
+  box.appendChild(el);
+  while(box.children.length > 4) box.removeChild(box.firstChild);
+  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 380); }, ms || 2300);
+}
+function flash(){
+  const f = $('flash'); f.classList.add('on');
+  setTimeout(()=>f.classList.remove('on'), 380);
+}
+function openSheet(title, html, sheetId){
+  $('sheetTitle').textContent = title;
+  $('sheetBody').innerHTML = html;
+  $('sheetWrap').classList.remove('hidden');
+  G.sheetId = sheetId || null;
+  $('sheetBody').scrollTop = 0;
+  const s = SR.Audio; s.sfx('tap');
+}
+function closeSheet(){
+  $('sheetWrap').classList.add('hidden');
+  G.sheetId = null;
+}
+function sheetOpen(){ return !$('sheetWrap').classList.contains('hidden'); }
+
+/* ============ HUD ============ */
+const hudEls = {
+  clock:$('hClock'), date:$('hDate'), cash:$('hCash'), sub:$('hSub'), hunger:$('gHunger'), energy:$('gEnergy'),
+  call:$('callCard'), route:$('routeChip'), receipt:$('receipt'), buffs:$('buffs'), modePill:$('modePill'), modeLabel:$('modeLabel')
+};
+function updateHUD(){
+  const tm = Math.floor(G.timeMin) % 1440;
+  hudEls.clock.textContent = String(Math.floor(tm/60)).padStart(2,'0') + ':' + String(tm%60).padStart(2,'0');
+  hudEls.date.textContent = (G.day===24?'12/24':'12/'+(G.day%31||1));
+  hudEls.cash.textContent = U.won(G.cash);
+  const rating = Math.max(3.5, 5 - G.stats.violations*0.1).toFixed(1);
+  hudEls.sub.textContent = '배달 ' + G.stats.deliveries + '건 · ★' + rating;
+  hudEls.hunger.style.width = clamp(G.hunger,0,100) + '%';
+  hudEls.energy.style.width = clamp(G.energy,0,100) + '%';
+  // buffs
+  let bh = '';
+  if(G.buffs.cine > 0) bh += '<div class="buff">🍿 영화 버프 ' + U.mmss(G.buffs.cine) + ' · 속도+10%</div>';
+  if(G.buffs.rest > 0) bh += '<div class="buff">🌅 휴식 버프 ' + U.mmss(G.buffs.rest) + ' · 속도+5%</div>';
+  const bkey = Math.ceil(G.buffs.cine) + '|' + Math.ceil(G.buffs.rest);
+  if(hudEls.buffs.dataset.k !== bkey){ hudEls.buffs.innerHTML = bh; hudEls.buffs.dataset.k = bkey; }
+  // route
+  const d = G.delivery;
+  if(d && G.mode !== 'interior'){
+    hudEls.route.classList.remove('hidden');
+    const tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
+    const cx = G.mode==='drive' ? G.pos.x : G.char.x, cz = G.mode==='drive' ? G.pos.z : G.char.z;
+    const dist = U.dist(cx, cz, tx, tz);
+    const tag = $('routeTag');
+    if(d.stage==='pickup'){ tag.textContent = '픽업'; tag.className = 'route-tag'; $('routeName').textContent = d.store.name; }
+    else if(d.cake){ tag.textContent = '🎂 케이크'; tag.className = 'route-tag cake'; $('routeName').textContent = d.drop.name; }
+    else { tag.textContent = '배달'; tag.className = 'route-tag drop'; $('routeName').textContent = d.drop.name; }
+    $('routeDist').textContent = Math.round(dist) + 'm';
+    if(d.cake && d.stage==='drop' && d.deadline != null){
+      $('routeDist').textContent = Math.round(dist) + 'm · ⏱' + U.mmss(d.deadline - nowT);
+    }
+    const bearing = Math.atan2(tx - cx, tz - cz);
+    const camYaw = G.mode==='drive' ? G.pos.yaw : chase.yaw;
+    const rel = U.angDiff(camYaw, bearing);
+    $('routeArrow').style.transform = 'rotate(' + (-rel) + 'rad)';
+  } else {
+    hudEls.route.classList.add('hidden');
+  }
+}
+
+/* ============ 미니맵 레이더 ============ */
+const radar = $('radar'), rctx = radar.getContext('2d');
+let radarT = 0;
+function drawRadar(){
+  const S1 = 168/108, cx = 84, cy = 84;
+  rctx.clearRect(0,0,168,168);
+  rctx.save();
+  rctx.beginPath(); rctx.arc(84,84,82,0,Math.PI*2); rctx.clip();
+  rctx.fillStyle = 'rgba(6,10,24,0.5)'; rctx.fillRect(0,0,168,168);
+  const sx = x => cx + x*S1, sz = z => cy + z*S1;
+  // roads
+  rctx.strokeStyle = 'rgba(120,150,230,0.34)'; rctx.lineWidth = D.roadHalf*2*S1;
+  for(const r of D.roads){
+    rctx.beginPath(); rctx.moveTo(sx(r), 0); rctx.lineTo(sx(r), 168); rctx.stroke();
+    rctx.beginPath(); rctx.moveTo(0, sz(r)); rctx.lineTo(168, sz(r)); rctx.stroke();
+  }
+  // buildings
+  rctx.fillStyle = 'rgba(160,180,255,0.13)';
+  for(const c of W.colliders){
+    rctx.fillRect(sx(c.x1), sz(c.z1), (c.x2-c.x1)*S1, (c.z2-c.z1)*S1);
+  }
+  // dept highlight
+  rctx.fillStyle = 'rgba(255,209,102,0.35)'; rctx.fillRect(sx(9), sz(-31), 22*S1, 22*S1);
+  // plaza tree
+  rctx.fillStyle = 'rgba(94,230,168,0.55)'; rctx.beginPath(); rctx.arc(sx(-20), sz(17.5), 4.5, 0, Math.PI*2); rctx.fill();
+  // portals
+  for(const p of D.portals){ rctx.fillStyle = p.color; rctx.beginPath(); rctx.arc(sx(p.x), sz(p.z), 3.2, 0, Math.PI*2); rctx.fill(); }
+  // cars
+  rctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for(const c of W.cars){ rctx.beginPath(); rctx.arc(sx(c.g.position.x), sz(c.g.position.z), 1.8, 0, Math.PI*2); rctx.fill(); }
+  // delivery target
+  if(G.delivery && G.mode !== 'interior'){
+    const d = G.delivery, tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
+    const colr = d.stage==='pickup' ? '#ffd166' : (d.cake ? '#ff7eb6' : '#5ee6a8');
+    const pulse = 5 + Math.sin(nowT*6)*2.5;
+    rctx.strokeStyle = colr; rctx.lineWidth = 2;
+    rctx.beginPath(); rctx.arc(sx(tx), sz(tz), pulse, 0, Math.PI*2); rctx.stroke();
+    rctx.fillStyle = colr; rctx.beginPath(); rctx.arc(sx(tx), sz(tz), 3.4, 0, Math.PI*2); rctx.fill();
+  }
+  // parked scooter when on foot
+  if(G.mode === 'foot'){
+    rctx.fillStyle = '#5ce1e6'; rctx.beginPath(); rctx.arc(sx(G.pos.x), sz(G.pos.z), 3.2, 0, Math.PI*2); rctx.fill();
+  }
+  // player
+  let px, pz, pyaw;
+  if(G.mode === 'drive'){ px = G.pos.x; pz = G.pos.z; pyaw = G.pos.yaw; }
+  else if(G.mode === 'foot'){ px = G.char.x; pz = G.char.z; pyaw = G.char.yaw; }
+  else if(G.mode === 'interior' && I.active){
+    px = G.lastPortal ? G.lastPortal.x : 0; pz = G.lastPortal ? G.lastPortal.z : 0; pyaw = 0;
+  }
+  if(px != null){
+    rctx.save(); rctx.translate(sx(px), sz(pz)); rctx.rotate(Math.PI - pyaw);
+    rctx.fillStyle = '#ffffff'; rctx.strokeStyle = '#ff4d8d'; rctx.lineWidth = 2;
+    rctx.beginPath(); rctx.moveTo(0,-7); rctx.lineTo(5,6); rctx.lineTo(0,3); rctx.lineTo(-5,6); rctx.closePath(); rctx.fill(); rctx.stroke();
+    rctx.restore();
+  }
+  rctx.restore();
+  // N marker
+  rctx.fillStyle = 'rgba(255,255,255,.55)'; rctx.font = '700 15px "Barlow Condensed", sans-serif'; rctx.textAlign='center'; rctx.fillText('N', 84, 16);
+}
+
+/* ============ 도크 (실내 매장 하단 바) ============ */
+function hideDock(){
+  $('dock').classList.add('hidden'); document.body.classList.remove('dock-on'); G.dockOn = false;
+}
+function showDock(){
+  const a = I.active; if(!a || !a.dock) return hideDock();
+  const dk = a.dock;
+  let cards = [];
+  const cashNow = ()=>G.cash;
+  const outfitLabel = {jacket:'자켓', pants:'팬츠', helmet:'헬멧'};
+  if(dk.kind === 'clothes'){
+    const items = D.outfits.filter(o=>o.floor===dk.floor);
+    $('dockTitle').textContent = '🛍 ' + D.floors[dk.floor].label + ' ' + D.floors[dk.floor].short + ' — 탭해서 바로 입어보기';
+    for(const it of items){
+      const using = G.outfit[it.cat].id === it.id;
+      const owned = G.owned.includes(it.id);
+      const poor = !owned && G.cash < it.price;
+      cards.push('<button class="dcard' + (using?' using':owned?' owned':'') + (poor?' poor':'') + '" data-act="outfit" data-id="' + it.id + '">'
+        + '<div class="dc-top"><span class="sw" style="background:' + it.color + '"></span><span class="nm">' + it.name + '</span></div>'
+        + '<div class="fx">' + outfitLabel[it.cat] + ' · ' + it.desc + '</div>'
+        + '<div class="pr">' + (using ? '착용 중' : owned ? '보유 · 탭해서 착용' : U.won(it.price)) + '</div></button>');
+    }
+  } else if(dk.kind === 'tuning'){
+    $('dockTitle').textContent = '🔧 라이더 튜닝샵 — 업그레이드';
+    const sl = D.scooterLevels[G.scooterLv-1], ns = D.scooterLevels[G.scooterLv];
+    cards.push('<button class="dcard' + (ns && G.cash < ns.price ? ' poor' : '') + (ns?'':' using') + '" data-act="upSpeed">'
+      + '<div class="dc-top"><span class="ic">⚡</span><span class="nm">스쿠터 속도 Lv.' + sl.lv + (ns ? ' → Lv.' + ns.lv : ' MAX') + '</span></div>'
+      + '<div class="fx">' + (ns ? ('최고속도 ' + sl.max + ' → ' + ns.max + ' m/s<br>' + ns.name) : ('최고속도 ' + sl.max + ' m/s · 최고 등급!')) + '</div>'
+      + '<div class="pr">' + (ns ? U.won(ns.price) : 'MAX') + '</div></button>');
+    const bl = D.boxLevels[G.boxLv-1], nb = D.boxLevels[G.boxLv];
+    cards.push('<button class="dcard' + (nb && G.cash < nb.price ? ' poor' : '') + (nb?'':' using') + '" data-act="upBox">'
+      + '<div class="dc-top"><span class="ic">📦</span><span class="nm">배달통 Lv.' + bl.lv + (nb ? ' → Lv.' + nb.lv : ' MAX') + '</span></div>'
+      + '<div class="fx">' + (nb ? ('배달 보상 +' + Math.round((nb.mul-1)*100) + '%<br>' + nb.name) : ('보상 +' + Math.round((bl.mul-1)*100) + '% · 최고 등급!')) + '</div>'
+      + '<div class="pr">' + (nb ? U.won(nb.price) : 'MAX') + '</div></button>');
+  } else if(dk.kind === 'cinema'){
+    $('dockTitle').textContent = '🎬 10F 시네마 — 상영 중';
+    const c = D.cinema;
+    cards.push('<button class="dcard' + (G.cash < c.price ? ' poor' : '') + '" style="width:160px" data-act="film">'
+      + '<div class="dc-top"><span class="ic">🎟️</span><span class="nm">' + c.title + '<br><small style="opacity:.65;font-weight:600">상영시간 ' + c.dur + '초 · 팝콘+콜라</small></span></div>'
+      + '<div class="fx">' + c.fx + '<br>' + c.buffText + '</div>'
+      + '<div class="pr">' + U.won(c.price) + '</div></button>');
+  } else if(dk.kind === 'restaurant'){
+    $('dockTitle').textContent = '🍜 명동칼국수 — 메뉴 (탭해서 주문)';
+    for(const it of D.restaurant.menu){
+      cards.push('<button class="dcard' + (G.cash < it.price ? ' poor' : '') + '" data-act="eat" data-id="' + it.id + '">'
+        + '<div class="dc-top"><span class="ic">' + it.ic + '</span><span class="nm">' + it.name + '</span></div>'
+        + '<div class="fx">' + it.fx + '</div>'
+        + '<div class="pr">' + U.won(it.price) + '</div></button>');
+    }
+  } else {
+    const list = D.docks[dk.kind] || [];
+    $('dockTitle').textContent = '🛍 ' + D.floors[a.floor].label + ' ' + D.floors[a.floor].short + ' — 탭해서 구매';
+    for(const it of list){
+      cards.push('<button class="dcard' + (G.cash < it.price ? ' poor' : '') + '" data-act="consume" data-id="' + it.id + '" data-kind="' + dk.kind + '">'
+        + '<div class="dc-top"><span class="ic">' + it.ic + '</span><span class="nm">' + it.name + '</span></div>'
+        + '<div class="fx">' + it.fx + '</div>'
+        + '<div class="pr">' + (it.price === 0 ? '무료' : U.won(it.price)) + '</div></button>');
+    }
+  }
+  $('dockList').innerHTML = cards.join('');
+  $('dock').classList.remove('hidden');
+  document.body.classList.add('dock-on'); G.dockOn = true;
+}
+
+/* ============ 시트: 엘리베이터 ============ */
+function openElevator(){
+  if(!I.active || I.active.type !== 'dept') return;
+  const cur = I.active.floor;
+  let h = '<div class="sec-title">신명백화점 · 1F~13F · B1</div><div class="elev-grid">';
+  for(const f of D.floorOrder){
+    const fl = D.floors[f];
+    h += '<button class="elev-b' + (f===cur?' now':'') + '" data-floor="' + f + '"><b>' + fl.label + '</b><span>' + fl.short + '</span></button>';
+  }
+  h += '</div><div class="note">🛗 가고 싶은 층을 누르면 바로 이동해요. 2~5F 의류 매장에서 옷을 사서 바로 갈아입고, 10F 영화관에서 영화도 보고, B1에서 스쿠터를 튜닝하세요!</div>';
+  openSheet('🛗 엘리베이터', h, 'elevator');
+}
+function goFloor(f){
+  const oldA = I.active; if(!oldA || oldA.type !== 'dept') return;
+  if(f === oldA.floor) return closeSheet();
+  SR.Audio.sfx('warp');
+  oldA.scene.remove(charG);
+  const meta = I.show('dept:' + f);
+  meta.scene.add(charG);
+  enterInteriorCommon(meta);
+  closeSheet();
+  toast('🛗 ' + D.floors[f].label + ' ' + D.floors[f].name + ' 도착!', 'gold');
+}
+
+/* ============ 시트: 부동산 ============ */
+function openHomes(){
+  let h = '<div class="sec-title">매물 5곳 — 고시원부터 성수 트리마제까지</div>';
+  for(const hm of D.homes){
+    const owned = G.homes.includes(hm.id), cur = G.homeId === hm.id;
+    h += '<div class="home-card' + (cur?' current':owned?' owned':'') + '">'
+      + '<div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0"><div class="h-nm">' + hm.name + (cur?' <small style="color:var(--gold);font-size:10px"> · 거주 중</small>':owned?' <small style="color:var(--mint);font-size:10px"> · 보유</small>':'') + '</div>'
+      + '<div class="h-spec">' + hm.spec + '</div></div><div class="h-price">' + (owned?'보유':U.won(hm.price)) + '</div></div>'
+      + '<div class="h-btns">'
+      + (owned
+          ? '<button class="btn mint" data-home-enter="' + hm.id + '">🚪 입장해서 구경</button>'
+          : '<button class="btn buy" data-home-buy="' + hm.id + '"' + (G.cash < hm.price ? ' disabled' : '') + '>💰 ' + U.won(hm.price) + ' 구매</button><button class="btn ghost" data-home-preview="' + hm.id + '">모델하우스 구경</button>')
+      + '</div></div>';
+  }
+  h += '<div class="note">🏠 보유한 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 회복되고 아침이 돼요. 구매 전에도 모델하우스로 모든 집을 미리 구경할 수 있어요.</div>';
+  openSheet('🏢 한빛부동산', h, 'homes');
+}
+function refreshHomesIfOpen(){ if(G.sheetId === 'homes') openHomes(); }
+function enterHome(homeId, owned){
+  const meta = I.show('home:' + homeId);
+  if(!meta) return;
+  G.homePreview = !owned;
+  meta.scene.add(charG);
+  enterInteriorCommon(meta);
+  closeSheet();
+  toast((owned ? '🏠 ' : '🏡 모델하우스 · ') + D.homes.find(x=>x.id===homeId).name + (owned ? ' 입장!' : ' 구경 중 (휴식은 구매 후)'), owned ? 'good' : 'gold');
+}
+
+/* ============ 시트: 주식 ============ */
+function stockChg(id){ const s = G.stocks[id]; return (s.p - s.open) / s.open * 100; }
+function drawSpark(cv, hist, color){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  const W0 = 128, H0 = 60;
+  if(cv.width !== W0*dpr){ cv.width = W0*dpr; cv.height = H0*dpr; }
+  const x = cv.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,W0,H0);
+  if(!hist || hist.length < 2) return;
+  let mn = Math.min.apply(null, hist), mx = Math.max.apply(null, hist); const pad = (mx-mn)*0.12 || 1; mn -= pad; mx += pad;
+  x.beginPath();
+  hist.forEach((v,i)=>{ const px = i/(hist.length-1)*W0, py = H0 - (v-mn)/(mx-mn)*(H0-6) - 3; if(i===0) x.moveTo(px,py); else x.lineTo(px,py); });
+  x.strokeStyle = color; x.lineWidth = 1.8; x.lineJoin='round'; x.stroke();
+  x.lineTo(W0, H0); x.lineTo(0, H0); x.closePath();
+  x.fillStyle = color + '22'; x.fill();
+}
+function drawBigChart(cv, hist, color, avg){
+  const cw = cv.clientWidth || 320, ch = 132, dpr = Math.min(window.devicePixelRatio||1, 2);
+  cv.width = cw*dpr; cv.height = ch*dpr;
+  const x = cv.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,cw,ch);
+  if(!hist || hist.length < 2) return;
+  let mn = Math.min.apply(null, hist), mx = Math.max.apply(null, hist);
+  if(avg && avg>0){ mn = Math.min(mn, avg); mx = Math.max(mx, avg); }
+  const pad = (mx-mn)*0.12 || 1; mn -= pad; mx += pad;
+  // grid
+  x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1;
+  for(let i=0;i<4;i++){ const gy = 8 + i*(ch-16)/3; x.beginPath(); x.moveTo(0,gy); x.lineTo(cw,gy); x.stroke(); }
+  // avg line
+  if(avg && avg>0){ const ay = ch - (avg-mn)/(mx-mn)*(ch-10) - 5; x.strokeStyle='rgba(255,209,102,.55)'; x.setLineDash([5,4]); x.beginPath(); x.moveTo(0,ay); x.lineTo(cw,ay); x.stroke(); x.setLineDash([]); x.fillStyle='rgba(255,209,102,.85)'; x.font='600 10px Pretendard, sans-serif'; x.fillText('내 평균 '+U.fmt(avg)+'원', 4, ay-3); }
+  // area + line
+  const pts = hist.map((v,i)=>[i/(hist.length-1)*cw, ch - (v-mn)/(mx-mn)*(ch-10) - 5]);
+  x.beginPath(); pts.forEach((p,i)=> i===0?x.moveTo(p[0],p[1]):x.lineTo(p[0],p[1]));
+  x.strokeStyle = color; x.lineWidth = 2.4; x.lineJoin = 'round'; x.stroke();
+  x.lineTo(cw, ch); x.lineTo(0, ch); x.closePath();
+  const gr = x.createLinearGradient(0,0,0,ch); gr.addColorStop(0, color+'44'); gr.addColorStop(1, color+'00'); x.fillStyle = gr; x.fill();
+  const last = pts[pts.length-1];
+  x.fillStyle = color; x.beginPath(); x.arc(last[0]-3, last[1], 4, 0, Math.PI*2); x.fill();
+  x.fillStyle='#fff'; x.beginPath(); x.arc(last[0]-3, last[1], 1.8, 0, Math.PI*2); x.fill();
+  // price range labels
+  x.fillStyle='rgba(255,255,255,.4)'; x.font='600 10px "Barlow Condensed", Pretendard, sans-serif';
+  x.fillText(U.fmt(mx), 4, 12); x.fillText(U.fmt(mn), 4, ch-4);
+}
+function openStocks(){
+  if(!G.selStock) G.selStock = D.stocks[0].id;
+  openSheet('📈 주식 앱', '(주식 시세를 불러오는 중...)', 'stocks');
+  renderStocks();
+  if(!stockTimerId) stockTimerId = setInterval(()=>{ if(G.sheetId === 'stocks') renderStocks(); }, 700);
+}
+let stockTimerId = null;
+function renderStocks(){
+  if(G.sheetId !== 'stocks') return;
+  const body = $('sheetBody');
+  let h = '<div class="sec-title">실시간 허구 종목 6선 · 내 현금 <b style="color:var(--gold)">' + U.won(G.cash) + '</b></div>';
+  let totalVal = 0;
+  for(const d of D.stocks){
+    const s = G.stocks[d.id]; const ch = stockChg(d.id); const cls = ch >= 0 ? 'up' : 'down';
+    totalVal += s.p * s.q;
+    h += '<div class="stock-row' + (G.selStock===d.id?' sel':'') + '" data-stock="' + d.id + '">'
+      + '<div class="s-ic" style="background:' + d.color + '33;color:' + d.color + '">' + d.icon + '</div>'
+      + '<div class="s-mid"><div class="s-nm">' + d.name + (s.q>0?' <small style="color:var(--gold);font-weight:700;font-size:10px">' + s.q + '주 보유</small>':'') + '</div><div class="s-sub">' + d.desc + '</div></div>'
+      + '<canvas class="spark" data-spark="' + d.id + '"></canvas>'
+      + '<div><div class="s-px">' + U.fmt(s.p) + '</div><div class="s-ch ' + cls + '">' + (ch>=0?'▲ +':'▼ ') + ch.toFixed(2) + '%</div></div></div>';
+  }
+  // detail
+  const sel = D.stocks.find(x=>x.id===G.selStock) || D.stocks[0];
+  const ss = G.stocks[sel.id]; const ch = stockChg(sel.id); const cls = ch>=0?'up':'down';
+  const pnl = ss.q>0 ? (ss.p - ss.avg) * ss.q : 0;
+  const qtyLabel = G.tradeMode==='buy' ? '매수' : '매도';
+  h += '<div class="stock-detail">'
+    + '<div class="sd-head"><div><div class="nm">' + sel.icon + ' ' + sel.name + '</div><div style="font-size:10.5px;color:var(--muted)">' + sel.desc + '</div></div>'
+    + '<div style="text-align:right"><div class="px">' + U.fmt(ss.p) + '<small style="font-size:13px;color:var(--muted)">원</small></div><div class="sd-ch ' + cls + '">' + (ch>=0?'▲ +':'▼ ') + ch.toFixed(2) + '%</div></div></div>'
+    + '<canvas id="sdChart"></canvas>'
+    + '<div class="sd-hold"><span>보유 <b>' + ss.q + '주</b> · 평균단가 <b>' + (ss.q>0?U.fmt(ss.avg)+'원':'-') + '</b></span><span>평가손익 <b class="' + (pnl>=0?'up':'down') + '">' + (pnl>=0?'+':'') + U.won(pnl) + '</b></span></div>'
+    + '<div class="qty-row">'
+    + [1,5,10,'max'].map(q=>'<button class="qty-chip' + (G.tradeQty===q?' on':'') + '" data-qty="' + q + '">' + (q==='max'?'최대':q+'주') + '</button>').join('')
+    + '</div>'
+    + '<div class="trade-row"><button class="btn buy" id="btnBuy">매수</button><button class="btn gold" id="btnSell">매도</button></div>'
+    + '<div class="note" style="padding:8px 2px 0">총 보유 주식 평가액 <b style="color:var(--txt)">' + U.won(totalVal) + '</b> · 주식은 허구 종목이며 2초마다 시세가 변해요.</div>'
+    + '</div>';
+  body.innerHTML = h;
+  // sparklines + big chart
+  for(const d of D.stocks){ const cv = body.querySelector('canvas[data-spark="' + d.id + '"]'); if(cv) drawSpark(cv, G.stocks[d.id].hist, d.color); }
+  const big = $('sdChart'); if(big) drawBigChart(big, ss.hist, sel.color, ss.q>0 ? ss.avg : 0);
+}
+function getQty(id, mode){
+  const s = G.stocks[id];
+  if(G.tradeQty === 'max') return mode==='buy' ? Math.floor(G.cash / s.p) : s.q;
+  return G.tradeQty;
+}
+function tradeStock(id, mode){
+  const s = G.stocks[id], d = D.stocks.find(x=>x.id===id);
+  const qty = getQty(id, mode);
+  if(qty <= 0){ toast(mode==='buy' ? '현금이 부족해 1주도 못 사요' : '보유한 주식이 없어요', 'warn'); SR.Audio.sfx('err'); return; }
+  const amount = Math.round(qty * s.p);
+  if(mode === 'buy'){
+    G.cash -= amount; const newQ = s.q + qty; s.avg = (s.avg*s.q + amount) / newQ; s.q = newQ;
+    toast('📈 ' + d.name + ' ' + qty + '주 매수 · ' + U.won(amount), 'good'); SR.Audio.sfx('buy');
+  } else {
+    G.cash += amount; s.q -= qty; if(s.q <= 0){ s.q = 0; s.avg = 0; }
+    toast('💰 ' + d.name + ' ' + qty + '주 매도 · +' + U.won(amount), 'gold'); SR.Audio.sfx('cash');
+  }
+  saveProfile(); saveStock(id);
+  renderStocks();
+}
+function tickStocks(){
+  for(const d of D.stocks){
+    const s = G.stocks[d.id];
+    let ret = d.drift + d.vol * 0.55 * U.gauss();
+    if(Math.random() < 0.018) ret += (Math.random()<0.5?-1:1) * d.vol * 2.4;
+    s.p = Math.max(500, Math.round(s.p * Math.exp(ret)));
+    s.hist.push(s.p); if(s.hist.length > 60) s.hist.shift();
+  }
+}
+
+/* ============ 모드 전환 ============ */
+function showHUD(on){ $('hud').classList.toggle('hidden', !on); $('controls').classList.toggle('hidden', !on); }
+function enterInteriorCommon(meta){
+  G.mode = 'interior';
+  if(charG.parent !== meta.scene){ if(charG.parent) charG.parent.remove(charG); meta.scene.add(charG); }
+  charG.visible = true;
+  const sp = meta.spawn;
+  charG.position.set(sp.x, 0, sp.z); charG.rotation.y = sp.yaw;
+  G.char.x = sp.x; G.char.z = sp.z; G.char.yaw = sp.yaw;
+  icam.init = false;
+  scooter.visible = false;
+  W.setBeacon(null);
+  hudEls.modePill.classList.remove('hidden');
+  hudEls.modeLabel.textContent = meta.title;
+  $('bAccel').classList.add('hidden'); $('bBrake').classList.add('hidden');
+  $('bAction').classList.add('hidden');
+  $('bShop').classList.toggle('hidden', !meta.shop);
+  if(meta.shop) $('bShop').textContent = meta.shop.label;
+  $('bElev').classList.toggle('hidden', !(meta.type === 'dept'));
+  hudEls.receipt.classList.add('hidden'); G.receiptTimer = 0;
+  G.promptSpot = null; G.promptKey = '';
+  if(meta.dock) showDock(); else hideDock();
+  G.filmOn = false; $('filmBar').classList.add('hidden');
+  if(meta.autoSheet === 'homes') setTimeout(()=>{ if(G.mode==='interior' && I.active === meta) openHomes(); }, 350);
+  SR.Audio.engine(0, false);
+  updateInteriorPrompt(true);
+}
+function enterPortal(def){
+  if(G.mode !== 'foot') return;
+  SR.Audio.sfx('warp');
+  G.lastPortal = def;
+  if(def.id === 'dept'){ const meta = I.show('dept:1'); enterInteriorCommon(meta); toast('🏬 신명백화점 1F 로비 · 🛗 버튼으로 13층까지!', 'gold'); }
+  else if(def.id === 'restaurant'){ enterInteriorCommon(I.show('restaurant')); toast('🍜 명동칼국수에 오신 걸 환영해요!', 'gold'); }
+  else if(def.id === 'realty'){ enterInteriorCommon(I.show('realty')); toast('🏢 한빛부동산 · 매물을 둘러보세요', 'gold'); }
+  saveProfile();
+}
+function exitInterior(){
+  const meta = I.active; if(!meta) return;
+  if(I.film.on){ I.stopFilm(); $('filmBar').classList.add('hidden'); G.filmOn = false; }
+  document.body.classList.remove('filming');
+  I.hide();
+  meta.scene.remove(charG);
+  worldScene.add(charG);
+  scooter.visible = true;
+  hideDock(); closeSheet();
+  hudEls.modePill.classList.add('hidden');
+  $('bShop').classList.add('hidden'); $('bRest').classList.add('hidden'); $('bElev').classList.add('hidden');
+  $('bAction').classList.remove('hidden');
+  $('bAccel').classList.remove('hidden'); $('bBrake').classList.remove('hidden');
+  const ex = meta.exit || {x:15, z:8.6, yaw:0};
+  G.mode = 'foot';
+  G.char.x = ex.x; G.char.z = ex.z; G.char.yaw = ex.yaw;
+  charG.position.set(ex.x, groundY(ex.x, ex.z), ex.z); charG.rotation.y = ex.yaw;
+  chase.yaw = ex.yaw; chase.init = false;
+  $('bInterior').classList.add('hidden');
+  // 스쿠터가 멀리 있으면 근처로 가져와 둔다 (건물 밖)
+  if(U.dist(G.pos.x, G.pos.z, ex.x, ex.z) > 30){
+    G.pos.x = ex.x + Math.sin(ex.yaw)*2.2; G.pos.z = ex.z + Math.cos(ex.yaw)*2.2; G.pos.yaw = ex.yaw; G.speed = 0;
+    // 충돌 보정
+    const o = {x:G.pos.x, z:G.pos.z}; W.resolve(o, 0.7); G.pos.x = o.x; G.pos.z = o.z;
+  }
+  SR.Audio.sfx('tap');
+  saveProfile();
+}
+
+/* ============ 실내 걷기 & 영화 ============ */
+function updateInteriorPrompt(force){
+  const a = I.active; if(!a || G.mode !== 'interior') return;
+  const sp = I.nearestSpot(G.char.x, G.char.z);
+  const key = sp ? sp.action + '|' + sp.label : '';
+  if(!force && key === G.promptKey) return;
+  G.promptKey = key;
+  const btn = $('bInterior');
+  if(sp && !I.film.on){
+    btn.textContent = sp.label; btn.classList.remove('hidden');
+  } else btn.classList.add('hidden');
+  G.promptSpot = sp;
+}
+function doSpotAction(sp){
+  if(!sp) return;
+  SR.Audio.sfx('tap');
+  if(sp.action === 'elev') openElevator();
+  else if(sp.action === 'homes') openHomes();
+  else if(sp.action === 'dock'){ if(G.dockOn){ hideDock(); } else showDock(); }
+  else if(sp.action === 'rest') restAtHome();
+}
+function restAtHome(){
+  const a = I.active; if(!a || a.type !== 'home') return;
+  if(!G.homes.includes(a.homeId)){
+    toast('🏡 모델하우스에서는 쉴 수 없어요. 마음에 들면 구매 후 입주하세요!', 'warn');
+    return;
+  }
+  if(G.fading) return;
+  G.fading = true;
+  const fade = $('fade'), ft = $('fadeText');
+  ft.innerHTML = a.homeId === 'goshiwon' ? '💤 좁아도 내 침대…<br>꿈나라로' : (a.homeId === 'trimage' ? '👑 펜트하우스의 밤…<br>꿈나라로' : '💤 꿈나라로…');
+  fade.classList.add('on');
+  SR.Audio.sfx('chime');
+  setTimeout(()=>{
+    G.energy = 100; G.hunger = clamp(G.hunger + 12, 0, 100);
+    G.buffs.rest = 300; G.timeMin = 8*60; G.day += 1;
+    saveProfile();
+    setTimeout(()=>{
+      fade.classList.remove('on');
+      G.fading = false;
+      toast('🌅 푹 잤다! 기력 100 · 5분간 이동속도 +5%', 'good', 3200);
+    }, 900);
+  }, 1100);
+}
+function startFilm(){
+  if(G.cash < D.cinema.price){ toast('현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  if(!I.active || !I.active.film) return;
+  G.cash -= D.cinema.price; saveProfile();
+  G.filmOn = true;
+  I.startFilm();
+  hideDock(); closeSheet();
+  document.body.classList.add('filming');
+  $('filmBar').classList.remove('hidden');
+  hudEls.modePill.classList.add('hidden');
+  $('bInterior').classList.add('hidden'); $('bShop').classList.add('hidden');
+  $('controls').classList.add('hidden');
+  SR.Audio.sfx('tap');
+}
+function finishFilm(){
+  if(!G.filmOn) return;
+  G.filmOn = false;
+  I.stopFilm();
+  document.body.classList.remove('filming');
+  $('filmBar').classList.add('hidden');
+  $('controls').classList.remove('hidden');
+  hudEls.modePill.classList.remove('hidden');
+  $('bShop').classList.toggle('hidden', !(I.active && I.active.shop));
+  if(I.active && I.active.dock) showDock();
+  charG.visible = true;
+  G.energy = clamp(G.energy + 25, 0, 100); G.hunger = clamp(G.hunger + 15, 0, 100);
+  G.buffs.cine = D.cinema.buff;
+  saveProfile();
+  SR.Audio.sfx('chime');
+  toast(D.cinema.buffText, 'gold', 3600);
+  toast('🍿 영화 관람 완료! 기력 +25 · 배고픔 +15', 'good', 3200);
+  charG.position.set(0, 0, 4.2); G.char.x = 0; G.char.z = 4.2; G.char.yaw = Math.PI; icam.init = false;
+  updateInteriorPrompt(true);
+}
+
+/* ============ 구매/장착 ============ */
+function buyOrWearOutfit(id){
+  const it = D.outfits.find(o=>o.id===id); if(!it) return;
+  if(G.owned.includes(id)){
+    if(G.outfit[it.cat].id === id) return;
+    G.outfit[it.cat] = {id:it.id, name:it.name, color:it.color, style:it.style, price:it.price};
+    refreshLooks(); saveProfile(); showDock(); SR.Audio.sfx('buy');
+    toast('👕 ' + it.name + ' 착용! 거울에서 확인해 보세요', 'good'); return;
+  }
+  if(G.cash < it.price){ toast('💸 현금이 부족해요! 배달을 뛰어서 모아 보세요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= it.price; G.owned.push(id);
+  G.outfit[it.cat] = {id:it.id, name:it.name, color:it.color, style:it.style, price:it.price};
+  refreshLooks(); saveProfile(); showDock(); SR.Audio.sfx('buy');
+  toast('👕 ' + it.name + ' 구매 & 즉시 착용!', 'good');
+  updateHUD();
+}
+function consumeItem(kind, id){
+  const it = (D.docks[kind] || []).find(x=>x.id===id); if(!it) return;
+  if(G.cash < it.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  if(it.price === 0 && G.energy >= 100 && id === 'ob_view'){ toast('⚡ 이미 기력이 가득해요!', 'gold'); return; }
+  G.cash -= it.price;
+  const fx = {
+    cafe_americano:[0,22], cafe_latte:[10,20], cafe_cake:[30,12],
+    din_steak:[85,25], din_pasta:[60,15], din_salad:[40,20],
+    lob_perfume:[0,30], bk_best:[0,12], toy_bear:[0,10], sp_glove:[0,10], ob_view:[0,15]
+  }[id] || [0,10];
+  G.hunger = clamp(G.hunger + fx[0], 0, 100); G.energy = clamp(G.energy + fx[1], 0, 100);
+  saveProfile(); showDock(); SR.Audio.sfx('buy');
+  toast((it.ic||'') + ' ' + it.name + ' 완료! ' + it.fx, 'good');
+}
+function eatFood(id){
+  const it = D.restaurant.menu.find(x=>x.id===id); if(!it) return;
+  if(G.cash < it.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= it.price;
+  G.hunger = clamp(G.hunger + it.hunger, 0, 100); G.energy = clamp(G.energy + it.energy, 0, 100);
+  saveProfile(); showDock(); SR.Audio.sfx('buy');
+  toast('🍜 ' + it.name + ' 냠냠! ' + it.fx, 'good');
+}
+function upgradeSpeed(){
+  const next = D.scooterLevels[G.scooterLv]; if(!next) return toast('⚡ 이미 최고 등급이에요!', 'gold');
+  if(G.cash < next.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= next.price; G.scooterLv = next.lv; refreshLooks(); saveProfile(); showDock(); SR.Audio.sfx('buy');
+  toast('⚡ ' + next.name + ' 장착! 최고속도 ' + next.max + ' m/s', 'good');
+}
+function upgradeBox(){
+  const next = D.boxLevels[G.boxLv]; if(!next) return toast('📦 이미 최고 등급이에요!', 'gold');
+  if(G.cash < next.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= next.price; G.boxLv = next.lv; refreshLooks(); saveProfile(); showDock(); SR.Audio.sfx('buy');
+  toast('📦 ' + next.name + ' 장착! 배달 보상 +' + Math.round((next.mul-1)*100) + '%', 'good');
+}
+
+/* ============ 배달 ============ */
+function makeCall(){
+  const stores = D.pickups;
+  let store = U.pick(stores), drop = null;
+  // 거리 28m 이상인 배달지 고르기
+  const cands = D.drops.filter(x => U.dist(store.x, store.z, x.x, x.z) >= 28 && U.dist(store.x, store.z, x.x, x.z) <= 92);
+  drop = U.pick(cands.length ? cands : D.drops);
+  const dist = U.dist(store.x, store.z, drop.x, drop.z);
+  const est = D.delivery.base + Math.round(dist*D.delivery.perM/100)*100 + (store.cake ? D.delivery.cakeBonus : 0);
+  G.call = {store:store, drop:drop, dist:dist, est:est, cake:!!store.cake, t:0, life:25};
+  $('callFrom').textContent = store.icon + ' ' + store.name;
+  $('callTo').textContent = drop.name;
+  $('callInfo').textContent = '픽업 ' + Math.round(U.dist(G.pos.x, G.pos.z, store.x, store.z)) + 'm · 배달 ' + Math.round(dist) + 'm' + (store.cake ? ' · ⏱80초' : '');
+  $('callPay').textContent = '~' + U.won(est);
+  hudEls.call.classList.remove('hidden');
+  SR.Audio.sfx('honk');
+}
+function dismissCall(){ G.call = null; hudEls.call.classList.add('hidden'); G.callTimer = 9; }
+function acceptCall(){
+  const c = G.call; if(!c) return;
+  G.delivery = {store:c.store, drop:c.drop, dist:c.dist, stage:'pickup', compliant:true, violations:0, cake:c.cake, deadline:null, late:false};
+  G.call = null; hudEls.call.classList.add('hidden');
+  toast('🛵 콜 수락! <b>' + c.store.name + '</b>로 픽업 출발', 'gold');
+  SR.Audio.sfx('ok');
+  if(G.mode === 'interior') toast('건물 밖으로 나가서 출발하세요!', 'gold');
+}
+function completeDelivery(){
+  const d = G.delivery; if(!d) return;
+  const DL = D.delivery;
+  const distPay = Math.round(d.dist * DL.perM / 100) * 100;
+  const sigOk = d.violations === 0;
+  const sigPay = sigOk ? DL.signalBonus : 0;
+  const cakePay = (d.cake && !d.late) ? Math.round(DL.cakeBonus * (1 + D.boxLevels[G.boxLv-1].boxBonus) / 100) * 100 : 0;
+  const boxMul = D.boxLevels[G.boxLv-1].mul;
+  const boxPay = Math.round((DL.base + distPay + sigPay + cakePay) * (boxMul - 1) / 100) * 100;
+  const total = DL.base + distPay + sigPay + cakePay + boxPay;
+  G.cash += total;
+  G.stats.deliveries++; G.stats.earned += total; if(d.cake && !d.late) G.stats.cake++;
+  saveProfile();
+  // 영수증
+  let h = '<div class="row"><span>기본 배달료</span><b>' + U.won(DL.base) + '</b></div>'
+    + '<div class="row"><span>거리 보상 (' + Math.round(d.dist) + 'm × ₩' + DL.perM + ')</span><b>' + U.won(distPay) + '</b></div>'
+    + (sigOk
+        ? '<div class="row"><span>신호 준수 보너스</span><b>+' + U.won(sigPay) + '</b></div>'
+        : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
+    + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(cakePay) + '</b></div>') : '')
+    + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '');
+  $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(total);
+  hudEls.receipt.classList.remove('hidden');
+  G.receiptTimer = 8;
+  G.delivery = null; G.callTimer = 11;
+  W.setBeacon(null);
+  SR.Audio.sfx('cash');
+  toast('🧾 배달 완료! <b>' + U.won(total) + '</b> 입금', 'gold');
+}
+function updateDelivery(dt, t){
+  const d = G.delivery;
+  if(!d || G.mode === 'interior'){ if(G.mode==='interior') W.setBeacon(null); return; }
+  const tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
+  const cx = G.mode==='drive' ? G.pos.x : G.char.x, cz = G.mode==='drive' ? G.pos.z : G.char.z;
+  const dist = U.dist(cx, cz, tx, tz);
+  W.setBeacon(tx, tz, d.stage==='pickup' ? '#ffd166' : (d.cake ? '#ff7eb6' : '#5ee6a8'));
+  if(dist < 5.2){
+    if(d.stage === 'pickup'){
+      d.stage = 'drop';
+      d.deadline = d.cake ? t + D.delivery.cakeTime : null;
+      toast('📦 픽업 완료! <b>' + d.drop.name + '</b>(으)로 출발' + (d.cake ? ' · ⏱ ' + D.delivery.cakeTime + '초 안에!' : ''), 'good');
+      SR.Audio.sfx('ok');
+    } else {
+      completeDelivery();
+    }
+  }
+  if(d && d.cake && d.stage === 'drop' && d.deadline != null && t > d.deadline && !d.late){
+    d.late = true;
+    toast('⏰ 케이크 시간 초과! 보너스가 사라졌어요', 'warn');
+  }
+}
+
+/* ============ 입력 ============ */
+const input = {jx:0, jy:0, accel:false, brake:false, keys:{}};
+function setupInput(){
+  const joy = $('joy'), knob = $('joyKnob');
+  let pid = null, cx = 0, cy = 0;
+  const R = 46;
+  const setKnob = (dx, dy)=>{ knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; };
+  const start = e=>{
+    if(pid !== null) return;
+    pid = e.pointerId; const r = joy.getBoundingClientRect(); cx = r.left + r.width/2; cy = r.top + r.height/2;
+    try{ joy.setPointerCapture(pid); }catch(err){}
+    move(e);
+  };
+  const move = e=>{
+    if(e.pointerId !== pid) return;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const len = Math.hypot(dx, dy);
+    if(len > R){ dx = dx/len*R; dy = dy/len*R; }
+    input.jx = dx / R; input.jy = -dy / R;
+    setKnob(dx, dy);
+  };
+  const end = e=>{
+    if(e.pointerId !== pid) return;
+    pid = null; input.jx = 0; input.jy = 0; setKnob(0,0);
+  };
+  joy.addEventListener('pointerdown', start);
+  joy.addEventListener('pointermove', move);
+  joy.addEventListener('pointerup', end);
+  joy.addEventListener('pointercancel', end);
+  joy.addEventListener('lostpointercapture', ()=>{ pid = null; input.jx = 0; input.jy = 0; setKnob(0,0); });
+
+  const hold = (el, on, off)=>{
+    el.addEventListener('pointerdown', e=>{ e.preventDefault(); on(); el.classList.add('pressed'); });
+    el.addEventListener('pointerup', e=>{ off(); el.classList.remove('pressed'); });
+    el.addEventListener('pointercancel', ()=>{ off(); el.classList.remove('pressed'); });
+    el.addEventListener('pointerleave', ()=>{ off(); el.classList.remove('pressed'); });
+  };
+  hold($('bAccel'), ()=>{ input.accel = true; }, ()=>{ input.accel = false; });
+  hold($('bBrake'), ()=>{ input.brake = true; }, ()=>{ input.brake = false; });
+
+  window.addEventListener('keydown', e=>{
+    input.keys[e.code] = true;
+    if(e.code === 'KeyF' && G.mode === 'drive') dismount();
+    else if(e.code === 'KeyF' && G.mode === 'foot') mountIfNear();
+    else if(e.code === 'KeyE' || e.code === 'Enter'){
+      if(G.mode === 'foot' && G.nearPortal) enterPortal(G.nearPortal);
+      else if(G.mode === 'interior' && G.promptSpot) doSpotAction(G.promptSpot);
+    }
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
+  });
+  window.addEventListener('keyup', e=>{ input.keys[e.code] = false; });
+}
+function moveAxes(){
+  const k = input.keys;
+  let mx = input.jx + (k.KeyD||k.ArrowRight?1:0) - (k.KeyA||k.ArrowLeft?1:0);
+  let my = input.jy + (k.KeyW||k.ArrowUp?1:0) - (k.KeyS||k.ArrowDown?1:0);
+  mx = clamp(mx, -1, 1); my = clamp(my, -1, 1);
+  return {x:mx, y:my};
+}
+
+/* ============ 하차 / 탑승 ============ */
+function dismount(){
+  if(G.mode !== 'drive') return;
+  const fx = Math.sin(G.pos.yaw), fz = Math.cos(G.pos.yaw);
+  // 왼쪽 옆에 세우기
+  const sx = G.pos.x + fz*1.3 * -1, sz = G.pos.z + (-fx)*1.3 * -1;
+  const o = {x:G.pos.x - fz*1.25, z:G.pos.z + fx*1.25};
+  W.resolve(o, 0.5);
+  G.char.x = o.x; G.char.z = o.z; G.char.yaw = G.pos.yaw;
+  charG.position.set(G.char.x, groundY(G.char.x, G.char.z), G.char.z); charG.rotation.y = G.char.yaw;
+  charG.visible = true;
+  G.speed = 0;
+  G.mode = 'foot';
+  chase.yaw = G.pos.yaw; chase.init = false;
+  $('bAccel').classList.add('hidden'); $('bBrake').classList.add('hidden');
+  $('bAction').textContent = '🛵 탑승'; $('bAction').classList.remove('hidden');
+  SR.Audio.engine(0, false); SR.Audio.sfx('tap');
+  toast('🅿️ 하차! 조이스틱으로 걸어 다니고, 건물 앞에서 [입장]을 누르세요', null, 2800);
+  saveProfile();
+}
+function mountIfNear(){
+  if(G.mode !== 'foot') return;
+  if(U.dist(G.char.x, G.char.z, G.pos.x, G.pos.z) > 4.2) return;
+  G.mode = 'drive';
+  charG.visible = false;
+  chase.init = false; chase.yaw = G.pos.yaw;
+  $('bAction').textContent = '🅿️ 하차';
+  $('bAccel').classList.remove('hidden'); $('bBrake').classList.remove('hidden');
+  $('bInterior').classList.add('hidden');
+  SR.Audio.sfx('ok');
+  toast('🛵 탑승! 안전운전하세요', null, 1600);
+  saveProfile();
+}
+
+/* ============ 주행 물리 ============ */
+function groundY(x, z){
+  for(const cx of [-20, 20]) for(const cz of [-20, 20]){
+    if(Math.abs(x-cx) < 14 && Math.abs(z-cz) < 14) return 0.16;
+  }
+  return 0;
+}
+function nearestSigAhead(x, z, fx, fz, t){
+  let best = null, bd = 1e9;
+  for(const ix of D.roads) for(const iz of D.roads){
+    const dx = x - ix, dz = z - iz;
+    if(Math.abs(dx) < 5.6 && Math.abs(dz) >= 5.6 && Math.abs(dz) < 14){
+      const approaching = (dz > 0 && fz < -0.3) || (dz < 0 && fz > 0.3);
+      if(approaching && Math.abs(dz) < bd){ bd = Math.abs(dz); best = {ix:ix, iz:iz, key:'S'+ix+','+iz, axis:'NS', state:W.signalAt(ix, iz, 'NS', t)}; }
+    }
+    if(Math.abs(dz) < 5.6 && Math.abs(dx) >= 5.6 && Math.abs(dx) < 14){
+      const approaching = (dx > 0 && fx < -0.3) || (dx < 0 && fx > 0.3);
+      if(approaching && Math.abs(dx) < bd){ bd = Math.abs(dx); best = {ix:ix, iz:iz, key:'S'+ix+','+iz, axis:'EW', state:W.signalAt(ix, iz, 'EW', t)}; }
+    }
+  }
+  return best;
+}
+function redLightViolation(){
+  const DL = D.delivery;
+  G.stats.violations++;
+  G.cash = Math.max(0, G.cash - DL.violationFine);
+  if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
+  G.sigCool = 1.6;
+  flash(); SR.Audio.sfx('buzz');
+  toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감', 'warn', 2800);
+  saveProfile();
+}
+let scooterSteerVisual = 0;
+function updateDrive(dt, t){
+  const ax = moveAxes();
+  const k = input.keys;
+  const throttle = clamp(Math.max(ax.y, 0) + (input.accel?1:0) + (k.Space?0:0), 0, 1);
+  const braking = input.brake || (k.KeyS && !k.KeyW) || k.Space ? 1 : 0;
+  const steer = clamp(ax.x, -1, 1);
+  const sl = D.scooterLevels[G.scooterLv-1];
+  let maxS = sl.max * (G.buffs.cine > 0 ? 1.10 : 1) * (G.buffs.rest > 0 ? 1.05 : 1);
+  if(G.hunger <= 0) maxS *= 0.85;
+  if(G.energy <= 0) maxS *= 0.9;
+
+  if(throttle > 0) G.speed += 9.0 * throttle * dt;
+  if(braking) G.speed -= 19 * dt;
+  // drag
+  G.speed -= G.speed * 0.5 * dt;
+  if(throttle <= 0 && !braking){
+    const dec = Math.min(Math.abs(G.speed), 2.4 * dt);
+    G.speed -= Math.sign(G.speed) * dec;
+  }
+  G.speed = clamp(G.speed, -3.5, maxS);
+  if(Math.abs(G.speed) < 0.02) G.speed = 0;
+
+  const ratio = clamp(Math.abs(G.speed) / 14, 0, 1.4);
+  const turn = 2.0 * clamp(Math.abs(G.speed) / 5.5, 0, 1) * Math.sign(G.speed || 1);
+  G.pos.yaw -= steer * turn * dt;
+  scooterSteerVisual = U.damp(scooterSteerVisual, steer, 8, dt);
+
+  const fx = Math.sin(G.pos.yaw), fz = Math.cos(G.pos.yaw);
+  const nx = G.pos.x + fx*G.speed*dt, nz = G.pos.z + fz*G.speed*dt;
+  const o = {x:nx, z:nz};
+  const hit = W.resolve(o, 0.7);
+  if(hit){
+    const pen = Math.hypot(o.x-nx, o.z-nz);
+    if(pen > 0.03){ if(Math.abs(G.speed) > 4) SR.Audio.sfx('err'); G.speed *= 0.3; }
+  }
+  G.pos.x = o.x; G.pos.z = o.z;
+
+  // NPC 차 충돌
+  G.carHitCool -= dt;
+  for(const c of W.cars){
+    const gp = c.g.position;
+    const dd = U.dist(G.pos.x, G.pos.z, gp.x, gp.z);
+    if(dd < 2.55 && G.carHitCool <= 0 && Math.abs(G.speed) > 1){
+      const dx = G.pos.x - gp.x, dz = G.pos.z - gp.z, l = Math.hypot(dx,dz) || 1;
+      const oo = {x:gp.x + dx/l*2.7, z:gp.z + dz/l*2.7}; W.resolve(oo, 0.7);
+      G.pos.x = oo.x; G.pos.z = oo.z; G.speed *= 0.25; G.carHitCool = 1.5;
+      toast('💥 쿵! 차량 조심하세요', 'warn', 1500); SR.Audio.sfx('honk');
+    }
+  }
+
+  // 신호위반 & 정지선 준수
+  G.sigCool -= dt;
+  const axis = Math.abs(fx) > Math.abs(fz) ? 'EW' : 'NS';
+  const sig = W.signalAtPos(G.pos.x, G.pos.z, axis, t);
+  if(sig){
+    if(G.sigKey !== sig.key){
+      G.sigKey = sig.key;
+      if(sig.state === 'red' && G.speed > 3.2 && G.sigCool <= 0) redLightViolation();
+    }
+  } else {
+    G.sigKey = null;
+    const ahead = nearestSigAhead(G.pos.x, G.pos.z, fx, fz, t);
+    if(ahead){
+      if(ahead.state === 'red' && Math.abs(G.speed) < 1.0){
+        G.stopTimer += dt;
+        if(G.stopTimer > 0.45 && G.stopMark !== ahead.key){
+          G.stopMark = ahead.key; G.stats.stops++; saveProfile();
+          toast('⏸ 정지선 준수! 안전운전 중 · 배달 보너스 유지', 'good', 1900);
+          SR.Audio.sfx('ok');
+        }
+      } else if(ahead.state === 'green'){ G.stopTimer = 0; G.stopMark = null; }
+      else if(Math.abs(G.speed) > 1.5){ G.stopTimer = 0; }
+    } else { G.stopTimer = 0; }
+  }
+
+  // 시각 반영
+  const gy = groundY(G.pos.x, G.pos.z);
+  scooter.position.set(G.pos.x, gy, G.pos.z);
+  scooter.rotation.y = G.pos.yaw;
+  scooter.rotation.z = scooterSteerVisual * 0.28 * clamp(Math.abs(G.speed)/12, 0, 1);
+  const refs = scooter.userData.refs;
+  for(const w of refs.wheels) w.rotation.x += (G.speed / 0.315) * dt;
+  // 헤드라이트 미세 흔들림 + 라이더 거동
+  refs.rider.torso.rotation.z = -scooterSteerVisual * 0.15;
+  charG.visible = false;
+
+  // 추격 카메라
+  const dist = 6.5, height = 3.15;
+  const tx = G.pos.x - fx*dist, ty = gy + height, tz = G.pos.z - fz*dist;
+  if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
+  chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
+  cam.position.set(chase.x, chase.y, chase.z);
+  cam.lookAt(G.pos.x + fx*2.6, gy + 1.3, G.pos.z + fz*2.6);
+  const targetFov = 66 + ratio*10;
+  cam.fov = U.damp(cam.fov, targetFov, 3, dt); cam.updateProjectionMatrix();
+
+  // 엔진음
+  SR.Audio.engine(ratio, true);
+
+  // 버튼/프롬프트
+  $('bAction').textContent = Math.abs(G.speed) < 0.5 ? '🅿️ 하차' : '🅿️ 서행 후 하차';
+  $('bInterior').classList.add('hidden');
+}
+
+/* ============ 도보 (도시) ============ */
+function updateFoot(dt, t){
+  const ax = moveAxes();
+  // 카메라 방향 기준 이동: chase.yaw 기준
+  const fwd = {x:Math.sin(chase.yaw), z:Math.cos(chase.yaw)};
+  const right = {x:-fwd.z, z:fwd.x};
+  let vx = fwd.x * ax.y + right.x * ax.x;
+  let vz = fwd.z * ax.y + right.z * ax.x;
+  const mag = Math.min(1, Math.hypot(vx, vz));
+  let speed = 3.5 * (G.buffs.rest > 0 ? 1.05 : 1) * (G.hunger <= 0 ? 0.9 : 1);
+  if(mag > 0.08){
+    vx /= Math.hypot(vx, vz) || 1; vz /= Math.hypot(vx, vz) || 1;
+    const targetYaw = Math.atan2(vx, vz);
+    G.char.yaw = U.dampAngle(G.char.yaw, targetYaw, 12, dt);
+    G.char.x += vx * speed * mag * dt;
+    G.char.z += vz * speed * mag * dt;
+    const o = {x:G.char.x, z:G.char.z};
+    W.resolve(o, 0.42);
+    G.char.x = o.x; G.char.z = o.z;
+  }
+  const moving = mag > 0.08;
+  // 카메라 yaw는 캐릭터 뒤를 천천히 따라감
+  if(moving) chase.yaw = U.dampAngle(chase.yaw, G.char.yaw, 2.6, dt);
+  const gy = groundY(G.char.x, G.char.z);
+  charG.position.set(G.char.x, gy, G.char.z);
+  charG.rotation.y = G.char.yaw;
+  charG.visible = true;
+  A.animateChar(charG, dt, moving ? speed*mag : 0, t);
+
+  // 카메라
+  const fx = Math.sin(chase.yaw), fz = Math.cos(chase.yaw);
+  const tx = G.char.x - fx*4.9, ty = gy + 2.55, tz = G.char.z - fz*4.9;
+  if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.init = true; }
+  chase.x = U.damp(chase.x, tx, 6, dt); chase.y = U.damp(chase.y, ty, 5, dt); chase.z = U.damp(chase.z, tz, 6, dt);
+  cam.position.set(chase.x, chase.y, chase.z);
+  cam.lookAt(G.char.x + fx*1.2, gy + 1.35, G.char.z + fz*1.2);
+  cam.fov = U.damp(cam.fov, 62, 3, dt); cam.updateProjectionMatrix();
+
+  // 스쿠터를 세워둔 위치 시각 반영
+  scooter.position.set(G.pos.x, groundY(G.pos.x, G.pos.z), G.pos.z);
+  scooter.rotation.y = G.pos.yaw; scooter.rotation.z = 0; scooter.visible = true;
+  SR.Audio.engine(0, false);
+
+  // 근처 상호작용
+  const nearScoot = U.dist(G.char.x, G.char.z, G.pos.x, G.pos.z) < 4.2;
+  const nearPortal = W.portalNear(G.char.x, G.char.z, 2.2);
+  G.nearPortal = nearPortal;
+  const actin = $('bAction'), bin = $('bInterior');
+  if(nearScoot){ actin.textContent = '🛵 탑승'; actin.classList.remove('hidden'); }
+  else actin.classList.add('hidden');
+  if(nearPortal){
+    const names = {dept:'🏬 신명백화점 입장', restaurant:'🍜 명동칼국수 입장', realty:'🏢 한빛부동산 입장'};
+    bin.textContent = names[nearPortal.id] || '🚪 입장';
+    bin.classList.remove('hidden');
+  } else bin.classList.add('hidden');
+}
+
+/* ============ 실내 ============ */
+function updateInterior(dt, t){
+  const a = I.active; if(!a) return;
+  // 영화 상영 중
+  if(G.filmOn && I.film.on){
+    I.film.t += dt;
+    const prog = clamp(I.film.t / I.film.dur, 0, 1);
+    $('filmProg').style.width = (prog*100).toFixed(1) + '%';
+    charG.visible = false;
+    camInt.position.set(0, 2.55, 4.6);
+    camInt.lookAt(0, 3.25, -a.d/2 + 0.3);
+    camInt.fov = 64; camInt.updateProjectionMatrix();
+    I.update(dt, t);
+    if(I.film.t >= I.film.dur) finishFilm();
+    return;
+  }
+  // 걷기: 카메라가 -z를 바라보는 고정 시점 → 조이스틱 위 = -z, 오른쪽 = +x
+  const ax = moveAxes();
+  let vx = ax.x, vz = -ax.y;
+  const mag = Math.min(1, Math.hypot(vx, vz));
+  const speed = 3.3 * (G.buffs.rest > 0 ? 1.05 : 1);
+  if(mag > 0.08 && !G.fading){
+    const l = Math.hypot(vx, vz); vx /= l; vz /= l;
+    const yaw = Math.atan2(vx, vz);
+    G.char.yaw = U.dampAngle(G.char.yaw, yaw, 12, dt);
+    G.char.x = clamp(G.char.x + vx*speed*mag*dt, a.bounds.x1, a.bounds.x2);
+    G.char.z = clamp(G.char.z + vz*speed*mag*dt, a.bounds.z1, a.bounds.z2);
+  }
+  charG.position.set(G.char.x, 0, G.char.z);
+  charG.rotation.y = G.char.yaw;
+  charG.visible = true;
+  A.animateChar(charG, dt, mag > 0.08 ? speed*mag : 0, t);
+  // 3인칭 실내 카메라 (방 크기에 맞춰 적응)
+  const cdist = clamp(a.d*0.56, 2.9, 5.9), cheight = clamp(a.h*0.66, 1.78, 2.75);
+  const tx = G.char.x*0.8, ty = cheight, tz = G.char.z + cdist;
+  if(!icam.init){ icam.x = tx; icam.y = ty; icam.z = tz; icam.init = true; }
+  icam.x = U.damp(icam.x, tx, 5, dt); icam.y = U.damp(icam.y, ty, 4, dt); icam.z = U.damp(icam.z, tz, 5, dt);
+  camInt.position.set(icam.x, icam.y, icam.z);
+  camInt.lookAt(G.char.x*0.72, 1.25, G.char.z - cdist*1.0);
+  camInt.fov = 72; camInt.updateProjectionMatrix();
+  I.update(dt, t);
+  updateInteriorPrompt(false);
+}
+
+/* ============ 시트 클릭 위임 ============ */
+function setupUI(){
+  // 시작
+  $('bStart').addEventListener('click', ()=>{
+    SR.Audio.init(); SR.Audio.resume(); SR.Audio.setMuted(!G.sound);
+    $('start').classList.add('hidden');
+    $('hud').classList.remove('hidden'); $('controls').classList.remove('hidden');
+    G.started = true; G.mode = 'drive';
+    if(G.pos.x === D.startPos.x && G.pos.z === D.startPos.z){ G.pos = Object.assign({}, D.startPos); }
+    scooter.position.set(G.pos.x, 0, G.pos.z); scooter.rotation.y = G.pos.yaw;
+    chase.init = false; chase.yaw = G.pos.yaw;
+    charG.visible = false;
+    $('bAction').textContent = '🅿️ 하차';
+    SR.Audio.sfx('ok');
+    toast('🎄 메리 크리스마스! <b>명동 한복판</b>에서 배달을 시작해요', 'gold', 3200);
+    setTimeout(()=>{ if(!G.delivery && !G.call) toast('🛵 조이스틱으로 달리고, <b>10초 뒤 첫 콜</b>이 와요', null, 3000); }, 1200);
+    updateHUD();
+  });
+
+  // HUD 버튼
+  $('bStocks').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openStocks(); });
+  $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openElevator(); });
+  $('bSound').addEventListener('click', ()=>{
+    G.sound = !G.sound; SR.Audio.setMuted(!G.sound); $('sndIco').textContent = G.sound ? '🔊' : '🔇'; $('bSound').classList.toggle('on', !G.sound);
+    S.set('sound', G.sound);
+  });
+  if(!G.sound){ $('sndIco').textContent = '🔇'; $('bSound').classList.add('on'); }
+
+  // 액션 버튼
+  $('bAction').addEventListener('click', ()=>{
+    if(G.mode === 'drive'){
+      if(Math.abs(G.speed) > 0.8){ toast('🛑 먼저 브레이크로 세운 뒤 하차하세요!', null, 1400); return; }
+      dismount();
+    } else if(G.mode === 'foot') mountIfNear();
+  });
+  $('bInterior').addEventListener('click', ()=>{
+    if(G.mode === 'foot' && G.nearPortal) enterPortal(G.nearPortal);
+    else if(G.mode === 'interior' && G.promptSpot) doSpotAction(G.promptSpot);
+  });
+  $('bExit').addEventListener('click', ()=>{ if(!G.fading) exitInterior(); });
+  $('bShop').addEventListener('click', ()=>{
+    const a = I.active; if(!a || !a.shop) return;
+    SR.Audio.sfx('tap');
+    if(a.shop.action === 'homes') openHomes();
+    else if(a.shop.action === 'dock') showDock();
+  });
+  $('bRest').addEventListener('click', restAtHome);
+
+  // 콜 카드
+  $('callAccept').addEventListener('click', acceptCall);
+  $('callDecline').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); dismissCall(); });
+  $('rcClose').addEventListener('click', ()=>{ hudEls.receipt.classList.add('hidden'); G.receiptTimer = 0; });
+  $('sheetClose').addEventListener('click', closeSheet);
+  $('sheetBg').addEventListener('click', closeSheet);
+  $('filmSkip').addEventListener('click', ()=>{ if(I.film.on) I.skipFilm(); });
+
+  // 도크 클릭
+  $('dockList').addEventListener('click', e=>{
+    const b = e.target.closest('[data-act]'); if(!b) return;
+    const act = b.dataset.act;
+    if(act === 'outfit') buyOrWearOutfit(b.dataset.id);
+    else if(act === 'upSpeed') upgradeSpeed();
+    else if(act === 'upBox') upgradeBox();
+    else if(act === 'film') startFilm();
+    else if(act === 'eat') eatFood(b.dataset.id);
+    else if(act === 'consume') consumeItem(b.dataset.kind, b.dataset.id);
+  });
+
+  // 시트 클릭 위임
+  $('sheetBody').addEventListener('click', e=>{
+    const t = e.target;
+    const elev = t.closest('[data-floor]'); if(elev){ SR.Audio.sfx('tap'); goFloor(elev.dataset.floor); return; }
+    const st = t.closest('[data-stock]'); if(st){ G.selStock = st.dataset.stock; SR.Audio.sfx('tap'); renderStocks(); return; }
+    const q = t.closest('[data-qty]'); if(q){ G.tradeQty = q.dataset.qty === 'max' ? 'max' : parseInt(q.dataset.qty, 10); SR.Audio.sfx('tap'); renderStocks(); return; }
+    if(t.closest('#btnBuy')){ tradeStock(G.selStock, 'buy'); return; }
+    if(t.closest('#btnSell')){ tradeStock(G.selStock, 'sell'); return; }
+    const hb = t.closest('[data-home-buy]'); if(hb){ buyHome(hb.dataset.homeBuy); return; }
+    const he = t.closest('[data-home-enter]'); if(he){ enterHome(he.dataset.homeEnter, true); return; }
+    const hp = t.closest('[data-home-preview]'); if(hp){ enterHome(hp.dataset.homePreview, G.homes.includes(hp.dataset.homePreview)); return; }
+  });
+
+  // 페이지 숨김 시 저장
+  const onHide = ()=>{ if(G.started) saveAll(); };
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) onHide(); });
+  window.addEventListener('pagehide', onHide);
+  window.addEventListener('blur', onHide);
+}
+function buyHome(id){
+  const hm = D.homes.find(h=>h.id===id); if(!hm) return;
+  if(G.homes.includes(id)) return;
+  if(G.cash < hm.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= hm.price; G.homes.push(id); if(!G.homeId) G.homeId = id;
+  saveProfile(); SR.Audio.sfx('cash');
+  toast('🎉 <b>' + hm.name + '</b> 구매 완료! 이제 내 집이에요', 'gold', 3200);
+  refreshHomesIfOpen();
+  updateHUD();
+}
+
+/* ============ 메인 루프 ============ */
+let nowT = 0, lastT = 0, hudAcc = 0, radarAcc = 0;
+let titleA = 0.55;
+
+function frame(ms){
+  requestAnimationFrame(frame);
+  const t = ms / 1000;
+  let dt = Math.min(0.08, Math.max(0.001, t - lastT));
+  lastT = t; nowT = t;
+
+  // 타이틀 화면
+  if(G.mode === 'title'){
+    renderer.toneMappingExposure = 1.12;
+    const sway = Math.sin(t*0.13)*2.4;
+    titleCam.position.set(-20 + sway, 12.2 + Math.sin(t*0.3)*0.6, 35.5 + Math.sin(t*0.07)*1.8);
+    titleCam.lookAt(-20 + sway*0.5, 9.6, 12);
+    W.update(dt, t, titleCam.position);
+    renderer.render(worldScene, titleCam);
+    return;
+  }
+
+  // 경제/시간
+  if(!G.fading){
+    G.timeMin += dt * D.timeScale; if(G.timeMin >= 1440){ G.timeMin -= 1440; G.day++; }
+    let hDecay = 0.07, eDecay = 0.045;
+    if(G.buffs.cine > 0) eDecay *= 0.5;
+    if(G.mode === 'drive' && Math.abs(G.speed) > 12) eDecay += 0.02;
+    if(G.hunger <= 0) eDecay += 0.05;
+    G.hunger = clamp(G.hunger - hDecay*dt, 0, 100);
+    G.energy = clamp(G.energy - eDecay*dt, 0, 100);
+    if(G.buffs.cine > 0) G.buffs.cine = Math.max(0, G.buffs.cine - dt);
+    if(G.buffs.rest > 0) G.buffs.rest = Math.max(0, G.buffs.rest - dt);
+  }
+  // 주식 틱
+  G.stockTick += dt;
+  if(G.stockTick >= 2){ G.stockTick -= 2; tickStocks(); }
+
+  // 콜 생성 / 타이머
+  if(G.started && !G.fading){
+    if(G.call){
+      G.call.t += dt;
+      $('callTimer').style.transform = 'scaleX(' + clamp(1 - G.call.t / G.call.life, 0, 1) + ')';
+      if(G.call.t >= G.call.life) dismissCall();
+    } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen()){
+      G.callTimer -= dt;
+      if(G.callTimer <= 0) makeCall();
+    }
+  }
+  if(G.receiptTimer > 0){ G.receiptTimer -= dt; if(G.receiptTimer <= 0){ hudEls.receipt.classList.add('hidden'); } }
+
+  // 모드별 업데이트
+  if(G.mode === 'drive') updateDrive(dt, t);
+  else if(G.mode === 'foot') updateFoot(dt, t);
+  else if(G.mode === 'interior') updateInterior(dt, t);
+
+  if(G.mode !== 'interior'){
+    updateDelivery(dt, t);
+    W.update(dt, t, cam.position);
+    renderer.toneMappingExposure = G.mode === 'foot' ? 1.15 : 1.15;
+    renderer.render(worldScene, cam);
+  } else {
+    renderer.toneMappingExposure = G.filmOn ? 1.05 : 0.98;
+    renderer.render(I.active.scene, camInt);
+  }
+
+  // HUD 갱신 (8Hz)
+  hudAcc += dt;
+  if(hudAcc > 0.12){ hudAcc = 0; updateHUD(); }
+  radarAcc += dt;
+  if(radarAcc > 0.1){ radarAcc = 0; drawRadar(); }
+}
+
+/* ============ 부팅 ============ */
+function boot(){
+  loadState();
+  refreshLooks();
+  setupInput();
+  setupUI();
+  onResize();
+  // 초기 위치
+  scooter.position.set(G.pos.x, 0, G.pos.z); scooter.rotation.y = G.pos.yaw;
+  charG.visible = false;
+  $('loading').style.display = 'none';
+  updateHUD();
+  requestAnimationFrame(ms=>{ lastT = ms/1000; frame(ms); });
+  // 디버그/테스트 훅
+  SR.debug = {G:G, I:I, W:W, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
+    goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall,
+    buyOrWearOutfit:buyOrWearOutfit, buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
+    restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon,
+    cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll};
+}
+window.addEventListener('error', e=>{
+  const l = $('loading'); if(l && l.style.display !== 'none'){ l.style.display = 'flex'; l.textContent = '오류: ' + e.message; }
+});
+boot();
+
+})();

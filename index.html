@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070a18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>서울 배달 라이더 3D</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
+<div id="vignette" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+
+<!-- ===== HUD ===== -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="chip hud-left">
+      <div class="clock"><b id="hClock">20:30</b><span id="hDate">12/24</span></div>
+      <div class="gauges">
+        <div class="gauge" aria-label="배고픔"><span class="gi">🍚</span><div class="bar"><i id="gHunger"></i></div></div>
+        <div class="gauge" aria-label="기력"><span class="gi">⚡</span><div class="bar"><i id="gEnergy"></i></div></div>
+      </div>
+    </div>
+    <div class="chip hud-cash">
+      <b id="hCash">₩2,500,000</b>
+      <span id="hSub">배달 0건 · ★5.0</span>
+    </div>
+  </div>
+
+  <div class="hud-right">
+    <canvas id="radar" width="168" height="168" aria-label="미니맵"></canvas>
+    <div class="hud-btns">
+      <button class="hbtn" id="bStocks" aria-label="주식 앱"><span>📈</span></button>
+      <button class="hbtn hidden" id="bElev" aria-label="엘리베이터"><span>🛗</span></button>
+      <button class="hbtn" id="bSound" aria-label="소리 켜기/끄기"><span id="sndIco">🔊</span></button>
+    </div>
+  </div>
+
+  <div id="buffs" class="buffs"></div>
+
+  <div id="callCard" class="call hidden">
+    <div class="call-head"><span class="call-dot"></span>새 배달 콜</div>
+    <div class="call-route"><b id="callFrom">명동칼국수</b><span>→</span><b id="callTo">한강자이</b></div>
+    <div class="call-meta"><span id="callInfo">픽업 62m · 배달 84m</span><b id="callPay">₩32,000</b></div>
+    <div class="call-btns">
+      <button id="callDecline" class="btn ghost">패스</button>
+      <button id="callAccept" class="btn buy">수락하기</button>
+    </div>
+    <div class="call-timer"><i id="callTimer"></i></div>
+  </div>
+
+  <div id="routeChip" class="route hidden">
+    <span class="route-tag" id="routeTag">픽업</span>
+    <b id="routeName">명동칼국수</b>
+    <i id="routeArrow">➤</i>
+    <span id="routeDist">0m</span>
+  </div>
+
+  <div id="receipt" class="receipt hidden">
+    <div class="rc-title">🧾 배달 완료!</div>
+    <div id="rcRows" class="rc-rows"></div>
+    <div class="rc-total"><span>합계</span><b id="rcTotal">₩0</b></div>
+    <button id="rcClose" class="btn gold">확인</button>
+  </div>
+
+  <div id="modePill" class="mode-pill hidden">
+    <span id="modeLabel">🏬 신명백화점 3F</span>
+    <button id="bExit" class="pill sm">🚪 나가기</button>
+  </div>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<div id="filmBar" class="film-bar hidden">
+  <span>🎬 크리스마스의 서울</span>
+  <div class="film-prog"><i id="filmProg"></i></div>
+  <button id="filmSkip" class="pill sm">건너뛰기</button>
+</div>
+
+<!-- ===== 조이스틱 & 버튼 ===== -->
+<div id="controls" class="hidden">
+  <div id="joy" aria-label="조이스틱">
+    <div id="joyRing"></div>
+    <div id="joyKnob"></div>
+  </div>
+  <div id="btns">
+    <div class="btn-col">
+      <button id="bInterior" class="pill gold hidden">🏬 입장</button>
+      <button id="bAction" class="pill cyan hidden">🅿️ 하차</button>
+      <button id="bShop" class="pill hidden">🛍 매장</button>
+      <button id="bRest" class="pill teal hidden">🛏 휴식하기</button>
+    </div>
+    <div class="btn-row">
+      <button id="bBrake" class="big brake">브레이크</button>
+      <button id="bAccel" class="big accel">가속</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 매장 도크 (실내 하단 구매 바) ===== -->
+<div id="dock" class="dock hidden">
+  <div class="dock-head"><span id="dockTitle">🛍 매장</span><span id="dockHint">탭해서 바로 구매</span></div>
+  <div id="dockList" class="dock-list"></div>
+</div>
+
+<!-- ===== 바텀시트 ===== -->
+<div id="sheetWrap" class="hidden">
+  <div id="sheetBg"></div>
+  <section id="sheet" role="dialog" aria-modal="true">
+    <header><h3 id="sheetTitle"></h3><button id="sheetClose" class="xbtn" aria-label="닫기">✕</button></header>
+    <div id="sheetBody"></div>
+  </section>
+</div>
+
+<!-- ===== 시작 화면 ===== -->
+<div id="start">
+  <div class="start-card">
+    <div class="start-kicker">🎄 12월 24일 · 명동 크리스마스 밤</div>
+    <h1>서울 배달 라이더 <em>3D</em></h1>
+    <p class="start-sub">진짜 3D 오픈월드 체험판</p>
+    <div class="start-feats">
+      <span>🛵 오토바이 질주</span><span>🚶 하차 도보</span><span>🏬 백화점 13층</span><span>🎬 영화관</span><span>🏠 집 사기</span><span>📈 주식</span><span>🎄 대형 트리</span>
+    </div>
+    <button id="bStart">🛵 출근하기</button>
+    <div class="start-hint">왼쪽 조이스틱으로 조향 · 오른쪽 <b>가속</b> / <b>브레이크</b><br>건물 앞에서 <b>[입장]</b>, <b>[하차]</b>하면 걸어 다닐 수 있어요</div>
+  </div>
+</div>
+
+<div id="fade" aria-hidden="true"><div id="fadeText"></div></div>
+<div id="loading">도시를 불러오는 중…</div>
+
+<script src="three.min.js"></script>
+<script src="util.js"></script>
+<script src="data.js"></script>
+<script src="actors.js"></script>
+<script src="world.js"></script>
+<script src="interiors.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
