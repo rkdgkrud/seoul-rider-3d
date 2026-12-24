@@ -21,10 +21,10 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 /* 거울 뷰 (집·의상 매장 전신거울) — 금테 타원 프레임 오버레이 */
 #mirrorFx{position:fixed; inset:0; z-index:6; pointer-events:none; opacity:0; transition:opacity .3s;
   background:radial-gradient(ellipse 34% 52% at 50% 48%, transparent 76%, rgba(4,6,14,.62) 100%);}
-#mirrorFx::before{content:''; position:absolute; left:50%; top:49%; width:46vmin; height:70vmin; max-width:360px; max-height:620px;
+#mirrorFx::before{content:''; position:absolute; left:50%; top:49%; width:58vmin; height:80vmin; max-width:450px; max-height:690px;
   transform:translate(-50%,-50%); border-radius:50%; border:7px solid rgba(255,209,102,.82);
   box-shadow:0 0 34px rgba(255,209,102,.4), inset 0 0 26px rgba(255,209,102,.18);}
-#mirrorFx::after{content:'🪞 거울'; position:absolute; left:50%; top:calc(49% + 36vmin + 22px); transform:translateX(-50%);
+#mirrorFx::after{content:'🪞 거울'; position:absolute; left:50%; top:calc(49% + 40vmin + 16px); transform:translateX(-50%);
   font-size:12px; font-weight:700; letter-spacing:.06em; color:#ffe7ad; text-shadow:0 2px 10px rgba(0,0,0,.7); white-space:nowrap;}
 #mirrorFx.on{opacity:1;}
 

@@ -48,9 +48,9 @@ function skinMat(kind){ return SR.mat((FACE_PRESETS[kind]||FACE_PRESETS.woman).s
 const HEAD_GEO   = new THREE.SphereGeometry(1, 28, 20);
 const HAIR_CAP   = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI*2, 0, Math.PI*0.28);
 const HAIR_BACK  = new THREE.SphereGeometry(1, 24, 12, Math.PI*0.84, Math.PI*1.32, Math.PI*0.26, Math.PI*0.50);
-const HELM_SHELL = new THREE.SphereGeometry(1, 26, 14, Math.PI*0.685, Math.PI*1.63, 0, Math.PI*0.60);
-const HELM_SHIELD= new THREE.SphereGeometry(1, 20, 10, Math.PI*0.30, Math.PI*0.40, Math.PI*0.27, Math.PI*0.29);
-const HELM_PEAK  = new THREE.SphereGeometry(1, 20, 6, Math.PI*0.31, Math.PI*0.38, Math.PI*0.09, Math.PI*0.13);
+const HELM_SHELL = new THREE.SphereGeometry(1, 26, 14, Math.PI*0.733, Math.PI*1.534, 0, Math.PI*0.60);
+const HELM_SHIELD= new THREE.SphereGeometry(1, 20, 10, Math.PI*0.255, Math.PI*0.49, Math.PI*0.27, Math.PI*0.29);
+const HELM_PEAK  = new THREE.SphereGeometry(1, 20, 6, Math.PI*0.27, Math.PI*0.46, Math.PI*0.085, Math.PI*0.14);
 
 function hairMaterial(color){
   return new THREE.MeshStandardMaterial({color:color==null?0x241a15:color, roughness:0.42, metalness:0.18, emissive:0x0c0705, emissiveIntensity:1});
@@ -110,9 +110,9 @@ function mkHead(kind, hairColor, hairStyle){
 /* 오픈페이스(얼굴 노출) or 풀페이스(반투명 바이저 너머 얼굴) 헬멧 */
 function mkHelmet(helmetMat, visorTex){
   const g = new THREE.Group();
-  const shell = new THREE.Mesh(HELM_SHELL, helmetMat); shell.scale.set(0.222, 0.224, 0.232); shell.position.set(0, 0.004, -0.006); g.add(shell);
+  const shell = new THREE.Mesh(HELM_SHELL, helmetMat); shell.scale.set(0.216, 0.222, 0.226); shell.position.set(0, 0.006, -0.008); g.add(shell);
   // raised peak visor (open-face style)
-  const peak = new THREE.Mesh(HELM_PEAK, helmetMat); peak.scale.set(0.226, 0.228, 0.238); peak.position.set(0, 0.004, -0.006); peak.rotation.x = -0.16; g.add(peak);
+  const peak = new THREE.Mesh(HELM_PEAK, helmetMat); peak.scale.set(0.22, 0.225, 0.232); peak.position.set(0, 0.006, -0.008); peak.rotation.x = -0.16; g.add(peak);
   // chin strap (open style)
   const strapMat = SR.mat(0x15161d);
   const strap = new THREE.Group();
@@ -123,7 +123,7 @@ function mkHelmet(helmetMat, visorTex){
   g.add(strap);
   // translucent shield (full-face style — face visible through glass)
   const shieldMat = new THREE.MeshBasicMaterial({map:visorTex||T.visor(), transparent:true, opacity:0.92, depthWrite:false, side:THREE.DoubleSide, fog:false, toneMapped:false});
-  const shield = new THREE.Mesh(HELM_SHIELD, shieldMat); shield.scale.set(0.224, 0.226, 0.236); shield.position.set(0, 0.004, -0.006); shield.renderOrder = 3; g.add(shield);
+  const shield = new THREE.Mesh(HELM_SHIELD, shieldMat); shield.scale.set(0.22, 0.224, 0.230); shield.position.set(0, 0.006, -0.008); shield.renderOrder = 3; g.add(shield);
   // chin guard (full-face only)
   const chin = new THREE.Mesh(G.box, helmetMat); chin.scale.set(0.30, 0.115, 0.17); chin.position.set(0, -0.165, 0.135); chin.rotation.x = 0.18; g.add(chin);
   g.userData = {shell:shell, peak:peak, strap:strap, shield:shield, chin:chin};

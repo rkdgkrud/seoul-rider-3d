@@ -465,7 +465,7 @@ function buildRoads(){
   const rough = T.asphaltRough();
   const mkWet = (rx, ry)=> new THREE.MeshStandardMaterial({
     map: texRepeat(asphalt, rx, ry), roughnessMap: texRepeat(rough, rx, ry),
-    color:0xa9b4e2, roughness:1.0, metalness:0.8, envMapIntensity:2.0
+    color:0xb6c2ee, roughness:0.82, metalness:0.86, envMapIntensity:2.2
   });
   const roadMat = mkWet(3, 26);
   const roadMatH = mkWet(26, 3);
@@ -480,7 +480,7 @@ function buildRoads(){
     const p = new THREE.Mesh(G.plane, interMat); p.rotation.x = -Math.PI/2; p.position.set(ix, 0.03, iz); p.scale.set(12, 12, 1); scene.add(p);
   }
   // ---- 웅덩이 (거울 같은 반사면) ----
-  const puddleMat = new THREE.MeshStandardMaterial({color:0x0b1226, roughness:0.03, metalness:1.0, envMapIntensity:2.4, transparent:true, opacity:0.92, depthWrite:false});
+  const puddleMat = new THREE.MeshStandardMaterial({color:0x9db2e6, roughness:0.03, metalness:0.95, envMapIntensity:2.4, transparent:true, opacity:0.82, depthWrite:false});
   const puddles = [
     [-38.6, 4, 2.8, 1.2, 0.4], [-41.8, -10, 1.8, 0.9, -0.5], [-39.2, 22, 2.4, 1.1, 0.2], [-40.8, 34, 2.0, 0.8, 0.9], [-42, -26, 2.2, 1.0, 0.1],
     [2.4, 10, 2.6, 1.2, -0.3], [-2.2, -12, 2.2, 1.0, 0.5], [1.2, 30, 2.8, 1.3, 0.2], [-3, -30, 2.0, 0.9, -0.6], [3.4, 44, 2.2, 1.0, 0.1], [-1.8, 20, 1.7, 0.8, 0.7],
@@ -495,7 +495,7 @@ function buildRoads(){
   }
   // ---- 젖은 노면 네온 반사 데칼 ----
   const wetGlow = (x, z, w, d, color, op, rot)=>{
-    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(color), color:new THREE.Color(color).getHex(), transparent:true, opacity:op==null?0.2:op, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(color), color:new THREE.Color(color).getHex(), transparent:true, opacity:(op==null?0.2:op)*1.7, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
     m.rotation.set(-Math.PI/2, 0, rot||0); m.position.set(x, 0.047, z); m.scale.set(w, d, 1); m.renderOrder = 2; scene.add(m); return m;
   };
   wetGlow(20, -5.2, 12, 6.5, '#ff4d8d', 0.15);
@@ -518,6 +518,14 @@ function buildRoads(){
   wetGlow(40, -20, 5.5, 9, '#ffdca0', 0.16);
   wetGlow(-20, 40, 9, 5.5, '#ffdca0', 0.16);
   wetGlow(20, -40, 9, 5.5, '#ffdca0', 0.16);
+  // 간판 반사 빛기둥 (네온이 젖은 노면에 길게 늘어나는 느낌)
+  wetGlow(20, -4.6, 2.2, 8.5, '#ffd166', 0.26, 0); wetGlow(18.4, -4.2, 1.4, 7.6, '#ff6b9d', 0.22, 0); wetGlow(21.7, -4.2, 1.5, 7.6, '#ff6b9d', 0.2, 0);
+  wetGlow(-24, -12.8, 2.6, 8.0, '#ffb454', 0.28, 0); wetGlow(-27.4, -12.4, 1.4, 7.0, '#ffb454', 0.2, 0);
+  wetGlow(-12.5, -16.4, 1.5, 6.2, '#5ce1e6', 0.24, 0);
+  wetGlow(15, 4.0, 1.7, 5.8, '#5ce1e6', 0.24, 0);
+  wetGlow(27, 5.0, 1.6, 5.6, '#ffd166', 0.22, 0);
+  wetGlow(-22, 43.4, 1.8, 6.4, '#ffcf5a', 0.24, 0);
+  wetGlow(24, 42.8, 2.0, 6.8, '#ffd166', 0.22, 0);
 
   // dashed center lines (instanced)
   const dashMat = SR.matBasic(0xd8d0b0, {fog:false});
@@ -570,7 +578,7 @@ function buildRoads(){
   for(const s of strips){ const b = new THREE.Mesh(G.box, stripMat); b.position.set(s[0], 0.08, s[1]); b.scale.set(s[2], 0.16, s[3]); scene.add(b); }
   // ---- 보도 연석(커브) — 턱을 또렷하게 ----
   const curbMat = SR.mat(0x7c86a8, 0x161d3a, 0.5);
-  const curbGlow = SR.matBasic(0xd8e0ff, {fog:false});
+  const curbGlow = SR.mat(0x8f9ac2, 0x27305c, 0.6);
   for(const cx of [-20, 20]) for(const cz of [-20, 20]){
     if(cx < 0 && cz > 0) continue;
     const h = 14.05;

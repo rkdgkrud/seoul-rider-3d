@@ -275,27 +275,15 @@ T.asphaltRough = function(){
   // tyre tracks (slightly polished, smoother)
   for(const tx of [0.26*S, 0.74*S]){
     const g = x.createLinearGradient(tx-46, 0, tx+46, 0);
-    g.addColorStop(0,'rgba(80,80,80,0)'); g.addColorStop(0.5,'rgba(80,80,80,.55)'); g.addColorStop(1,'rgba(80,80,80,0)');
+    g.addColorStop(0,'rgba(96,96,96,0)'); g.addColorStop(0.5,'rgba(96,96,96,.5)'); g.addColorStop(1,'rgba(96,96,96,0)');
     x.fillStyle = g; x.fillRect(tx-46, 0, 92, S);
   }
-  // puddles: soft irregular dark pools (very smooth → strong reflections)
-  const puddles = [[90,110,64,40],[318,208,86,52],[176,388,74,44],[410,430,60,36],[54,300,34,24],[268,64,40,26]];
-  for(const p of puddles){
-    x.save(); x.translate(p[0], p[1]); x.rotate(Math.random()*0.8-0.4);
-    for(let k=0;k<3;k++){
-      const rx = p[2]*(1 - k*0.18), ry = p[3]*(1 - k*0.18);
-      const g = x.createRadialGradient(0,0,0, 0,0, Math.max(rx,ry));
-      const a = k===0 ? 0.5 : (k===1 ? 0.75 : 0.95);
-      g.addColorStop(0,'rgba(10,10,10,'+a+')');
-      g.addColorStop(0.68,'rgba(18,18,18,'+(a*0.8)+')');
-      g.addColorStop(1,'rgba(40,40,40,0)');
-      x.fillStyle = g;
-      x.beginPath(); x.ellipse((k===1?6:0), (k===1?-4:0), rx, ry, 0, 0, Math.PI*2); x.fill();
-    }
-    // thin rim highlight around puddle edge
-    x.strokeStyle = 'rgba(210,210,210,.25)'; x.lineWidth = 2;
-    x.beginPath(); x.ellipse(0,0,p[2]*0.72,p[3]*0.72,0,0,Math.PI*2); x.stroke();
-    x.restore();
+  // broad wet sheen variation (large soft patches — no hard repeated dots)
+  for(let i=0;i<5;i++){
+    const cx0 = Math.random()*S, cy0 = Math.random()*S, rr = 120+Math.random()*120;
+    const g = x.createRadialGradient(cx0, cy0, 0, cx0, cy0, rr);
+    g.addColorStop(0,'rgba(58,58,58,.42)'); g.addColorStop(0.6,'rgba(86,86,86,.22)'); g.addColorStop(1,'rgba(120,120,120,0)');
+    x.fillStyle = g; x.fillRect(0,0,S,S);
   }
   const t = T.tex(c, {repeat:[1,1], srgb:false});
   return t;
@@ -358,6 +346,7 @@ T.faceTex = function(opt){
   // eyes
   for(const s of [-1, 1]){
     const ex = cx + s*27, ey = 225;
+    x.save(); x.translate(ex, ey - 1); x.scale(1.16, 1.16); x.translate(-ex, -(ey - 1));
     g = x.createRadialGradient(ex, ey - 2, 2, ex, ey - 2, 22);
     g.addColorStop(0, 'rgba(130,70,55,.20)'); g.addColorStop(1, 'rgba(130,70,55,0)');
     x.fillStyle = g; x.fillRect(ex-24, ey-24, 48, 44);
@@ -386,6 +375,7 @@ T.faceTex = function(opt){
     x.beginPath(); x.moveTo(ex - 13, ey - 9); x.quadraticCurveTo(ex, ey - 17, ex + 13, ey - 9); x.stroke();
     x.strokeStyle = 'rgba(60,35,25,.35)'; x.lineWidth = 1.2;
     x.beginPath(); x.moveTo(ex - 8, ey + 5.5); x.quadraticCurveTo(ex + 2, ey + 8.5, ex + 11, ey + 4); x.stroke();
+    x.restore();
     x.restore();
   }
   // nose

@@ -415,7 +415,7 @@ function homeCard(hm){
     + '<div class="h-nm">' + hm.name + ' ' + badge + '</div>'
     + '<div class="h-spec">' + hm.pyeong + ' · ' + desc + '</div></div>'
     + '<div class="h-price">' + (owned ? '보유' : U.won(hm.price)) + '</div></div>'
-    + '<div class="h-chips"><span class="hchip">🏙 ' + hm.view + '</span><span class="hchip">🛏 ' + hm.buff + '</span>'
+    + '<div class="h-chips"><span class="hchip">' + hm.view + '</span><span class="hchip">🛏 ' + hm.buff + '</span>'
     + (hm.tags||[]).map(t=>'<span class="htag">#' + t + '</span>').join('') + '</div>'
     + '<div class="h-btns">' + btns + '</div></div>';
 }
@@ -1238,17 +1238,17 @@ function updateInterior(dt, t){
     if(mag > 0.35){ setFaceView(false); }
     else {
       const hfx = Math.sin(G.char.yaw), hfz = Math.cos(G.char.yaw);
-      let tx2 = G.char.x + hfx*1.62, tz2 = G.char.z + hfz*1.62;
+      let tx2 = G.char.x + hfx*2.05, tz2 = G.char.z + hfz*2.05;
       tx2 = clamp(tx2, -a.w/2 + 0.32, a.w/2 - 0.32); tz2 = clamp(tz2, -a.d/2 + 0.32, a.d/2 - 0.32);
-      const ty2 = Math.min(a.h - 0.32, 1.74);
+      const ty2 = Math.min(a.h - 0.32, 1.66);
       if(!icam.init){ icam.x = tx2; icam.y = ty2; icam.z = tz2; icam.init = true; }
       icam.x = U.damp(icam.x, tx2, 6, dt); icam.y = U.damp(icam.y, ty2, 6, dt); icam.z = U.damp(icam.z, tz2, 6, dt);
       charG.position.set(G.char.x, 0, G.char.z);
       charG.rotation.y = G.char.yaw; charG.visible = true;
       A.animateChar(charG, dt, 0, t);
       camInt.position.set(icam.x, icam.y, icam.z);
-      camInt.lookAt(G.char.x, 1.80, G.char.z);
-      camInt.fov = U.damp(camInt.fov, 42, 5, dt); camInt.updateProjectionMatrix();
+      camInt.lookAt(G.char.x, 1.74, G.char.z);
+      camInt.fov = U.damp(camInt.fov, 40, 5, dt); camInt.updateProjectionMatrix();
       I.update(dt, t);
       updateInteriorPrompt(false);
       return;
@@ -1273,8 +1273,8 @@ function updateInterior(dt, t){
   A.animateChar(charG, dt, moving ? speed*mag : 0, t);
   // 이동 중 & 최근 드래그 없었으면 카메라가 천천히 등 뒤로
   if(moving && (nowT - icam.lastDrag) > 1.2) icam.yaw = U.dampAngle(icam.yaw, G.char.yaw + Math.PI, 2.2, dt);
-  // GTA 3인칭 궤도 카메라 (더 가깝고, 어깨 너머 살짝 치우침)
-  const cdist = clamp(a.d*0.45, 2.45, 4.6), cheight = clamp(a.h*0.6 + 0.4, 1.72, 2.5);
+  // GTA 3인칭 궤도 카메라 (방 크기에 맞춰 · 어깨 너머 살짝 치우침)
+  const cdist = clamp(a.d*0.58, 3.0, 5.2), cheight = clamp(a.h*0.64 + 0.35, 1.85, 2.6);
   let tx = G.char.x + Math.sin(icam.yaw)*cdist + right.x*0.36, tz = G.char.z + Math.cos(icam.yaw)*cdist + right.z*0.36;
   tx = clamp(tx, -a.w/2 + 0.3, a.w/2 - 0.3); tz = clamp(tz, -a.d/2 + 0.3, a.d/2 - 0.3);
   if(!icam.init){ icam.x = tx; icam.y = cheight; icam.z = tz; icam.init = true; }
