@@ -335,10 +335,10 @@ T.faceTex = function(opt){
   g.addColorStop(1, 'rgba(120,64,46,.30)');
   x.save(); x.beginPath(); x.rect(cx-170, 60, 340, 430); x.clip();
   x.fillStyle = g; x.fillRect(cx-170, 60, 340, 430); x.restore();
-  // forehead highlight
-  g = x.createRadialGradient(cx, 168, 2, cx, 168, 54);
-  g.addColorStop(0, 'rgba(255,240,225,.22)'); g.addColorStop(1, 'rgba(255,240,225,0)');
-  x.fillStyle = g; x.fillRect(cx-60, 110, 120, 110);
+  // forehead highlight (soft)
+  g = x.createRadialGradient(cx, 172, 2, cx, 172, 46);
+  g.addColorStop(0, 'rgba(255,240,225,.12)'); g.addColorStop(1, 'rgba(255,240,225,0)');
+  x.fillStyle = g; x.fillRect(cx-52, 122, 104, 100);
   // soft blush
   for(const s of [-1, 1]){
     g = x.createRadialGradient(cx + s*44, 268, 1, cx + s*44, 268, 30);
@@ -391,8 +391,8 @@ T.faceTex = function(opt){
   g = x.createLinearGradient(cx - 14, 0, cx + 14, 0);
   g.addColorStop(0, 'rgba(150,90,65,.13)'); g.addColorStop(0.5, 'rgba(255,240,225,0)'); g.addColorStop(1, 'rgba(150,90,65,.13)');
   x.fillStyle = g; x.fillRect(cx-14, 232, 28, 56);
-  x.save(); x.strokeStyle = 'rgba(255,245,235,.34)'; x.lineWidth = 3; x.lineCap='round';
-  x.beginPath(); x.moveTo(cx, 238); x.lineTo(cx, 276); x.stroke(); x.restore();
+  x.save(); x.strokeStyle = 'rgba(255,245,235,.2)'; x.lineWidth = 2.6; x.lineCap='round';
+  x.beginPath(); x.moveTo(cx, 244); x.lineTo(cx, 272); x.stroke(); x.restore();
   g = x.createRadialGradient(cx, 278, 1, cx, 278, 10);
   g.addColorStop(0, 'rgba(255,245,235,.4)'); g.addColorStop(1, 'rgba(255,245,235,0)');
   x.fillStyle = g; x.fillRect(cx-10, 268, 20, 20);
