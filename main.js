@@ -23,7 +23,7 @@ const G = SR.G = {
   speed:0, sigKey:null, sigCool:0, stopTimer:0, stopMark:null,
   carHitCool:0, fading:false, filmOn:false,
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
-  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:''
+  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null
 };
 
 /* ============ 저장/불러오기 ============ */
@@ -44,6 +44,8 @@ function loadState(){
   const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; }
   G.sound = S.get('sound', true);
   G.day = S.get('day', 24);
+  const nt = S.get('navTarget', null);
+  G.navTarget = (nt && D.portals.some(p=>p.id===nt)) ? nt : null;
   const pos = S.get('pos', null); if(pos && isFinite(pos.x)) G.pos = pos;
   // 주식
   for(const d of D.stocks){
@@ -182,28 +184,37 @@ function updateHUD(){
   if(G.buffs.rest > 0) bh += '<div class="buff">🌅 휴식 버프 ' + U.mmss(G.buffs.rest) + ' · 속도+5%</div>';
   const bkey = Math.ceil(G.buffs.cine) + '|' + Math.ceil(G.buffs.rest);
   if(hudEls.buffs.dataset.k !== bkey){ hudEls.buffs.innerHTML = bh; hudEls.buffs.dataset.k = bkey; }
-  // route
-  const d = G.delivery;
-  if(d && G.mode !== 'interior'){
+  // 네비 안내 칩 (도시 화면에서 항상 표시)
+  if(G.mode !== 'interior'){
     hudEls.route.classList.remove('hidden');
-    const tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
-    const cx = G.mode==='drive' ? G.pos.x : G.char.x, cz = G.mode==='drive' ? G.pos.z : G.char.z;
-    const dist = U.dist(cx, cz, tx, tz);
+    const tg = nav.target || navTarget();
     const tag = $('routeTag');
-    if(d.stage==='pickup'){ tag.textContent = '픽업'; tag.className = 'route-tag'; $('routeName').textContent = d.store.name; }
-    else if(d.cake){ tag.textContent = '🎂 케이크'; tag.className = 'route-tag cake'; $('routeName').textContent = d.drop.name; }
-    else { tag.textContent = '배달'; tag.className = 'route-tag drop'; $('routeName').textContent = d.drop.name; }
-    $('routeDist').textContent = Math.round(dist) + 'm';
-    if(d.cake && d.stage==='drop' && d.deadline != null){
-      $('routeDist').textContent = Math.round(dist) + 'm · ⏱' + U.mmss(d.deadline - nowT);
+    if(tg.kind === 'pickup'){ tag.textContent = '픽업'; tag.className = 'route-tag'; }
+    else if(tg.kind === 'drop' && tg.cake){ tag.textContent = '🎂 케이크'; tag.className = 'route-tag cake'; }
+    else if(tg.kind === 'drop'){ tag.textContent = '배달'; tag.className = 'route-tag drop'; }
+    else { tag.textContent = '📍 안내'; tag.className = 'route-tag nav'; }
+    $('routeName').textContent = tg.name;
+    const rem = Math.max(0, Math.round(nav.remain || 0));
+    const dd = G.delivery;
+    if(dd && dd.cake && dd.stage === 'drop' && dd.deadline != null){
+      $('routeDist').textContent = rem + 'm · ⏱' + U.mmss(dd.deadline - nowT);
+    } else {
+      $('routeDist').textContent = rem + 'm';
     }
-    const bearing = Math.atan2(tx - cx, tz - cz);
-    const camYaw = G.mode==='drive' ? G.pos.yaw : chase.yaw;
+    const cx = G.mode === 'drive' ? G.pos.x : G.char.x, cz = G.mode === 'drive' ? G.pos.z : G.char.z;
+    const bearing = Math.atan2(nav.nextX - cx, nav.nextZ - cz);
+    const camYaw = G.mode === 'drive' ? G.pos.yaw : chase.yaw;
     const rel = U.angDiff(camYaw, bearing);
-    $('routeArrow').style.transform = 'rotate(' + (-rel) + 'rad)';
+    $('routeArrow').style.transform = 'rotate(' + (-(rel + Math.PI/2)) + 'rad)';
   } else {
     hudEls.route.classList.add('hidden');
   }
+  // 콜 카드가 뜬 상태면 네비 칩·버프를 아래로 내려 겹침 방지
+  const callOn = !hudEls.call.classList.contains('hidden');
+  if(document.body.classList.contains('call-on') !== callOn) document.body.classList.toggle('call-on', callOn);
+  // 바로가기 바: 도시(외부) 화면에서만 표시 + 선택된 네비 목적지 하이라이트
+  const qb = $('quickBar'); if(qb) qb.classList.toggle('hidden', G.mode === 'interior');
+  for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb) nb.classList.toggle('on', G.navTarget === id); }
 }
 
 /* ============ 미니맵 레이더 ============ */
@@ -244,6 +255,28 @@ function drawRadar(){
     rctx.strokeStyle = colr; rctx.lineWidth = 2;
     rctx.beginPath(); rctx.arc(sx(tx), sz(tz), pulse, 0, Math.PI*2); rctx.stroke();
     rctx.fillStyle = colr; rctx.beginPath(); rctx.arc(sx(tx), sz(tz), 3.4, 0, Math.PI*2); rctx.fill();
+  }
+  // 네비 경로: 발광 점선
+  if((G.mode === 'drive' || G.mode === 'foot') && nav.path.length > 1){
+    const tg = nav.target || navTarget();
+    const ncol = tg.color || '#5ce1e6';
+    rctx.save();
+    rctx.lineJoin = 'round'; rctx.lineCap = 'round'; rctx.lineWidth = 2.4;
+    rctx.strokeStyle = ncol; rctx.globalAlpha = 0.95;
+    rctx.setLineDash([4.5, 3.5]); rctx.lineDashOffset = -(nowT * 16) % 8;
+    rctx.beginPath();
+    for(let i=0;i<nav.path.length;i++){
+      const X = sx(nav.path[i].x), Z = sz(nav.path[i].z);
+      if(i === 0) rctx.moveTo(X, Z); else rctx.lineTo(X, Z);
+    }
+    rctx.stroke();
+    rctx.setLineDash([]);
+    if(tg.kind === 'portal'){
+      const pulse = 4.5 + Math.sin(nowT*6) * 1.7;
+      rctx.lineWidth = 2; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), pulse, 0, Math.PI*2); rctx.stroke();
+      rctx.fillStyle = ncol; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), 3, 0, Math.PI*2); rctx.fill();
+    }
+    rctx.restore();
   }
   // parked scooter when on foot
   if(G.mode === 'foot'){
@@ -509,6 +542,7 @@ function enterInteriorCommon(meta){
   scooter.visible = false;
   W.setBeacon(null);
   hudEls.modePill.classList.remove('hidden');
+  $('quickBar').classList.add('hidden');
   hudEls.modeLabel.textContent = meta.title;
   $('bAccel').classList.add('hidden'); $('bBrake').classList.add('hidden');
   $('bAction').classList.add('hidden');
@@ -532,6 +566,18 @@ function enterPortal(def){
   else if(def.id === 'realty'){ enterInteriorCommon(I.show('realty')); toast('🏢 한빛부동산 · 매물을 둘러보세요', 'gold'); }
   saveProfile();
 }
+/* 상단 바로가기 버튼: 주행/도보 어디서든 해당 장소로 즉시 이동 */
+function quickEnter(id){
+  if(!G.started || G.mode === 'interior' || G.fading) return;
+  const def = D.portals.find(p=>p.id===id); if(!def) return;
+  SR.Audio.sfx('warp');
+  G.speed = 0;
+  G.lastPortal = def;
+  if(id === 'dept'){ enterInteriorCommon(I.show('dept:1')); toast('🏬 신명백화점 1F 로비 · 🛗 버튼으로 13층까지!', 'gold'); }
+  else if(id === 'restaurant'){ enterInteriorCommon(I.show('restaurant')); toast('🍜 명동칼국수에 오신 걸 환영해요!', 'gold'); }
+  else if(id === 'realty'){ enterInteriorCommon(I.show('realty')); toast('🏢 한빛부동산 · 매물을 둘러보세요', 'gold'); }
+  saveProfile();
+}
 function exitInterior(){
   const meta = I.active; if(!meta) return;
   if(I.film.on){ I.stopFilm(); $('filmBar').classList.add('hidden'); G.filmOn = false; }
@@ -542,6 +588,7 @@ function exitInterior(){
   scooter.visible = true;
   hideDock(); closeSheet();
   hudEls.modePill.classList.add('hidden');
+  $('quickBar').classList.remove('hidden');
   $('bShop').classList.add('hidden'); $('bRest').classList.add('hidden'); $('bElev').classList.add('hidden');
   $('bAction').classList.remove('hidden');
   $('bAccel').classList.remove('hidden'); $('bBrake').classList.remove('hidden');
@@ -1129,6 +1176,15 @@ function setupUI(){
   });
   if(!G.sound){ $('sndIco').textContent = '🔇'; $('bSound').classList.add('on'); }
 
+  // 바로가기 버튼
+  $('qDept').addEventListener('click', ()=>quickEnter('dept'));
+  $('qRealty').addEventListener('click', ()=>quickEnter('realty'));
+  $('qRest').addEventListener('click', ()=>quickEnter('restaurant'));
+  // 네비 목적지 선택(📍)
+  $('nDept').addEventListener('click', ()=>toggleNav('dept'));
+  $('nRealty').addEventListener('click', ()=>toggleNav('realty'));
+  $('nRest').addEventListener('click', ()=>toggleNav('restaurant'));
+
   // 액션 버튼
   $('bAction').addEventListener('click', ()=>{
     if(G.mode === 'drive'){
@@ -1199,6 +1255,175 @@ function buyHome(id){
   updateHUD();
 }
 
+/* ============ 기본 3D 네비게이션 (길 안내) ============ */
+const NAV_BTN = {dept:'nDept', realty:'nRealty', restaurant:'nRest'};
+const NAV_PLACE = {};
+for(const p of D.portals){
+  NAV_PLACE[p.id] = {id:p.id, name:p.name, x:p.x, z:p.z, color:p.color,
+    icon: p.id === 'dept' ? '🏬' : (p.id === 'realty' ? '🏠' : '🍜')};
+}
+function navTarget(){
+  const d = G.delivery;
+  if(d){
+    if(d.stage === 'pickup') return {kind:'pickup', name:d.store.name, x:d.store.x, z:d.store.z, icon:d.store.icon || '📦', color:'#ffd166'};
+    return {kind:'drop', name:d.drop.name, x:d.drop.x, z:d.drop.z, cake:!!d.cake, icon:d.cake ? '🎂' : '📍', color:d.cake ? '#ff7eb6' : '#5ee6a8'};
+  }
+  const p = (G.navTarget && NAV_PLACE[G.navTarget]) || NAV_PLACE.dept;
+  return {kind:'portal', id:p.id, name:p.name, x:p.x, z:p.z, icon:p.icon, color:p.color, isDefault:!(G.navTarget && NAV_PLACE[G.navTarget])};
+}
+function navProject(x, z){
+  const R = D.roads, LIM = 46.8; let best = null;
+  const cl = v => clamp(v, -LIM, LIM);
+  for(let i=0;i<R.length;i++){
+    let dd = Math.abs(x - R[i]);
+    if(!best || dd < best.d) best = {x:R[i], z:cl(z), line:'v', idx:i, d:dd};
+    dd = Math.abs(z - R[i]);
+    if(dd < best.d) best = {x:cl(x), z:R[i], line:'h', idx:i, d:dd};
+  }
+  return best;
+}
+/* 도로 그리드를 따르는 네비 경로 (도로 교차점 9개 + 출발/도착 투영점) */
+function navPath(sx, sz, tx, tz){
+  const R = D.roads, N = R.length, M = N*N, S = M, E = M+1, V = M+2, INF = 1e9;
+  const q1 = navProject(sx, sz), q2 = navProject(tx, tz);
+  const nodeX = [], nodeZ = [];
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){ nodeX.push(R[i]); nodeZ.push(R[j]); }
+  nodeX.push(q1.x); nodeZ.push(q1.z); nodeX.push(q2.x); nodeZ.push(q2.z);
+  const adj = []; for(let i=0;i<V;i++) adj.push([]);
+  const link = (a,b,w)=>{ adj[a].push([b,w]); adj[b].push([a,w]); };
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    const id = i*N + j;
+    if(i+1 < N) link(id, (i+1)*N + j, R[i+1] - R[i]);
+    if(j+1 < N) link(id, i*N + (j+1), R[j+1] - R[j]);
+  }
+  const attach = (node, q)=>{
+    if(q.line === 'v'){ for(let j=0;j<N;j++) link(node, q.idx*N + j, Math.abs(q.z - R[j])); }
+    else { for(let i=0;i<N;i++) link(node, i*N + q.idx, Math.abs(q.x - R[i])); }
+  };
+  attach(S, q1); attach(E, q2);
+  if(q1.line === q2.line && q1.idx === q2.idx){
+    link(S, E, q1.line === 'v' ? Math.abs(q1.z - q2.z) : Math.abs(q1.x - q2.x));
+  }
+  const dist = new Array(V).fill(INF), prev = new Array(V).fill(-1), done = new Array(V).fill(false);
+  dist[S] = 0;
+  for(let it=0; it<V; it++){
+    let u = -1, bd = INF;
+    for(let i=0;i<V;i++) if(!done[i] && dist[i] < bd){ bd = dist[i]; u = i; }
+    if(u < 0) break; done[u] = true;
+    for(const e of adj[u]){ const nd = dist[u] + e[1]; if(nd < dist[e[0]]){ dist[e[0]] = nd; prev[e[0]] = u; } }
+  }
+  if(prev[E] < 0) return [{x:sx, z:sz}, {x:tx, z:tz}];
+  const seq = [];
+  for(let u=E; u>=0; u=prev[u]){ seq.push(u); if(u === S) break; }
+  seq.reverse();
+  const pts = [{x:sx, z:sz}];
+  for(const u of seq) pts.push({x:nodeX[u], z:nodeZ[u]});
+  pts.push({x:tx, z:tz});
+  const out = [pts[0]];
+  for(let i=1;i<pts.length;i++){
+    const a = out[out.length-1], p = pts[i];
+    if(U.dist(a.x, a.z, p.x, p.z) < 0.3) continue;
+    out.push(p);
+  }
+  for(let i=out.length-2; i>=1; i--){
+    const a = out[i-1], b = out[i], c = out[i+1];
+    const cross = (b.x - a.x)*(c.z - b.z) - (b.z - a.z)*(c.x - b.x);
+    const dot = (b.x - a.x)*(c.x - b.x) + (b.z - a.z)*(c.z - b.z);
+    if(Math.abs(cross) < 0.5 && dot >= 0) out.splice(i, 1);
+  }
+  return out;
+}
+
+/* 바닥 셰브론(이동하는 네온 길안내) */
+const NAV_MAX = 26;
+const navGroup = new THREE.Group(); navGroup.visible = false; worldScene.add(navGroup);
+const navTex = (function(){
+  const c = SR.Tex.cnv(128, 128), x = c.x;
+  x.clearRect(0,0,128,128);
+  x.lineCap = 'round'; x.lineJoin = 'round'; x.lineWidth = 20;
+  x.strokeStyle = '#ffffff'; x.shadowColor = '#ffffff'; x.shadowBlur = 16;
+  x.beginPath(); x.moveTo(24, 94); x.lineTo(64, 40); x.lineTo(104, 94); x.stroke();
+  x.shadowBlur = 0; x.lineWidth = 8; x.strokeStyle = '#ffffff';
+  x.beginPath(); x.moveTo(24, 94); x.lineTo(64, 40); x.lineTo(104, 94); x.stroke();
+  return SR.Tex.tex(c.c);
+})();
+const navChevrons = [];
+for(let i=0;i<NAV_MAX;i++){
+  const mat = new THREE.MeshBasicMaterial({map:navTex, color:0x5ce1e6, transparent:true, opacity:0.8, depthWrite:false,
+    blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
+  const mesh = new THREE.Mesh(SR.GEO.plane, mat);
+  mesh.rotation.x = -Math.PI/2; mesh.renderOrder = 3; mesh.visible = false;
+  navGroup.add(mesh); navChevrons.push(mesh);
+}
+const nav = {target:null, path:[], cum:[], total:0, remain:0, nextX:0, nextZ:0, calcT:0, key:''};
+function navUpdate(dt, t){
+  const ext = (G.mode === 'drive' || G.mode === 'foot');
+  navGroup.visible = ext;
+  if(!ext) return;
+  const px = G.mode === 'drive' ? G.pos.x : G.char.x;
+  const pz = G.mode === 'drive' ? G.pos.z : G.char.z;
+  const tg = navTarget();
+  const key = tg.kind + '|' + tg.name + '|' + Math.round(tg.x*10) + ',' + Math.round(tg.z*10);
+  nav.calcT -= dt;
+  if(key !== nav.key || nav.calcT <= 0 || nav.path.length < 2){
+    nav.key = key; nav.calcT = 0.3;
+    nav.target = tg;
+    nav.path = navPath(px, pz, tg.x, tg.z);
+  }
+  // 출발점을 현재 위치로 계속 앵커링 + 이미 지나친 경유점은 건너뛰기
+  nav.path[0].x = px; nav.path[0].z = pz;
+  while(nav.path.length > 2){
+    const b = nav.path[1], c = nav.path[2];
+    const dx = c.x - b.x, dz = c.z - b.z, L = Math.hypot(dx, dz) || 1;
+    if(((px - b.x)*dx + (pz - b.z)*dz) / L > 0.2) nav.path.shift();
+    else break;
+  }
+  nav.cum = [0];
+  for(let i=1;i<nav.path.length;i++) nav.cum.push(nav.cum[i-1] + U.dist(nav.path[i-1].x, nav.path[i-1].z, nav.path[i].x, nav.path[i].z));
+  nav.total = nav.cum[nav.cum.length-1] || 0;
+  nav.remain = nav.total;
+  // 방향 화살표는 다음 경유지 기준
+  let nx = nav.path[nav.path.length-1].x, nz = nav.path[nav.path.length-1].z;
+  for(let i=1;i<nav.path.length;i++){
+    if(U.dist(px, pz, nav.path[i].x, nav.path[i].z) >= 2.2){ nx = nav.path[i].x; nz = nav.path[i].z; break; }
+  }
+  nav.nextX = nx; nav.nextZ = nz;
+  // 셰브론 배치 (플레이어 앞쪽으로 흐르는 네온)
+  const spacing = 2.7;
+  let ci = 0;
+  for(let d = 1.9; d < nav.total - 0.4 && ci < navChevrons.length; d += spacing){
+    let seg = 1;
+    while(seg < nav.cum.length - 1 && nav.cum[seg] < d) seg++;
+    const a = nav.path[seg-1], b = nav.path[seg];
+    const L = (nav.cum[seg] - nav.cum[seg-1]) || 1;
+    const f = (d - nav.cum[seg-1]) / L;
+    const x = a.x + (b.x - a.x)*f, z = a.z + (b.z - a.z)*f;
+    const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+    const m = navChevrons[ci];
+    m.visible = true;
+    m.position.set(x, groundY(x, z) + 0.12, z);
+    m.rotation.set(-Math.PI/2, 0, yaw + Math.PI);
+    const wave = 0.5 + 0.5 * Math.sin(t*5.5 - ci*0.85);
+    m.material.opacity = 0.28 + 0.62 * wave;
+    m.scale.setScalar(1.75 + 0.35 * wave);
+    m.material.color.set(tg.color);
+    ci++;
+  }
+  for(; ci < navChevrons.length; ci++) navChevrons[ci].visible = false;
+}
+function toggleNav(id){
+  if(!G.started || G.mode === 'interior' || !NAV_PLACE[id]) return;
+  if(G.navTarget === id){
+    G.navTarget = null; SR.Audio.sfx('tap');
+    toast('📍 기본 안내로 변경 · ' + NAV_PLACE.dept.name, null, 1700);
+  } else {
+    G.navTarget = id; SR.Audio.sfx('tap');
+    toast('📍 길 안내 목적지 · <b>' + NAV_PLACE[id].name + '</b>' + (G.delivery ? ' (배달 중엔 픽업/배달지 우선)' : ''), 'gold', 1900);
+  }
+  S.set('navTarget', G.navTarget);
+  nav.key = '';
+}
+
 /* ============ 메인 루프 ============ */
 let nowT = 0, lastT = 0, hudAcc = 0, radarAcc = 0;
 let titleA = 0.55;
@@ -1253,6 +1478,7 @@ function frame(ms){
   if(G.mode === 'drive') updateDrive(dt, t);
   else if(G.mode === 'foot') updateFoot(dt, t);
   else if(G.mode === 'interior') updateInterior(dt, t);
+  navUpdate(dt, t);
 
   if(G.mode !== 'interior'){
     updateDelivery(dt, t);
@@ -1288,8 +1514,8 @@ function boot(){
   SR.debug = {G:G, I:I, W:W, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
     goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall,
     buyOrWearOutfit:buyOrWearOutfit, buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
-    restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon,
-    cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll};
+    restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
+    cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath};
 }
 window.addEventListener('error', e=>{
   const l = $('loading'); if(l && l.style.display !== 'none'){ l.style.display = 'flex'; l.textContent = '오류: ' + e.message; }

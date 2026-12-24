@@ -54,8 +54,22 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
   box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s;}
 .hbtn:active{transform:scale(.9);}
 .hbtn.on{border-color:rgba(255,209,102,.7); box-shadow:0 0 14px rgba(255,209,102,.4);}
+/* 바로가기 바 (도시 화면 전용 · 상단 우측 hud-btns 아래) */
+.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:5px; pointer-events:auto;}
+.qrow{display:flex; align-items:center; gap:4px;}
+.qbtn{display:flex; align-items:center; justify-content:center; gap:5px; min-width:80px; max-width:100%; height:36px; padding:0 10px;
+  border-radius:999px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  font-size:12px; font-weight:700; color:var(--txt); white-space:nowrap; letter-spacing:.01em;
+  box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s, filter .08s;}
+.qbtn i{font-style:normal; font-size:13px; line-height:1;}
+.qbtn:active{transform:scale(.93); filter:brightness(1.2);}
+.qnav{flex:0 0 auto; width:34px; height:36px; border-radius:999px; display:flex; align-items:center; justify-content:center;
+  background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  font-size:13px; line-height:1; opacity:.72; box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s, opacity .15s, border-color .15s, background .15s;}
+.qnav:active{transform:scale(.9);}
+.qnav.on{opacity:1; border-color:rgba(255,209,102,.85); background:rgba(255,209,102,.2); box-shadow:0 0 14px rgba(255,209,102,.4);}
 
-.buffs{position:absolute; top:calc(var(--safe-t) + 66px); left:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-start;}
+.buffs{position:absolute; top:calc(var(--safe-t) + 108px); left:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-start;}
 .buff{font-size:10.5px; font-weight:600; padding:4px 9px; border-radius:999px; background:rgba(92,225,230,.16);
   border:1px solid rgba(92,225,230,.4); color:#d9fbff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); white-space:nowrap;}
 
@@ -81,6 +95,9 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .route-tag{font-size:10.5px; font-weight:800; padding:4px 8px; border-radius:999px; background:var(--gold); color:#221605; letter-spacing:.02em;}
 .route-tag.drop{background:var(--mint); color:#06251a;}
 .route-tag.cake{background:var(--pink); color:#fff;}
+.route-tag.nav{background:var(--cyan); color:#06252a; padding:4px 7px;}
+body.call-on .route{top:calc(var(--safe-t) + 196px);}
+body.call-on .buffs{top:calc(var(--safe-t) + 238px);}
 .route b{font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:110px;}
 .route i{font-style:normal; font-size:11px; color:var(--gold); display:inline-block; transition:transform .12s;}
 .route span:last-child{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:var(--cyan); font-weight:700;}
@@ -146,7 +163,7 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 #bShop{pointer-events:auto;}
 body.dock-on #joy{bottom:calc(var(--safe-b) + 158px);}
 body.dock-on #btns{bottom:calc(var(--safe-b) + 162px);}
-body.filming #radar, body.filming .hud-btns{opacity:0; pointer-events:none;}
+body.filming #radar, body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 body.filming .film-bar{top:calc(var(--safe-t) + 66px);}
 #bRest{pointer-events:auto;}
 
