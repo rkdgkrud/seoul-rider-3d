@@ -739,7 +739,7 @@ function buildHome(homeId){
   const R = makeRoom(sc, {w:w, d:d, h:h, floor:cfg.floor, wall:cfg.wall, accent:cfg.accent, bright:cfg.bright, light:cfg.light, gloss:homeId==='banpo'||homeId==='trimage'?0.24:0.5, metal:homeId==='banpo'||homeId==='trimage'?0.4:0.1, ceil: brightHomes?0x9a9080:0x0d0e16, ceilLight:homeId!=='trimage'});
   const meta = {key:'home:'+homeId, type:'home', kind:'home', homeId:homeId, scene:sc, w:w, d:d, h:h,
     bounds:{x1:-w/2+0.6, x2:w/2-0.6, z1:-d/2+0.6, z2:d/2-0.6},
-    spawn:{x:0, z:d/2-1.9, yaw:Math.PI}, spots:[], dock:null, shop:null, exit:{x:15, z:3.4, yaw:0},
+    spawn:{x:0, z:d/2 - Math.min(2.6, d*0.42), yaw:Math.PI}, spots:[], dock:null, shop:null, exit:{x:15, z:3.4, yaw:0},
     title:'🏠 ' + cfg.name + ' · ' + cfg.spec, update:null};
   const skyCity = T.skyline({mode:'city', tower:true, seed:12});
   const skyHan = T.skyline({mode:'han', tower:false, seed:24});
@@ -858,11 +858,11 @@ function buildHome(homeId){
     plant(sc, 5.2, 3.2, 1.3, 0x4a4038); plant(sc, -5.2, -3.0, 1.1, 0x4a4038);
     pendant(sc, 3.6, 2.5, 0.6, '#ffe2b8');
     // 침실 코너 (부부 침대 · 협탁 조명)
-    bed(sc, 0.9, 2.88, Math.PI, 1.7, 2.05, 0x8a6a4a, 0x3a2e22);
-    box(sc, m(0x4a3a2c), 2.02, 0.3, 3.55, 0.46, 0.56, 0.44);
-    sph(sc, mb(0xffe2a8), 2.02, 0.68, 3.55, 0.1, 0.14); glow(sc, '#ffe2a8', 2.02, 0.7, 3.55, 1.2, 0.5);
+    bed(sc, 1.5, 2.95, Math.PI, 1.7, 2.05, 0x8a6a4a, 0x3a2e22);
+    box(sc, m(0x4a3a2c), 2.62, 0.3, 3.62, 0.46, 0.56, 0.44);
+    sph(sc, mb(0xffe2a8), 2.62, 0.68, 3.62, 0.1, 0.14); glow(sc, '#ffe2a8', 2.62, 0.7, 3.62, 1.2, 0.5);
     // 거실 러그 · 간접조명 코브 · 전신 거울 · 플로어 램프
-    rug(sc, -3.0, 0.4, 4.8, 3.3, '#6a5a48', '#8a7a60', '#efe4cc');
+    rug(sc, -3.0, 0.4, 4.8, 3.3, '#5a4a3a', '#7a6a52', '#e0d4bc');
     coveLights(sc, w, d, h, '#ffe2b8');
     mirrorPanel(sc, 6.16, 1.58, 3.1, 1.15, 2.3, -Math.PI/2, 0xc9a227);
     floorLamp(sc, 5.5, -3.45, '#ffe2b8');
@@ -904,10 +904,10 @@ function buildHome(homeId){
     texPlane(sc, T.poster('MERRY\nX-MAS', '트리마제 펜트하우스', '#2a1020', '#ff6b9d'), 1.2, 1.9, -d/2 + 0.1, 1.3, 1.8, 0);
     plant(sc, 6.4, 4.2, 1.3, 0x1a1c24);
     // 침실 · 러그 · 코브 간접조명 · 전신 거울 · 플로어 램프
-    bed(sc, -0.35, 3.2, Math.PI, 1.95, 2.15, 0x6a4a3a, 0x1a1c24);
-    box(sc, m(0x2a2c36), 0.95, 0.3, 4.1, 0.5, 0.56, 0.44);
-    sph(sc, mb(0xffd9a0), 0.95, 0.68, 4.1, 0.1, 0.14); glow(sc, '#ffd9a0', 0.95, 0.7, 4.1, 1.2, 0.5);
-    rug(sc, 2.6, 2.3, 5.2, 3.3, '#33261f', '#5a4436', '#e0c070');
+    bed(sc, -2.0, 3.25, Math.PI, 1.95, 2.15, 0x6a4a3a, 0x1a1c24);
+    box(sc, m(0x2a2c36), -0.72, 0.3, 4.15, 0.5, 0.56, 0.44);
+    sph(sc, mb(0xffd9a0), -0.72, 0.68, 4.15, 0.1, 0.14); glow(sc, '#ffd9a0', -0.72, 0.7, 4.15, 1.2, 0.5);
+    rug(sc, 2.6, 1.9, 5.2, 3.2, '#33261f', '#5a4436', '#e0c070');
     coveLights(sc, w, d, h, '#ffd9a0');
     mirrorPanel(sc, -7.16, 1.62, 0.6, 1.3, 2.4, Math.PI/2, 0xc9a227);
     floorLamp(sc, -6.7, 2.6, '#ffd9a0');

@@ -300,6 +300,15 @@ T.shadow = function(){
   x.fillStyle=g; x.fillRect(0,0,128,128);
   return T.tex(c);
 };
+/* soft circular alpha mask (opaque grayscale, for puddle alphaMap) */
+T.softMask = function(){
+  const {c,x} = T.cnv(128,128);
+  x.fillStyle='#000'; x.fillRect(0,0,128,128);
+  const g = x.createRadialGradient(64,64,0,64,64,62);
+  g.addColorStop(0,'#ffffff'); g.addColorStop(0.55,'#e0e0e0'); g.addColorStop(0.82,'#6a6a6a'); g.addColorStop(1,'#000000');
+  x.fillStyle=g; x.fillRect(0,0,128,128);
+  return T.tex(c, {srgb:false});
+};
 
 /* character face — 512×512 equirect for SphereGeometry (front of face = u 0.25 → x 128) */
 T.faceTex = function(opt){

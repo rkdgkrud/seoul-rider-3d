@@ -1239,7 +1239,7 @@ function updateInterior(dt, t){
     else {
       const hfx = Math.sin(G.char.yaw), hfz = Math.cos(G.char.yaw);
       let tx2 = G.char.x + hfx*2.05, tz2 = G.char.z + hfz*2.05;
-      tx2 = clamp(tx2, -a.w/2 + 0.32, a.w/2 - 0.32); tz2 = clamp(tz2, -a.d/2 + 0.32, a.d/2 - 0.32);
+      tx2 = clamp(tx2, -a.w/2 + 0.28, a.w/2 - 0.28); tz2 = clamp(tz2, -a.d/2 + 0.28, a.d/2 - 0.28);
       const ty2 = Math.min(a.h - 0.32, 1.66);
       if(!icam.init){ icam.x = tx2; icam.y = ty2; icam.z = tz2; icam.init = true; }
       icam.x = U.damp(icam.x, tx2, 6, dt); icam.y = U.damp(icam.y, ty2, 6, dt); icam.z = U.damp(icam.z, tz2, 6, dt);
@@ -1276,7 +1276,7 @@ function updateInterior(dt, t){
   // GTA 3인칭 궤도 카메라 (방 크기에 맞춰 · 어깨 너머 살짝 치우침)
   const cdist = clamp(a.d*0.58, 3.0, 5.2), cheight = clamp(a.h*0.64 + 0.35, 1.85, 2.6);
   let tx = G.char.x + Math.sin(icam.yaw)*cdist + right.x*0.36, tz = G.char.z + Math.cos(icam.yaw)*cdist + right.z*0.36;
-  tx = clamp(tx, -a.w/2 + 0.3, a.w/2 - 0.3); tz = clamp(tz, -a.d/2 + 0.3, a.d/2 - 0.3);
+  tx = clamp(tx, -a.w/2 + 0.22, a.w/2 - 0.22); tz = clamp(tz, -a.d/2 + 0.22, a.d/2 - 0.22);
   if(!icam.init){ icam.x = tx; icam.y = cheight; icam.z = tz; icam.init = true; }
   icam.x = U.damp(icam.x, tx, 6, dt); icam.y = U.damp(icam.y, cheight, 5, dt); icam.z = U.damp(icam.z, tz, 6, dt);
   camInt.position.set(icam.x, icam.y, icam.z);

@@ -480,7 +480,7 @@ function buildRoads(){
     const p = new THREE.Mesh(G.plane, interMat); p.rotation.x = -Math.PI/2; p.position.set(ix, 0.03, iz); p.scale.set(12, 12, 1); scene.add(p);
   }
   // ---- 웅덩이 (거울 같은 반사면) ----
-  const puddleMat = new THREE.MeshStandardMaterial({color:0x9db2e6, roughness:0.03, metalness:0.95, envMapIntensity:2.4, transparent:true, opacity:0.82, depthWrite:false});
+  const puddleMat = new THREE.MeshStandardMaterial({color:0x9db2e6, roughness:0.03, metalness:0.95, envMapIntensity:2.4, transparent:true, opacity:0.86, alphaMap:T.softMask(), depthWrite:false});
   const puddles = [
     [-38.6, 4, 2.8, 1.2, 0.4], [-41.8, -10, 1.8, 0.9, -0.5], [-39.2, 22, 2.4, 1.1, 0.2], [-40.8, 34, 2.0, 0.8, 0.9], [-42, -26, 2.2, 1.0, 0.1],
     [2.4, 10, 2.6, 1.2, -0.3], [-2.2, -12, 2.2, 1.0, 0.5], [1.2, 30, 2.8, 1.3, 0.2], [-3, -30, 2.0, 0.9, -0.6], [3.4, 44, 2.2, 1.0, 0.1], [-1.8, 20, 1.7, 0.8, 0.7],
