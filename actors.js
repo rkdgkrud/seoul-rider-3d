@@ -363,13 +363,8 @@ SR.Actors.applyCharOutfit = function(g, outfit){
   r.torso.scale.set(st==='padding'?0.6:st==='hood'?0.52:st==='trench'?0.5:0.46, ty, st==='padding'?0.4:st==='trench'?0.32:0.27);
   r.coat.visible = (st==='trench');
   r.hood.visible = (st==='hood');
-  const hs = outfit.helmet.style;
-  r.helmG.visible = hs!=='none';
-  r.dome.visible = hs!=='none';
-  r.peak.visible = hs==='open';
-  r.strap.visible = hs==='open';
-  r.visor.visible = hs==='full';
-  r.chin.visible = hs==='full';
+  // 도보 캐릭터는 헬멧을 벗은 상태 (헬멧은 스쿠터 탑승 시 라이더가 착용 — 하차 시 얼굴·헤어 풀노출)
+  r.helmG.visible = false;
 };
 
 /* 걷기 · 호흡 · 대기 애니메이션: speed m/s, t 초 */

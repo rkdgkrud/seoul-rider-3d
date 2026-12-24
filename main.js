@@ -1238,17 +1238,17 @@ function updateInterior(dt, t){
     if(mag > 0.35){ setFaceView(false); }
     else {
       const hfx = Math.sin(G.char.yaw), hfz = Math.cos(G.char.yaw);
-      let tx2 = G.char.x + hfx*2.05, tz2 = G.char.z + hfz*2.05;
+      let tx2 = G.char.x + hfx*2.32, tz2 = G.char.z + hfz*2.32;
       tx2 = clamp(tx2, -a.w/2 + 0.28, a.w/2 - 0.28); tz2 = clamp(tz2, -a.d/2 + 0.28, a.d/2 - 0.28);
-      const ty2 = Math.min(a.h - 0.32, 1.66);
+      const ty2 = Math.min(a.h - 0.32, 1.7);
       if(!icam.init){ icam.x = tx2; icam.y = ty2; icam.z = tz2; icam.init = true; }
       icam.x = U.damp(icam.x, tx2, 6, dt); icam.y = U.damp(icam.y, ty2, 6, dt); icam.z = U.damp(icam.z, tz2, 6, dt);
       charG.position.set(G.char.x, 0, G.char.z);
       charG.rotation.y = G.char.yaw; charG.visible = true;
       A.animateChar(charG, dt, 0, t);
       camInt.position.set(icam.x, icam.y, icam.z);
-      camInt.lookAt(G.char.x, 1.74, G.char.z);
-      camInt.fov = U.damp(camInt.fov, 40, 5, dt); camInt.updateProjectionMatrix();
+      camInt.lookAt(G.char.x, 1.76, G.char.z);
+      camInt.fov = U.damp(camInt.fov, 38, 5, dt); camInt.updateProjectionMatrix();
       I.update(dt, t);
       updateInteriorPrompt(false);
       return;
