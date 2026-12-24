@@ -1664,7 +1664,7 @@ function boot(){
     goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall,
     buyOrWearOutfit:buyOrWearOutfit, buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
     restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
-    quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase,
+    quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,
     cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath};
 }
 window.addEventListener('error', e=>{

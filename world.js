@@ -465,7 +465,7 @@ function buildRoads(){
   const rough = T.asphaltRough();
   const mkWet = (rx, ry)=> new THREE.MeshStandardMaterial({
     map: texRepeat(asphalt, rx, ry), roughnessMap: texRepeat(rough, rx, ry),
-    color:0xb6c2ee, roughness:0.82, metalness:0.86, envMapIntensity:2.2
+    color:0xb6c2ee, roughness:0.6, metalness:0.42, envMapIntensity:1.9
   });
   const roadMat = mkWet(3, 26);
   const roadMatH = mkWet(26, 3);
@@ -489,9 +489,15 @@ function buildRoads(){
     [-28, 1.8, 2.4, 1.1, 0.3], [24, -2.2, 2.8, 1.2, -0.2], [-8, 0.8, 2.0, 0.9, 0.6], [36, 2.4, 2.2, 1.0, 0.1],
     [-20, 38.4, 2.4, 1.0, 0.2], [10, 41.8, 2.6, 1.1, -0.4], [32, 38.8, 2.0, 0.9, 0.3]
   ];
-  for(const pd of puddles){
+  const pColors = ['#ff7eb6','#ffd166','#5ce1e6','#ffb454','#b197fc','#ff9f1c'];
+  for(let pi=0; pi<puddles.length; pi++){
+    const pd = puddles[pi];
     const m = new THREE.Mesh(G.circle, puddleMat);
     m.rotation.set(-Math.PI/2, 0, pd[4]); m.position.set(pd[0], 0.043, pd[1]); m.scale.set(pd[2], pd[3], 1); m.renderOrder = 1; scene.add(m);
+    // 웅덩이 위 네온 반사(발광 풀)
+    const pc = pColors[pi % pColors.length];
+    const gm = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(pc), color:new THREE.Color(pc).getHex(), transparent:true, opacity:0.3, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    gm.rotation.set(-Math.PI/2, 0, pd[4] + 0.4); gm.position.set(pd[0], 0.046, pd[1]); gm.scale.set(pd[2]*2.0, pd[3]*1.9, 1); gm.renderOrder = 2; scene.add(gm);
   }
   // ---- 젖은 노면 네온 반사 데칼 ----
   const wetGlow = (x, z, w, d, color, op, rot)=>{
