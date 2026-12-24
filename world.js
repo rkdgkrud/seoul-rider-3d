@@ -42,6 +42,19 @@ function texRepeat(tex, rx, ry){
   const t = tex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.needsUpdate = true; return t;
 }
 
+/* 쇼핑몰 어닝 (줄무늬 차양) — 벽면 앞에 부착, 로컬 +z가 바깥 방향 */
+function addAwning(x, y, z, w, ry, c1, c2, depth){
+  depth = depth || 1.2;
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry||0; scene.add(g);
+  const tex = T.awning(c1, c2);
+  const mat = new THREE.MeshLambertMaterial({map:tex, emissive:0xffffff, emissiveMap:tex, emissiveIntensity:0.3, side:THREE.DoubleSide});
+  const slope = new THREE.Mesh(G.box, mat); slope.scale.set(w, 0.07, depth); slope.rotation.x = 0.3; slope.position.set(0, -0.1, depth*0.47); g.add(slope);
+  const val = new THREE.Mesh(G.box, mat); val.scale.set(w, 0.22, 0.05); val.position.set(0, -0.1 - Math.sin(0.3)*depth*0.5 - 0.13, Math.cos(0.3)*depth*0.95); g.add(val);
+  // warm light strip under the awning
+  const strip = new THREE.Mesh(G.box, SR.matBasic(0xffe2b0, {fog:false})); strip.scale.set(w*0.9, 0.035, 0.04); strip.position.set(0, -0.2, depth*0.14); g.add(strip);
+  return g;
+}
+
 /* 벽면용 판(plane) 하나 추가 */
 function addSign(parent, o){
   // o: {x,y,z,w,h,ry,text,color,sub,vertical,mode:'neon'|'board',bg,size, glow}
@@ -203,8 +216,8 @@ function buildRestaurant(){
   }
   // door
   const door = new THREE.Mesh(G.plane, SR.mat(0x5a3018, 0xffb060, 0.55)); door.position.set(-24, 1.55, -18.9); door.scale.set(1.7, 2.7, 1); scene.add(door);
-  // awning
-  const awn = addBox(scene, SR.mat(0x8a1f2a, 0x3a0810, 0.5), -24, 3.9, -18.3, 14.4, 0.16, 1.5); awn.rotation.x = 0.22;
+  // awning (줄무늬 차양)
+  addAwning(-24, 4.05, -18.86, 13.8, 0, '#9b2335', '#f4e9d8', 1.5);
   // sign
   addSign(scene, {x:-24, y:6.7, z:-18.86, w:11, h:2.9, ry:0, text:'명동칼국수', color:'#ffb454', sub:'SINCE 1966 · 손칼국수 · 고기만두', tw:768, th:192});
   // lantern row
@@ -235,6 +248,7 @@ function buildInnerShops(){
   const win = new THREE.Mesh(G.plane, SR.mat(0xffd9a0, 0x6a4a18, 0.9)); win.position.set(-12.5, 1.9, -20.9); win.scale.set(4.4, 2.2, 1); scene.add(win);
   addBox(scene, SR.mat(0x231a28), -12.5, 3.2, -20.8, 4.8, 0.18, 0.25);
   const pl = new THREE.PointLight(0xffcf90, 1.0, 16, 2); pl.position.set(-12.5, 3.2, -18.6); scene.add(pl); W.lampCount++;
+  addAwning(-12.5, 3.5, -20.9, 5.4, 0, '#1f8a94', '#f2efe6', 1.0);
 
   // 한빛부동산
   const b = {x:15, z:15, w:12, d:12, h:10, style:'office'};
@@ -243,6 +257,7 @@ function buildInnerShops(){
   const glass = new THREE.Mesh(G.plane, SR.mat(0xbfe9ff, 0x3a8aa8, 0.8)); glass.position.set(15, 2.1, 8.9); glass.scale.set(5.2, 2.7, 1); glass.rotation.y = Math.PI; scene.add(glass);
   addBox(scene, SR.mat(0x1d2330), 15, 3.6, 8.82, 5.6, 0.2, 0.25);
   const door = new THREE.Mesh(G.plane, SR.mat(0x2a4a60, 0x6ad4ff, 0.7)); door.position.set(15, 1.5, 8.86); door.scale.set(1.5, 2.7, 1); door.rotation.y = Math.PI; scene.add(door);
+  addAwning(15, 3.78, 8.93, 6.6, Math.PI, '#2c8fb0', '#eef4f0', 1.1);
   addPortalVisual({id:'realty', x:15, z:7.3, r:2.7, color:'#5ce1e6', labelY:5.4, label:'한빛부동산', sub:'집 사기 · 모델하우스 투어'});
 
   // 트리마제 갤러리
@@ -251,6 +266,7 @@ function buildInnerShops(){
   addSign(scene, {x:27, y:13.6, z:8.88, w:7.4, h:2.0, ry:Math.PI, text:'트리마제 갤러리', color:'#ffd166', sub:'THE TRIMAGE', tw:640, th:160});
   addBox(scene, SR.mat(0x1c2233), 27, 1.0, 8.7, 6.6, 2.6, 0.5);
   const gwin = new THREE.Mesh(G.plane, SR.mat(0xffe2b0, 0x6a4a18, 0.9)); gwin.position.set(27, 2.4, 8.96); gwin.scale.set(5.6, 2.0, 1); gwin.rotation.y = Math.PI; scene.add(gwin);
+  addAwning(27, 3.55, 8.98, 6.4, Math.PI, '#b8892a', '#16181f', 1.0);
 }
 
 /* ---------- 바깥 골목 건물들 ---------- */
@@ -285,6 +301,7 @@ function buildOuter(){
     if(b.style==='shop' || b.name==='한강치킨'){
       const p = new THREE.Mesh(G.plane, SR.mat(0xffd9a0, 0x6a4a18, 0.95)); p.position.set(f.x + Math.sin(f.ry)*0.06, 1.9, f.z + Math.cos(f.ry)*0.06); p.scale.set(f.span*0.62, 2.0, 1); p.rotation.y = f.ry; scene.add(p);
       addSign(scene, {x:f.x + Math.sin(f.ry)*0.3, y:4.6, z:f.z + Math.cos(f.ry)*0.3, w:Math.min(f.span*0.7, 7), h:1.5, ry:f.ry, text:'한강 치킨', color:'#ffcf5a', tw:512, th:140, glow:true});
+      addAwning(f.x + Math.sin(f.ry)*0.1, 3.75, f.z + Math.cos(f.ry)*0.1, Math.min(f.span*0.7, 8.2), f.ry, '#a8322a', '#f6e7c6', 1.1);
     }
   }
   // 트리마제 crown neon
@@ -445,18 +462,62 @@ function buildHut(x, z, color, text, ry){
 /* ---------- 도로 마킹 ---------- */
 function buildRoads(){
   const asphalt = T.asphalt();
-  const roadMat = new THREE.MeshStandardMaterial({map:texRepeat(asphalt, 3, 26), color:0xb8c4f0, roughness:0.3, metalness:0.6, envMapIntensity:1.25});
-  const roadMatH = new THREE.MeshStandardMaterial({map:texRepeat(asphalt, 26, 3), color:0xb8c4f0, roughness:0.3, metalness:0.6, envMapIntensity:1.25});
+  const rough = T.asphaltRough();
+  const mkWet = (rx, ry)=> new THREE.MeshStandardMaterial({
+    map: texRepeat(asphalt, rx, ry), roughnessMap: texRepeat(rough, rx, ry),
+    color:0xa9b4e2, roughness:1.0, metalness:0.8, envMapIntensity:2.0
+  });
+  const roadMat = mkWet(3, 26);
+  const roadMatH = mkWet(26, 3);
   const len = 112;
   for(const r of D.roads){
     const v = new THREE.Mesh(G.plane, roadMat); v.rotation.x = -Math.PI/2; v.position.set(r, 0.02, 0); v.scale.set(12, len, 1); scene.add(v);
     const h = new THREE.Mesh(G.plane, roadMatH); h.rotation.x = -Math.PI/2; h.position.set(0, 0.021, r); h.scale.set(len, 12, 1); scene.add(h);
   }
   // intersections cover (y slightly above)
-  const interMat = new THREE.MeshStandardMaterial({map:texRepeat(asphalt, 2, 2), color:0xb8c4f0, roughness:0.28, metalness:0.62, envMapIntensity:1.3});
+  const interMat = mkWet(2, 2);
   for(const ix of D.roads) for(const iz of D.roads){
     const p = new THREE.Mesh(G.plane, interMat); p.rotation.x = -Math.PI/2; p.position.set(ix, 0.03, iz); p.scale.set(12, 12, 1); scene.add(p);
   }
+  // ---- 웅덩이 (거울 같은 반사면) ----
+  const puddleMat = new THREE.MeshStandardMaterial({color:0x0b1226, roughness:0.03, metalness:1.0, envMapIntensity:2.4, transparent:true, opacity:0.92, depthWrite:false});
+  const puddles = [
+    [-38.6, 4, 2.8, 1.2, 0.4], [-41.8, -10, 1.8, 0.9, -0.5], [-39.2, 22, 2.4, 1.1, 0.2], [-40.8, 34, 2.0, 0.8, 0.9], [-42, -26, 2.2, 1.0, 0.1],
+    [2.4, 10, 2.6, 1.2, -0.3], [-2.2, -12, 2.2, 1.0, 0.5], [1.2, 30, 2.8, 1.3, 0.2], [-3, -30, 2.0, 0.9, -0.6], [3.4, 44, 2.2, 1.0, 0.1], [-1.8, 20, 1.7, 0.8, 0.7],
+    [38.4, -14, 2.4, 1.1, 0.3], [41.6, 12, 2.6, 1.2, -0.4], [39.4, 32, 2.0, 0.9, 0.2],
+    [-20, -38.6, 2.4, 1.0, 0.1], [14, -41.6, 2.6, 1.1, -0.2], [30, -39, 2.2, 0.9, 0.4],
+    [-28, 1.8, 2.4, 1.1, 0.3], [24, -2.2, 2.8, 1.2, -0.2], [-8, 0.8, 2.0, 0.9, 0.6], [36, 2.4, 2.2, 1.0, 0.1],
+    [-20, 38.4, 2.4, 1.0, 0.2], [10, 41.8, 2.6, 1.1, -0.4], [32, 38.8, 2.0, 0.9, 0.3]
+  ];
+  for(const pd of puddles){
+    const m = new THREE.Mesh(G.circle, puddleMat);
+    m.rotation.set(-Math.PI/2, 0, pd[4]); m.position.set(pd[0], 0.043, pd[1]); m.scale.set(pd[2], pd[3], 1); m.renderOrder = 1; scene.add(m);
+  }
+  // ---- 젖은 노면 네온 반사 데칼 ----
+  const wetGlow = (x, z, w, d, color, op, rot)=>{
+    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(color), color:new THREE.Color(color).getHex(), transparent:true, opacity:op==null?0.2:op, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    m.rotation.set(-Math.PI/2, 0, rot||0); m.position.set(x, 0.047, z); m.scale.set(w, d, 1); m.renderOrder = 2; scene.add(m); return m;
+  };
+  wetGlow(20, -5.2, 12, 6.5, '#ff4d8d', 0.15);
+  wetGlow(20, -2.2, 9, 5.5, '#ffd166', 0.2);
+  wetGlow(13.5, -3.5, 5, 4.2, '#ffb454', 0.14);
+  wetGlow(26.5, -3.5, 5, 4.2, '#ff6b9d', 0.14);
+  wetGlow(-24, -13.5, 9.5, 5.5, '#ff9f4a', 0.2);
+  wetGlow(-29, -12, 4, 4, '#ffb454', 0.13);
+  wetGlow(-19, -12, 4, 4, '#ffb454', 0.13);
+  wetGlow(-12.5, -17.2, 5.2, 3.6, '#5ce1e6', 0.15);
+  wetGlow(15, 4.4, 6.4, 4.2, '#5ce1e6', 0.15);
+  wetGlow(27, 5.4, 5.8, 4.0, '#ffd166', 0.15);
+  wetGlow(-20, 10.2, 12, 5.4, '#ff6b9d', 0.12);
+  wetGlow(-14, 11.5, 5, 4, '#ffd166', 0.12);
+  wetGlow(-26, 11.5, 5, 4, '#5ce1e6', 0.12);
+  wetGlow(24, 43.8, 9, 4.4, '#ffd166', 0.14);
+  wetGlow(-22, 44.6, 7, 4.2, '#ffcf5a', 0.13);
+  wetGlow(-40, -20, 5.5, 9, '#ffdca0', 0.16);
+  wetGlow(0, 20, 5.5, 9, '#ffdca0', 0.16);
+  wetGlow(40, -20, 5.5, 9, '#ffdca0', 0.16);
+  wetGlow(-20, 40, 9, 5.5, '#ffdca0', 0.16);
+  wetGlow(20, -40, 9, 5.5, '#ffdca0', 0.16);
 
   // dashed center lines (instanced)
   const dashMat = SR.matBasic(0xd8d0b0, {fog:false});
@@ -497,16 +558,32 @@ function buildRoads(){
   slList.forEach((d,i)=>{ dummy.position.set(d[0], 0.052, d[1]); dummy.rotation.set(0, d[2], 0); dummy.scale.set(1,1,1); dummy.updateMatrix(); slMesh.setMatrixAt(i, dummy.matrix); });
   slMesh.instanceMatrix.needsUpdate = true; scene.add(slMesh);
 
-  // sidewalks (4 inner blocks) + outer strips
+  // sidewalks (4 inner blocks) + outer strips — 약간 젖은 보도면 반사
   const pav = T.paving();
-  const blockPav = new THREE.MeshLambertMaterial({map:texRepeat(pav, 7, 7), color:0xc9cfe4});
+  const blockPav = new THREE.MeshStandardMaterial({map:texRepeat(pav, 7, 7), color:0xc9cfe4, roughness:0.6, metalness:0.34, envMapIntensity:1.0});
   for(const cx of [-20, 20]) for(const cz of [-20, 20]){
     if(cx < 0 && cz > 0) continue; // plaza has own floor
     const b = new THREE.Mesh(G.box, blockPav); b.position.set(cx, 0.08, cz); b.scale.set(28, 0.16, 28); scene.add(b);
   }
-  const stripMat = new THREE.MeshLambertMaterial({map:texRepeat(pav, 24, 1), color:0xb9c0d8});
+  const stripMat = new THREE.MeshStandardMaterial({map:texRepeat(pav, 24, 1), color:0xb9c0d8, roughness:0.62, metalness:0.3, envMapIntensity:0.9});
   const strips = [[0,-46.4,100,1.2],[0,46.4,100,1.2],[-46.4,0,1.2,100],[46.4,0,1.2,100]];
   for(const s of strips){ const b = new THREE.Mesh(G.box, stripMat); b.position.set(s[0], 0.08, s[1]); b.scale.set(s[2], 0.16, s[3]); scene.add(b); }
+  // ---- 보도 연석(커브) — 턱을 또렷하게 ----
+  const curbMat = SR.mat(0x7c86a8, 0x161d3a, 0.5);
+  const curbGlow = SR.matBasic(0xd8e0ff, {fog:false});
+  for(const cx of [-20, 20]) for(const cz of [-20, 20]){
+    if(cx < 0 && cz > 0) continue;
+    const h = 14.05;
+    addBox(scene, curbMat, cx, 0.085, cz - h, 28.5, 0.17, 0.34);
+    addBox(scene, curbMat, cx, 0.085, cz + h, 28.5, 0.17, 0.34);
+    addBox(scene, curbMat, cx - h, 0.085, cz, 0.34, 0.17, 28.5);
+    addBox(scene, curbMat, cx + h, 0.085, cz, 0.34, 0.17, 28.5);
+    // thin reflective edge line on the road-facing edge
+    addBox(scene, curbGlow, cx, 0.172, cz - h, 28.5, 0.012, 0.05);
+    addBox(scene, curbGlow, cx, 0.172, cz + h, 28.5, 0.012, 0.05);
+    addBox(scene, curbGlow, cx - h, 0.172, cz, 0.05, 0.012, 28.5);
+    addBox(scene, curbGlow, cx + h, 0.172, cz, 0.05, 0.012, 28.5);
+  }
   // SW block sidewalk ring (plaza extends to edges)
   const ring = new THREE.Mesh(G.box, blockPav); ring.position.set(-20, 0.07, 20); ring.scale.set(28, 0.14, 28); scene.add(ring);
 }

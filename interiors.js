@@ -212,6 +212,49 @@ function windowSky(sc, tex, x, y, z, w, h, ry, frameColor){
   bar(0, y, 0.07, h);
   if(w > 3){ bar(-w/4, y, 0.07, h); bar(w/4, y, 0.07, h); }
 }
+/* 전신 거울 (벽면 부착 · 로컬 +z가 방 안쪽) */
+function mirrorPanel(sc, x, y, z, w, h, ry, frameColor){
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry||0; sc.add(g);
+  const fm = m(frameColor==null?0xb8a070:frameColor, 0x3a2c10, 0.25);
+  bx(g, fm, 0, 0, 0.0, w+0.16, h+0.16, 0.07);
+  const mat = new THREE.MeshBasicMaterial({map:T.mirror(), color:0xd6e4ff, toneMapped:false, fog:false});
+  const p = new THREE.Mesh(G.plane, mat); p.position.set(0, 0, 0.045); p.scale.set(w, h, 1); g.add(p);
+  // gold inner trim
+  bx(g, mb(0xffd166), 0, h/2 + 0.04, 0.05, w + 0.06, 0.03, 0.02);
+  bx(g, mb(0xffd166), 0, -h/2 - 0.04, 0.05, w + 0.06, 0.03, 0.02);
+  return g;
+}
+/* ceil cove indirect light strips */
+function coveLights(sc, w, d, h, color, inset){
+  inset = inset==null?0.32:inset;
+  const y = h - 0.14;
+  const c = color || '#ffd9a0';
+  const cm = mb(new THREE.Color(c).getHex());
+  bx(sc, cm, 0, y, -d/2 + inset, w - inset*2, 0.035, 0.05);
+  bx(sc, cm, 0, y, d/2 - inset, w - inset*2, 0.035, 0.05);
+  bx(sc, cm, -w/2 + inset, y, 0, 0.05, 0.035, d - inset*2);
+  bx(sc, cm, w/2 - inset, y, 0, 0.05, 0.035, d - inset*2);
+  for(const gx of [-w*0.3, 0, w*0.3]){
+    glow(sc, c, gx, y - 0.06, -d/2 + inset + 0.16, 2.8, 0.16);
+    glow(sc, c, gx, y - 0.06, d/2 - inset - 0.16, 2.8, 0.16);
+  }
+  for(const gz of [-d*0.25, d*0.25]){
+    glow(sc, c, -w/2 + inset + 0.16, y - 0.06, gz, 2.8, 0.16);
+    glow(sc, c, w/2 - inset - 0.16, y - 0.06, gz, 2.8, 0.16);
+  }
+}
+function rug(sc, x, z, w, d, c1, c2, c3, ry){
+  const mat = new THREE.MeshLambertMaterial({map:T.rug(c1, c2, c3), color:0xffffff});
+  const p = new THREE.Mesh(G.plane, mat); p.rotation.set(-Math.PI/2, 0, ry||0); p.position.set(x, 0.024, z); p.scale.set(w, d, 1); sc.add(p); return p;
+}
+function floorLamp(sc, x, z, color){
+  const c = color || '#ffe2b0';
+  cyl(sc, m(0x1a1c24), x, 0.03, z, 0.24, 0.05);
+  cyl(sc, m(0x2a2c36), x, 0.85, z, 0.028, 1.65);
+  const shade = new THREE.Mesh(G.cone, m(new THREE.Color(c).getHex(), 0x6a4a18, 0.75)); shade.position.set(x, 1.8, z); shade.scale.set(0.32, 0.36, 0.32); sc.add(shade);
+  glow(sc, c, x, 1.7, z, 2.0, 0.55);
+  const pl = new THREE.PointLight(new THREE.Color(c).getHex(), 0.5, 7.5, 2); pl.position.set(x, 1.55, z); sc.add(pl);
+}
 function bed(sc, x, z, ry, w, l, blanketColor, headColor){
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry||0; sc.add(g);
   bx(g, m(headColor==null?0x3a2a20:headColor), 0, 0.5, -l/2 + 0.06, w+0.12, 1.0, 0.12);
@@ -290,9 +333,9 @@ function buildDeptFloor(fk){
     mannequin(sc, 3.5, -5.7, -0.35, jacket, pants, helmet);
     // 사이드 진열대
     for(const sx of [-7.2, 7.2]){ table(sc, sx, 0.8, 0, 2.6, 1.6, 0.82, 0x3a3340, 0x1c1a22); for(let k=0;k<3;k++) box(sc, m(new THREE.Color(colors[(k+ (sx>0?3:0)) % colors.length]).getHex()), sx, 0.95 + (k===1?0.1:0), 0.3 + k*0.45, 0.6, 0.14, 0.4); }
-    // 거울
-    pl(sc, new THREE.MeshBasicMaterial({color:0xbfe4ff, transparent:true, opacity:0.35}), 10.94, 2.1, 2.2, 3.2, 2.8, -Math.PI/2);
-    box(sc, m(0xb8a070, 0x4a3a18, 0.4), 10.9, 2.1, 2.2, 0.06, 3.0, 3.4);
+    // 거울 (전신 거울 — 🪞 거울 보기)
+    mirrorPanel(sc, 10.94, 1.9, 2.2, 2.9, 2.7, -Math.PI/2, 0xb8a070);
+    meta.spots.push({x:9.7, z:2.2, r:1.9, label:'🪞 거울 보기', action:'mirror'});
     plant(sc, -9.8, 5.6, 1.15);
     plant(sc, 9.8, 5.6, 1.15);
     neon(sc, 'SALE', '#ff4d8d', -10.86, 2.9, 2.5, 2.2, 2.4, Math.PI/2, {vertical:true, tw:160, th:512, size:120});
@@ -726,6 +769,8 @@ function buildHome(homeId){
     // 러그
     pl(sc, m(0x5a3a4a), 0.4, 0.02, 0.8, 1.8, 1.3, 0, -Math.PI/2);
     pendant(sc, 0.4, 2.0, 0.8, '#ffcf8a');
+    mirrorPanel(sc, 2.15, 1.52, -0.55, 0.5, 0.82, -Math.PI/2, 0x8a7a6a);
+    meta.spots.push({x:1.5, z:-0.55, r:1.15, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-1.0, z:0.6, r:1.7, label:'🛏 휴식하기', action:'rest'});
   }
   else if(homeId === 'oneroom'){
@@ -747,10 +792,14 @@ function buildHome(homeId){
     box(sc, m(0x2a2620), -2.3, 0.35, 1.6, 1.5, 0.7, 0.45);
     tv(sc, -2.3, 1.2, 1.6, Math.PI*0.5, 1.3, 0.75, 0x2a4a8a);
     // 러그, 화분
-    pl(sc, m(0x6a5a4a), 0.3, 0.02, 0.6, 2.4, 1.7, 0, -Math.PI/2);
+    rug(sc, 0.3, 0.6, 2.4, 1.7, '#5a4a3a', '#7a664a', '#e8dcc4');
     plant(sc, 2.9, 2.0, 0.85, 0x8a7a68);
     pendant(sc, 0, 2.45, 1.2, '#ffe2b8');
     texPlane(sc, T.poster('HOME\nSWEET', '나만의 원룸', '#2a3a2a', '#ffd166'), -3.36, 1.65, -1.2, 0.8, 1.1, Math.PI/2);
+    coveLights(sc, w, d, h, '#ffe2b8');
+    mirrorPanel(sc, 3.36, 1.48, 0.15, 0.85, 1.9, -Math.PI/2, 0xd8c8b0);
+    floorLamp(sc, -3.0, -2.2, '#ffe2b8');
+    meta.spots.push({x:2.55, z:0.15, r:1.3, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-1.9, z:0.3, r:1.9, label:'🛏 휴식하기', action:'rest'});
   }
   else if(homeId === 'officetel'){
@@ -771,12 +820,16 @@ function buildHome(homeId){
     table(sc, 3.4, 1.9, 0, 1.8, 0.65, 0.74, 0x2e323c, 0x1a1c24);
     box(sc, m(0x1a1d26), 3.4, 1.0, 1.72, 0.62, 0.38, 0.04); pl(sc, mb(0x5ce1e6), 3.4, 1.0, 1.75, 0.54, 0.3, 0);
     chair(sc, 3.4, 2.65, Math.PI, 0x2a3440);
-    // LED 스트립
+    // LED 스트립 + 코브 간접조명
     box(sc, mb(0x5ce1e6), 0, h-0.08, -d/2 + 0.1, w-1.4, 0.04, 0.05);
-    pl(sc, m(0x2a3040), 0.6, 0.02, 0.6, 3.0, 2.2, 0, -Math.PI/2);
+    coveLights(sc, w, d, h, '#bfe9ff');
+    rug(sc, -2.4, 1.3, 3.4, 2.4, '#222a3a', '#3a4a66', '#8fa8c8');
     plant(sc, -4.2, 2.7, 0.9, 0x2a2e38);
     pendant(sc, 1.4, 2.55, -1.2, '#dfe8ff'); pendant(sc, 1.4, 2.55, 1.6, '#dfe8ff');
     texPlane(sc, T.poster('NIGHT\nVIEW', '도심 야경 뷰', '#101a2c', '#5ce1e6'), 4.64, 1.7, -0.4, 0.85, 1.15, -Math.PI/2);
+    mirrorPanel(sc, 4.66, 1.5, 1.5, 1.0, 2.1, -Math.PI/2, 0x9aa4b8);
+    floorLamp(sc, -4.0, -2.2, '#dfe8ff');
+    meta.spots.push({x:3.75, z:1.5, r:1.35, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-2.8, z:0.6, r:1.9, label:'🛏 휴식하기', action:'rest'});
   }
   else if(homeId === 'banpo'){
@@ -804,6 +857,18 @@ function buildHome(homeId){
     box(sc, m(0xb8a888), -3.95, 1.85, -d/2 + 0.22, 0.5, 2.9, 0.2); box(sc, m(0xb8a888), 3.95, 1.85, -d/2 + 0.22, 0.5, 2.9, 0.2);
     plant(sc, 5.2, 3.2, 1.3, 0x4a4038); plant(sc, -5.2, -3.0, 1.1, 0x4a4038);
     pendant(sc, 3.6, 2.5, 0.6, '#ffe2b8');
+    // 침실 코너 (부부 침대 · 협탁 조명)
+    bed(sc, 0.9, 2.88, Math.PI, 1.7, 2.05, 0x8a6a4a, 0x3a2e22);
+    box(sc, m(0x4a3a2c), 2.02, 0.3, 3.55, 0.46, 0.56, 0.44);
+    sph(sc, mb(0xffe2a8), 2.02, 0.68, 3.55, 0.1, 0.14); glow(sc, '#ffe2a8', 2.02, 0.7, 3.55, 1.2, 0.5);
+    // 거실 러그 · 간접조명 코브 · 전신 거울 · 플로어 램프
+    rug(sc, -3.0, 0.4, 4.8, 3.3, '#6a5a48', '#8a7a60', '#efe4cc');
+    coveLights(sc, w, d, h, '#ffe2b8');
+    mirrorPanel(sc, 6.16, 1.58, 3.1, 1.15, 2.3, -Math.PI/2, 0xc9a227);
+    floorLamp(sc, 5.5, -3.45, '#ffe2b8');
+    // 아트 포스터
+    texPlane(sc, T.poster('HANGANG\nVIEW', '반포자이 34평', '#16243a', '#ffd166'), -6.14, 1.96, -1.2, 1.1, 1.6, Math.PI/2);
+    meta.spots.push({x:5.1, z:3.1, r:1.55, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-3.4, z:-2.7, r:2.0, label:'🛏 휴식하기', action:'rest'});
     meta.spots.push({x:0.6, z:-3.4, r:2.0, label:'🌉 한강 뷰 감상', action:'rest'});
   }
@@ -838,6 +903,16 @@ function buildHome(homeId){
     texPlane(sc, T.poster('SEOUL\nLIGHT', 'Limited Edition', '#141018', '#ffd166'), -w/2 + 0.08, 1.9, -2.4, 1.3, 1.8, Math.PI/2);
     texPlane(sc, T.poster('MERRY\nX-MAS', '트리마제 펜트하우스', '#2a1020', '#ff6b9d'), 1.2, 1.9, -d/2 + 0.1, 1.3, 1.8, 0);
     plant(sc, 6.4, 4.2, 1.3, 0x1a1c24);
+    // 침실 · 러그 · 코브 간접조명 · 전신 거울 · 플로어 램프
+    bed(sc, -0.35, 3.2, Math.PI, 1.95, 2.15, 0x6a4a3a, 0x1a1c24);
+    box(sc, m(0x2a2c36), 0.95, 0.3, 4.1, 0.5, 0.56, 0.44);
+    sph(sc, mb(0xffd9a0), 0.95, 0.68, 4.1, 0.1, 0.14); glow(sc, '#ffd9a0', 0.95, 0.7, 4.1, 1.2, 0.5);
+    rug(sc, 2.6, 2.3, 5.2, 3.3, '#33261f', '#5a4436', '#e0c070');
+    coveLights(sc, w, d, h, '#ffd9a0');
+    mirrorPanel(sc, -7.16, 1.62, 0.6, 1.3, 2.4, Math.PI/2, 0xc9a227);
+    floorLamp(sc, -6.7, 2.6, '#ffd9a0');
+    texPlane(sc, T.poster('PENT\nHOUSE', '성수 트리마제 68평', '#1a1410', '#ffd166'), 6.4, 1.95, -2.4, 1.2, 1.7, -Math.PI/2);
+    meta.spots.push({x:-6.1, z:0.6, r:1.6, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-3.4, z:-2.8, r:2.0, label:'🛏 휴식하기', action:'rest'});
     meta.spots.push({x:0.6, z:-3.8, r:2.0, label:'👑 스카이라인 감상', action:'rest'});
     // 자쿠지 김

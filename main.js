@@ -23,7 +23,7 @@ const G = SR.G = {
   speed:0, sigKey:null, sigCool:0, stopTimer:0, stopMark:null,
   carHitCool:0, fading:false, filmOn:false,
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
-  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null
+  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false
 };
 
 /* ============ 저장/불러오기 ============ */
@@ -127,7 +127,8 @@ function refreshLooks(){
 
 /* 카메라 상태 */
 const chase = {x:0, y:4, z:30, yaw:Math.PI, init:false};
-const icam = {x:0, y:2.4, z:8, lookX:0, lookY:1.2, lookZ:0, init:false};
+const icam = {x:0, y:2.4, z:8, yaw:0, lastDrag:-9, init:false};
+const orbit = {yaw:0, lastDrag:-9}; // 도시 카메라 자유 시점 (화면 드래그)
 
 function onResize(){
   const w = window.innerWidth, h = window.innerHeight;
@@ -214,6 +215,9 @@ function updateHUD(){
   if(document.body.classList.contains('call-on') !== callOn) document.body.classList.toggle('call-on', callOn);
   // 바로가기 바: 도시(외부) 화면에서만 표시 + 선택된 네비 목적지 하이라이트
   const qb = $('quickBar'); if(qb) qb.classList.toggle('hidden', G.mode === 'interior');
+  const qr = $('qRealty');
+  if(qr){ const label = G.homes.length ? '내 집' : '집'; const k = label + G.homes.length;
+    if(qr.dataset.k !== k){ qr.dataset.k = k; qr.innerHTML = '<i>🏠</i>' + label; qr.setAttribute('aria-label', G.homes.length ? '내 집 열기' : '한빛부동산 매물 열기'); } }
   for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb) nb.classList.toggle('on', G.navTarget === id); }
 }
 
@@ -388,27 +392,73 @@ function goFloor(f){
   toast('🛗 ' + D.floors[f].label + ' ' + D.floors[f].name + ' 도착!', 'gold');
 }
 
-/* ============ 시트: 부동산 ============ */
-function openHomes(){
-  let h = '<div class="sec-title">매물 5곳 — 고시원부터 성수 트리마제까지</div>';
-  for(const hm of D.homes){
-    const owned = G.homes.includes(hm.id), cur = G.homeId === hm.id;
-    h += '<div class="home-card' + (cur?' current':owned?' owned':'') + '">'
-      + '<div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0"><div class="h-nm">' + hm.name + (cur?' <small style="color:var(--gold);font-size:10px"> · 거주 중</small>':owned?' <small style="color:var(--mint);font-size:10px"> · 보유</small>':'') + '</div>'
-      + '<div class="h-spec">' + hm.spec + '</div></div><div class="h-price">' + (owned?'보유':U.won(hm.price)) + '</div></div>'
-      + '<div class="h-btns">'
-      + (owned
-          ? '<button class="btn mint" data-home-enter="' + hm.id + '">🚪 입장해서 구경</button>'
-          : '<button class="btn buy" data-home-buy="' + hm.id + '"' + (G.cash < hm.price ? ' disabled' : '') + '>💰 ' + U.won(hm.price) + ' 구매</button><button class="btn ghost" data-home-preview="' + hm.id + '">모델하우스 구경</button>')
-      + '</div></div>';
+/* ============ 시트: 부동산 · 내 집 ============ */
+function homeCard(hm){
+  const owned = G.homes.includes(hm.id), cur = G.homeId === hm.id;
+  const afford = G.cash >= hm.price;
+  const need = hm.price - G.cash;
+  const desc = hm.spec.split('·').slice(1).join('·').trim() || hm.spec;
+  const badge = cur ? '<span class="hbadge cur">거주 중</span>'
+    : owned ? '<span class="hbadge owned">보유</span>'
+    : afford ? '<span class="hbadge ok">지금 구매 가능</span>'
+    : '<span class="hbadge no">' + U.won(need) + ' 부족</span>';
+  let btns = '';
+  if(owned){
+    btns += '<button class="btn ' + (cur ? 'gold' : 'mint') + '" data-home-enter="' + hm.id + '">🚪 내 집 들어가기</button>';
+    if(!cur) btns += '<button class="btn ghost" data-home-set="' + hm.id + '">🏠 거주지로 설정</button>';
+  } else {
+    btns += '<button class="btn buy" data-home-buy="' + hm.id + '"' + (afford ? '' : ' disabled') + '>💰 ' + U.won(hm.price) + ' 구매하기</button>';
+    btns += '<button class="btn ghost" data-home-preview="' + hm.id + '">🏠 모델하우스 보기</button>';
   }
-  h += '<div class="note">🏠 보유한 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 회복되고 아침이 돼요. 구매 전에도 모델하우스로 모든 집을 미리 구경할 수 있어요.</div>';
+  return '<div class="home-card' + (cur?' current':owned?' owned':'') + '">'
+    + '<div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0">'
+    + '<div class="h-nm">' + hm.name + ' ' + badge + '</div>'
+    + '<div class="h-spec">' + hm.pyeong + ' · ' + desc + '</div></div>'
+    + '<div class="h-price">' + (owned ? '보유' : U.won(hm.price)) + '</div></div>'
+    + '<div class="h-chips"><span class="hchip">🏙 ' + hm.view + '</span><span class="hchip">🛏 ' + hm.buff + '</span>'
+    + (hm.tags||[]).map(t=>'<span class="htag">#' + t + '</span>').join('') + '</div>'
+    + '<div class="h-btns">' + btns + '</div></div>';
+}
+function openHomes(){
+  const owned = G.homes.length;
+  let h = '<div class="realty-top"><div><b>현금 ' + U.won(G.cash) + '</b><span>보유 ' + owned + '/' + D.homes.length + '채</span></div>'
+    + '<div class="realty-hint">🏢 한빛부동산 · 구매하면 바로 입주!</div></div>';
+  h += '<div class="sec-title">매물 5곳 — 고시원부터 성수 트리마제까지</div>';
+  for(const hm of D.homes) h += homeCard(hm);
+  h += '<div class="note">🏠 보유한 집은 실제 3D 인테리어로 들어가 <b>🪞 거울</b>로 내 얼굴·옷을 확인하고, 침대에서 <b>휴식</b>하면 기력이 100까지 회복되고 아침이 돼요. 구매 전에도 <b>모델하우스 보기</b>로 모든 집을 미리 구경할 수 있어요.</div>';
   openSheet('🏢 한빛부동산', h, 'homes');
 }
-function refreshHomesIfOpen(){ if(G.sheetId === 'homes') openHomes(); }
+function openMyHome(){
+  const cur = G.homes.includes(G.homeId) ? G.homeId : G.homes[0];
+  let h = '<div class="realty-top"><div><b>내 집 ' + G.homes.length + '채</b><span>현금 ' + U.won(G.cash) + '</span></div>'
+    + '<div class="realty-hint">🏠 들어가고 싶은 집을 고르세요</div></div>';
+  if(cur){
+    const ch = D.homes.find(x=>x.id===cur);
+    h += '<button class="btn gold big" data-home-enter="' + cur + '">🚪 ' + ch.ic + ' ' + ch.name + ' 바로 입장</button>';
+  }
+  h += '<div class="sec-title">보유한 집</div>';
+  for(const hm of D.homes) if(G.homes.includes(hm.id)) h += homeCard(hm);
+  h += '<div class="h-more"><button class="btn cyan" data-home-sheet="1">🏢 한빛부동산 매물 보기 · 새 집 사기</button></div>';
+  openSheet('🏠 내 집', h, 'myhome');
+}
+/* 🏠 바로가기: 보유 집이 없으면 매물 시트 바로열기, 있으면 내 집 선택·입장 시트 */
+function quickHome(){
+  if(!G.started || G.mode === 'interior' || G.fading) return;
+  SR.Audio.sfx('tap');
+  if(G.homes.length === 0){ openHomes(); return; }
+  openMyHome();
+}
+function setHomeId(id){
+  if(!G.homes.includes(id)) return;
+  G.homeId = id; saveProfile(); updateHUD(); SR.Audio.sfx('ok');
+  const hm = D.homes.find(x=>x.id===id);
+  toast('🏠 거주지를 <b>' + hm.name + '</b>(으)로 설정했어요', 'gold');
+  if(G.sheetId === 'myhome') openMyHome(); else openHomes();
+}
 function enterHome(homeId, owned){
   const meta = I.show('home:' + homeId);
   if(!meta) return;
+  G.speed = 0;
   G.homePreview = !owned;
   meta.scene.add(charG);
   enterInteriorCommon(meta);
@@ -538,7 +588,9 @@ function enterInteriorCommon(meta){
   const sp = meta.spawn;
   charG.position.set(sp.x, 0, sp.z); charG.rotation.y = sp.yaw;
   G.char.x = sp.x; G.char.z = sp.z; G.char.yaw = sp.yaw;
-  icam.init = false;
+  icam.init = false; icam.yaw = sp.yaw + Math.PI; icam.lastDrag = -9;
+  setFaceView(false);
+  orbit.yaw = 0;
   scooter.visible = false;
   W.setBeacon(null);
   hudEls.modePill.classList.remove('hidden');
@@ -587,6 +639,7 @@ function exitInterior(){
   worldScene.add(charG);
   scooter.visible = true;
   hideDock(); closeSheet();
+  setFaceView(false); orbit.yaw = 0;
   hudEls.modePill.classList.add('hidden');
   $('quickBar').classList.remove('hidden');
   $('bShop').classList.add('hidden'); $('bRest').classList.add('hidden'); $('bElev').classList.add('hidden');
@@ -608,14 +661,31 @@ function exitInterior(){
   saveProfile();
 }
 
-/* ============ 실내 걷기 & 영화 ============ */
+/* ============ 실내 걷기 & 영화 · 거울 뷰 ============ */
+function setFaceView(on){
+  const want = on===undefined ? !G.faceView : !!on;
+  if(want && (!I.active || G.mode !== 'interior')) return;
+  G.faceView = want;
+  const mf = $('mirrorFx'); if(mf) mf.classList.toggle('on', want);
+  if(I.active){
+    if(want){ icam.init = false; }
+    else { icam.yaw = G.char.yaw + Math.PI; icam.lastDrag = -9; icam.init = false; }
+  }
+  SR.Audio.sfx(want ? 'chime' : 'tap');
+  updateInteriorPrompt(true);
+}
 function updateInteriorPrompt(force){
   const a = I.active; if(!a || G.mode !== 'interior') return;
+  const btn = $('bInterior');
+  if(G.faceView){
+    G.promptSpot = null;
+    if(G.promptKey !== '_mirror'){ G.promptKey = '_mirror'; btn.textContent = '↩ 거울에서 나가기'; btn.classList.remove('hidden'); }
+    return;
+  }
   const sp = I.nearestSpot(G.char.x, G.char.z);
   const key = sp ? sp.action + '|' + sp.label : '';
   if(!force && key === G.promptKey) return;
   G.promptKey = key;
-  const btn = $('bInterior');
   if(sp && !I.film.on){
     btn.textContent = sp.label; btn.classList.remove('hidden');
   } else btn.classList.add('hidden');
@@ -628,6 +698,7 @@ function doSpotAction(sp){
   else if(sp.action === 'homes') openHomes();
   else if(sp.action === 'dock'){ if(G.dockOn){ hideDock(); } else showDock(); }
   else if(sp.action === 'rest') restAtHome();
+  else if(sp.action === 'mirror') setFaceView(true);
 }
 function restAtHome(){
   const a = I.active; if(!a || a.type !== 'home') return;
@@ -683,7 +754,7 @@ function finishFilm(){
   SR.Audio.sfx('chime');
   toast(D.cinema.buffText, 'gold', 3600);
   toast('🍿 영화 관람 완료! 기력 +25 · 배고픔 +15', 'good', 3200);
-  charG.position.set(0, 0, 4.2); G.char.x = 0; G.char.z = 4.2; G.char.yaw = Math.PI; icam.init = false;
+  charG.position.set(0, 0, 4.2); G.char.x = 0; G.char.z = 4.2; G.char.yaw = Math.PI; icam.yaw = G.char.yaw + Math.PI; icam.init = false;
   updateInteriorPrompt(true);
 }
 
@@ -856,6 +927,29 @@ function setupInput(){
   hold($('bAccel'), ()=>{ input.accel = true; }, ()=>{ input.accel = false; });
   hold($('bBrake'), ()=>{ input.brake = true; }, ()=>{ input.brake = false; });
 
+  // 화면 드래그 = 카메라 궤도 회전 (도시: 정지·도보 중 얼굴 확인 / 실내: 자유 시점 + 얼굴)
+  const cv = $('gl');
+  let dragId = null, lastPX = 0;
+  cv.addEventListener('pointerdown', e=>{
+    if(dragId !== null) return;
+    dragId = e.pointerId; lastPX = e.clientX;
+    try{ cv.setPointerCapture(dragId); }catch(err){}
+  });
+  cv.addEventListener('pointermove', e=>{
+    if(dragId === null || e.pointerId !== dragId) return;
+    const dx = e.clientX - lastPX; lastPX = e.clientX;
+    if(!dx) return;
+    if(G.mode === 'interior'){
+      if(G.faceView){ setFaceView(false); return; }
+      icam.yaw -= dx * 0.0075; icam.lastDrag = nowT;
+    } else if(G.mode === 'drive' || G.mode === 'foot'){
+      orbit.yaw = clamp(orbit.yaw - dx * 0.0075, -Math.PI, Math.PI); orbit.lastDrag = nowT;
+    }
+  });
+  const endDrag = e=>{ if(e.pointerId === dragId) dragId = null; };
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+
   window.addEventListener('keydown', e=>{
     input.keys[e.code] = true;
     if(e.code === 'KeyF' && G.mode === 'drive') dismount();
@@ -889,7 +983,7 @@ function dismount(){
   charG.visible = true;
   G.speed = 0;
   G.mode = 'foot';
-  chase.yaw = G.pos.yaw; chase.init = false;
+  chase.yaw = G.pos.yaw; chase.init = false; orbit.yaw = 0;
   $('bAccel').classList.add('hidden'); $('bBrake').classList.add('hidden');
   $('bAction').textContent = '🛵 탑승'; $('bAction').classList.remove('hidden');
   SR.Audio.engine(0, false); SR.Audio.sfx('tap');
@@ -901,7 +995,7 @@ function mountIfNear(){
   if(U.dist(G.char.x, G.char.z, G.pos.x, G.pos.z) > 4.2) return;
   G.mode = 'drive';
   charG.visible = false;
-  chase.init = false; chase.yaw = G.pos.yaw;
+  chase.init = false; chase.yaw = G.pos.yaw; orbit.yaw = 0;
   $('bAction').textContent = '🅿️ 하차';
   $('bAccel').classList.remove('hidden'); $('bBrake').classList.remove('hidden');
   $('bInterior').classList.add('hidden');
@@ -942,7 +1036,7 @@ function redLightViolation(){
   toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감', 'warn', 2800);
   saveProfile();
 }
-let scooterSteerVisual = 0;
+let scooterSteerVisual = 0, scooterPrevSpeed = 0;
 function updateDrive(dt, t){
   const ax = moveAxes();
   const k = input.keys;
@@ -1018,26 +1112,39 @@ function updateDrive(dt, t){
     } else { G.stopTimer = 0; }
   }
 
-  // 시각 반영
+  // 시각 반영 (코너링 틸트 · 가감속 피치 · 핸들 꺾임 · 브레이크등)
   const gy = groundY(G.pos.x, G.pos.z);
   scooter.position.set(G.pos.x, gy, G.pos.z);
   scooter.rotation.y = G.pos.yaw;
-  scooter.rotation.z = scooterSteerVisual * 0.28 * clamp(Math.abs(G.speed)/12, 0, 1);
+  const lean = scooterSteerVisual * 0.36 * clamp(Math.abs(G.speed)/11, 0, 1);
+  scooter.rotation.z = lean;
+  const accel = (G.speed - scooterPrevSpeed) / Math.max(dt, 0.001); scooterPrevSpeed = G.speed;
+  scooter.rotation.x = U.damp(scooter.rotation.x, clamp(-accel * 0.0045, -0.05, 0.055), 7, dt);
   const refs = scooter.userData.refs;
   for(const w of refs.wheels) w.rotation.x += (G.speed / 0.315) * dt;
-  // 헤드라이트 미세 흔들림 + 라이더 거동
-  refs.rider.torso.rotation.z = -scooterSteerVisual * 0.15;
+  refs.frontWheel.rotation.y = scooterSteerVisual * 0.42;
+  refs.rider.torso.rotation.z = -lean * 0.45;
+  if(refs.rider.headPivot) refs.rider.headPivot.rotation.z = lean * 0.5;
+  if(refs.tailGlow) refs.tailGlow.material.opacity = braking ? 1.0 : 0.55;
+  if(refs.tailMat) refs.tailMat.color.setHex(braking ? 0xff1738 : 0xff2d4a);
   charG.visible = false;
 
-  // 추격 카메라
-  const dist = 6.5, height = 3.15;
-  const tx = G.pos.x - fx*dist, ty = gy + height, tz = G.pos.z - fz*dist;
+  // 추격 카메라 (GTA 시네마틱: 속도에 따른 FOV·거리 + 코너링 롤, 드래그 시 궤도)
+  const ratioN = clamp(Math.abs(G.speed) / 24, 0, 1.25);
+  if(Math.abs(G.speed) > 0.8 && (nowT - orbit.lastDrag) > 0.7) orbit.yaw = U.dampAngle(orbit.yaw, 0, 3.0, dt);
+  else if(Math.abs(G.speed) < 0.4 && (nowT - orbit.lastDrag) > 12) orbit.yaw = U.dampAngle(orbit.yaw, 0, 0.7, dt);
+  const camAng = G.pos.yaw + Math.PI + orbit.yaw;
+  const dist = 6.0 + ratioN*1.15, height = 2.92 + ratioN*0.42;
+  const tx = G.pos.x + Math.sin(camAng)*dist, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist;
   if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
   chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
   cam.position.set(chase.x, chase.y, chase.z);
-  cam.lookAt(G.pos.x + fx*2.6, gy + 1.3, G.pos.z + fz*2.6);
-  const targetFov = 66 + ratio*10;
-  cam.fov = U.damp(cam.fov, targetFov, 3, dt); cam.updateProjectionMatrix();
+  const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
+  const lookAhead = 2.4*orbK + 0.3;
+  cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, 1.52, 1-orbK), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+  cam.rotateZ(-scooterSteerVisual * 0.055 * clamp(Math.abs(G.speed)/14, 0, 1));
+  const targetFov = 60 + ratioN*16 + (braking ? 1.5 : 0);
+  cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
 
   // 엔진음
   SR.Audio.engine(ratio, true);
@@ -1050,8 +1157,11 @@ function updateDrive(dt, t){
 /* ============ 도보 (도시) ============ */
 function updateFoot(dt, t){
   const ax = moveAxes();
-  // 카메라 방향 기준 이동: chase.yaw 기준
-  const fwd = {x:Math.sin(chase.yaw), z:Math.cos(chase.yaw)};
+  const inputOn = Math.abs(ax.x) + Math.abs(ax.y) > 0.08;
+  if(inputOn && (nowT - orbit.lastDrag) > 0.5) orbit.yaw = U.dampAngle(orbit.yaw, 0, 2.6, dt);
+  // 카메라 방향 기준 이동 (드래그 궤도 반영)
+  const viewYaw = chase.yaw + orbit.yaw;
+  const fwd = {x:Math.sin(viewYaw), z:Math.cos(viewYaw)};
   const right = {x:-fwd.z, z:fwd.x};
   let vx = fwd.x * ax.y + right.x * ax.x;
   let vz = fwd.z * ax.y + right.z * ax.x;
@@ -1076,14 +1186,15 @@ function updateFoot(dt, t){
   charG.visible = true;
   A.animateChar(charG, dt, moving ? speed*mag : 0, t);
 
-  // 카메라
-  const fx = Math.sin(chase.yaw), fz = Math.cos(chase.yaw);
-  const tx = G.char.x - fx*4.9, ty = gy + 2.55, tz = G.char.z - fz*4.9;
+  // GTA 3인칭 카메라 (어깨 너머 · 가깝게 · 드래그로 360° 궤도)
+  const camAng = chase.yaw + orbit.yaw + Math.PI;
+  const camDist = 4.5, camH = 2.42;
+  const tx = G.char.x + Math.sin(camAng)*camDist + right.x*0.42, ty = gy + camH, tz = G.char.z + Math.cos(camAng)*camDist + right.z*0.42;
   if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.init = true; }
   chase.x = U.damp(chase.x, tx, 6, dt); chase.y = U.damp(chase.y, ty, 5, dt); chase.z = U.damp(chase.z, tz, 6, dt);
   cam.position.set(chase.x, chase.y, chase.z);
-  cam.lookAt(G.char.x + fx*1.2, gy + 1.35, G.char.z + fz*1.2);
-  cam.fov = U.damp(cam.fov, 62, 3, dt); cam.updateProjectionMatrix();
+  cam.lookAt(G.char.x, gy + 1.36, G.char.z);
+  cam.fov = U.damp(cam.fov, 58, 3, dt); cam.updateProjectionMatrix();
 
   // 스쿠터를 세워둔 위치 시각 반영
   scooter.position.set(G.pos.x, groundY(G.pos.x, G.pos.z), G.pos.z);
@@ -1120,13 +1231,37 @@ function updateInterior(dt, t){
     if(I.film.t >= I.film.dur) finishFilm();
     return;
   }
-  // 걷기: 카메라가 -z를 바라보는 고정 시점 → 조이스틱 위 = -z, 오른쪽 = +x
   const ax = moveAxes();
-  let vx = ax.x, vz = -ax.y;
-  const mag = Math.min(1, Math.hypot(vx, vz));
+  const mag = Math.min(1, Math.hypot(ax.x, ax.y));
+  // 거울 뷰: 캐릭터 정면 얼굴 클로즈업 (이동하거나 [돌아가기]로 종료)
+  if(G.faceView){
+    if(mag > 0.35){ setFaceView(false); }
+    else {
+      const hfx = Math.sin(G.char.yaw), hfz = Math.cos(G.char.yaw);
+      let tx2 = G.char.x + hfx*1.62, tz2 = G.char.z + hfz*1.62;
+      tx2 = clamp(tx2, -a.w/2 + 0.32, a.w/2 - 0.32); tz2 = clamp(tz2, -a.d/2 + 0.32, a.d/2 - 0.32);
+      const ty2 = Math.min(a.h - 0.32, 1.74);
+      if(!icam.init){ icam.x = tx2; icam.y = ty2; icam.z = tz2; icam.init = true; }
+      icam.x = U.damp(icam.x, tx2, 6, dt); icam.y = U.damp(icam.y, ty2, 6, dt); icam.z = U.damp(icam.z, tz2, 6, dt);
+      charG.position.set(G.char.x, 0, G.char.z);
+      charG.rotation.y = G.char.yaw; charG.visible = true;
+      A.animateChar(charG, dt, 0, t);
+      camInt.position.set(icam.x, icam.y, icam.z);
+      camInt.lookAt(G.char.x, 1.80, G.char.z);
+      camInt.fov = U.damp(camInt.fov, 42, 5, dt); camInt.updateProjectionMatrix();
+      I.update(dt, t);
+      updateInteriorPrompt(false);
+      return;
+    }
+  }
+  // 걷기: 카메라 시선 기준 이동 (드래그로 궤도 회전)
+  const fwd = {x:-Math.sin(icam.yaw), z:-Math.cos(icam.yaw)};
+  const right = {x:-fwd.z, z:fwd.x};
+  let vx = fwd.x*ax.y + right.x*ax.x, vz = fwd.z*ax.y + right.z*ax.x;
   const speed = 3.3 * (G.buffs.rest > 0 ? 1.05 : 1);
-  if(mag > 0.08 && !G.fading){
-    const l = Math.hypot(vx, vz); vx /= l; vz /= l;
+  const moving = mag > 0.08 && !G.fading;
+  if(moving){
+    const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
     const yaw = Math.atan2(vx, vz);
     G.char.yaw = U.dampAngle(G.char.yaw, yaw, 12, dt);
     G.char.x = clamp(G.char.x + vx*speed*mag*dt, a.bounds.x1, a.bounds.x2);
@@ -1135,15 +1270,18 @@ function updateInterior(dt, t){
   charG.position.set(G.char.x, 0, G.char.z);
   charG.rotation.y = G.char.yaw;
   charG.visible = true;
-  A.animateChar(charG, dt, mag > 0.08 ? speed*mag : 0, t);
-  // 3인칭 실내 카메라 (방 크기에 맞춰 적응)
-  const cdist = clamp(a.d*0.56, 2.9, 5.9), cheight = clamp(a.h*0.66, 1.78, 2.75);
-  const tx = G.char.x*0.8, ty = cheight, tz = G.char.z + cdist;
-  if(!icam.init){ icam.x = tx; icam.y = ty; icam.z = tz; icam.init = true; }
-  icam.x = U.damp(icam.x, tx, 5, dt); icam.y = U.damp(icam.y, ty, 4, dt); icam.z = U.damp(icam.z, tz, 5, dt);
+  A.animateChar(charG, dt, moving ? speed*mag : 0, t);
+  // 이동 중 & 최근 드래그 없었으면 카메라가 천천히 등 뒤로
+  if(moving && (nowT - icam.lastDrag) > 1.2) icam.yaw = U.dampAngle(icam.yaw, G.char.yaw + Math.PI, 2.2, dt);
+  // GTA 3인칭 궤도 카메라 (더 가깝고, 어깨 너머 살짝 치우침)
+  const cdist = clamp(a.d*0.45, 2.45, 4.6), cheight = clamp(a.h*0.6 + 0.4, 1.72, 2.5);
+  let tx = G.char.x + Math.sin(icam.yaw)*cdist + right.x*0.36, tz = G.char.z + Math.cos(icam.yaw)*cdist + right.z*0.36;
+  tx = clamp(tx, -a.w/2 + 0.3, a.w/2 - 0.3); tz = clamp(tz, -a.d/2 + 0.3, a.d/2 - 0.3);
+  if(!icam.init){ icam.x = tx; icam.y = cheight; icam.z = tz; icam.init = true; }
+  icam.x = U.damp(icam.x, tx, 6, dt); icam.y = U.damp(icam.y, cheight, 5, dt); icam.z = U.damp(icam.z, tz, 6, dt);
   camInt.position.set(icam.x, icam.y, icam.z);
-  camInt.lookAt(G.char.x*0.72, 1.25, G.char.z - cdist*1.0);
-  camInt.fov = 72; camInt.updateProjectionMatrix();
+  camInt.lookAt(G.char.x, 1.42, G.char.z);
+  camInt.fov = U.damp(camInt.fov, 64, 4, dt); camInt.updateProjectionMatrix();
   I.update(dt, t);
   updateInteriorPrompt(false);
 }
@@ -1178,7 +1316,7 @@ function setupUI(){
 
   // 바로가기 버튼
   $('qDept').addEventListener('click', ()=>quickEnter('dept'));
-  $('qRealty').addEventListener('click', ()=>quickEnter('realty'));
+  $('qRealty').addEventListener('click', ()=>quickHome());
   $('qRest').addEventListener('click', ()=>quickEnter('restaurant'));
   // 네비 목적지 선택(📍)
   $('nDept').addEventListener('click', ()=>toggleNav('dept'));
@@ -1193,6 +1331,7 @@ function setupUI(){
     } else if(G.mode === 'foot') mountIfNear();
   });
   $('bInterior').addEventListener('click', ()=>{
+    if(G.faceView){ setFaceView(false); return; }
     if(G.mode === 'foot' && G.nearPortal) enterPortal(G.nearPortal);
     else if(G.mode === 'interior' && G.promptSpot) doSpotAction(G.promptSpot);
   });
@@ -1236,6 +1375,8 @@ function setupUI(){
     const hb = t.closest('[data-home-buy]'); if(hb){ buyHome(hb.dataset.homeBuy); return; }
     const he = t.closest('[data-home-enter]'); if(he){ enterHome(he.dataset.homeEnter, true); return; }
     const hp = t.closest('[data-home-preview]'); if(hp){ enterHome(hp.dataset.homePreview, G.homes.includes(hp.dataset.homePreview)); return; }
+    const hset = t.closest('[data-home-set]'); if(hset){ setHomeId(hset.dataset.homeSet); return; }
+    const hsheet = t.closest('[data-home-sheet]'); if(hsheet){ SR.Audio.sfx('tap'); openHomes(); return; }
   });
 
   // 페이지 숨김 시 저장
@@ -1249,10 +1390,18 @@ function buyHome(id){
   if(G.homes.includes(id)) return;
   if(G.cash < hm.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
   G.cash -= hm.price; G.homes.push(id); if(!G.homeId) G.homeId = id;
-  saveProfile(); SR.Audio.sfx('cash');
+  saveProfile(); SR.Audio.sfx('cash'); SR.Audio.sfx('buy');
   toast('🎉 <b>' + hm.name + '</b> 구매 완료! 이제 내 집이에요', 'gold', 3200);
-  refreshHomesIfOpen();
   updateHUD();
+  // 구매 즉시 내 집 입장 제안
+  const h = '<div class="bought-card"><div class="bought-ic">' + hm.ic + '</div>'
+    + '<div class="bought-nm">' + hm.name + ' <span class="hbadge owned">보유</span>' + (G.homeId===id ? ' <span class="hbadge cur">거주 중</span>' : '') + '</div>'
+    + '<div class="bought-spec">' + hm.pyeong + ' · ' + hm.view + '</div>'
+    + '<div class="bought-fx">🛏 ' + hm.buff + '</div>'
+    + '<div class="bought-note">열쇠를 받았어요! 지금 바로 우리 집에 들어가 볼까요?</div></div>'
+    + '<div class="h-btns" style="margin-top:12px"><button class="btn gold big" data-home-enter="' + id + '">🚪 지금 내 집 들어가기</button>'
+    + '<button class="btn ghost" data-home-sheet="1">🏢 매물 더 보기</button></div>';
+  openSheet('🎉 축하합니다! 내 집이 생겼어요', h, 'homeBought');
 }
 
 /* ============ 기본 3D 네비게이션 (길 안내) ============ */
@@ -1515,6 +1664,7 @@ function boot(){
     goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall,
     buyOrWearOutfit:buyOrWearOutfit, buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
     restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
+    quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase,
     cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath};
 }
 window.addEventListener('error', e=>{

@@ -124,11 +124,11 @@ const D = SR.DATA = {
 
   /* ---- 부동산 ---- */
   homes:[
-    {id:'goshiwon', name:'고시원', ic:'🚪', spec:'3.4평 · 내 것이라서 좋은 방', price:300000, w:4.4, d:4.9, h:2.45, floor:0x3d352c, wall:0x50453a, accent:'#ffb86b', light:0xffd9a0, bright:0.5},
-    {id:'oneroom', name:'원룸', ic:'🏠', spec:'7평 · 햇살 드는 원룸', price:900000, w:6.8, d:5.4, h:2.7, floor:0x6e563b, wall:0x8c7c6a, accent:'#ffcf8a', light:0xffe2b8, bright:0.7},
-    {id:'officetel', name:'오피스텔', ic:'🏢', spec:'13평 · 도심 야경 뷰', price:1800000, w:9.4, d:6.4, h:2.95, floor:0x2a2d38, wall:0x363b4c, accent:'#5ce1e6', light:0xdfe8ff, bright:0.6},
-    {id:'banpo', name:'반포자이', ic:'🏞️', spec:'34평 · 한강 리버뷰', price:3200000, w:12.4, d:8.2, h:3.1, floor:0xcfc7b8, wall:0xd9d1c3, accent:'#ffd166', light:0xffe9c8, bright:0.78},
-    {id:'trimage', name:'성수 트리마제', ic:'👑', spec:'68평 펜트하우스 · 스카이라인', price:6500000, w:14.6, d:10.2, h:3.4, floor:0x1a1c24, wall:0x242733, accent:'#ffd166', light:0xffe4bd, bright:0.55}
+    {id:'goshiwon', name:'고시원', ic:'🚪', spec:'3.4평 · 내 것이라서 좋은 방', pyeong:'3.4평', view:'작은 창 · 도시 불빛', buff:'기력 100 회복 · 아침 8시 기상', tags:['입문','가성비'], price:300000, w:4.4, d:4.9, h:2.45, floor:0x3d352c, wall:0x50453a, accent:'#ffb86b', light:0xffd9a0, bright:0.5},
+    {id:'oneroom', name:'원룸', ic:'🏠', spec:'7평 · 햇살 드는 원룸', pyeong:'7평', view:'큰 창 · 도심 불빛', buff:'기력 100 회복 · 아침 8시 기상', tags:['추천','실속'], price:900000, w:6.8, d:5.4, h:2.7, floor:0x6e563b, wall:0x8c7c6a, accent:'#ffcf8a', light:0xffe2b8, bright:0.7},
+    {id:'officetel', name:'오피스텔', ic:'🏢', spec:'13평 · 도심 야경 뷰', pyeong:'13평', view:'🌃 도심 야경 뷰', buff:'기력 100 회복 · 아침 8시 기상', tags:['야경','도심'], price:1800000, w:9.4, d:6.4, h:2.95, floor:0x2a2d38, wall:0x363b4c, accent:'#5ce1e6', light:0xdfe8ff, bright:0.6},
+    {id:'banpo', name:'반포자이', ic:'🏞️', spec:'34평 · 한강 리버뷰', pyeong:'34평', view:'🌉 한강 리버뷰 · 야경', buff:'기력 100 회복 · 한강 뷰 감상', tags:['리버뷰','가족'], price:3200000, w:12.4, d:8.2, h:3.1, floor:0xcfc7b8, wall:0xd9d1c3, accent:'#ffd166', light:0xffe9c8, bright:0.78},
+    {id:'trimage', name:'성수 트리마제', ic:'👑', spec:'68평 펜트하우스 · 스카이라인', pyeong:'68평', view:'🏙 스카이라인 파노라마', buff:'기력 100 회복 · 스카이라인 감상', tags:['펜트하우스','최고급'], price:6500000, w:14.6, d:10.2, h:3.4, floor:0x1a1c24, wall:0x242733, accent:'#ffd166', light:0xffe4bd, bright:0.55}
   ],
 
   /* ---- 주식 (허구 6종목) ---- */

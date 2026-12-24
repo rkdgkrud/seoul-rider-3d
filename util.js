@@ -220,21 +220,284 @@ T.windows = function(opt){
   return T.tex(c);
 };
 
-/* wet asphalt */
+/* wet asphalt — fine grain + aggregate patches + hairline cracks (512) */
 T.asphalt = function(){
-  const {c,x} = T.cnv(256,256);
-  x.fillStyle = '#0c1020'; x.fillRect(0,0,256,256);
-  for(let i=0;i<2200;i++){
-    const g = 10+Math.floor(Math.random()*38);
-    x.fillStyle = 'rgba('+g+','+(g+4)+','+(g+16)+','+(0.25+Math.random()*0.5)+')';
-    x.fillRect(Math.random()*256, Math.random()*256, 1+Math.random()*2, 1+Math.random()*2);
+  const S = 512;
+  const {c,x} = T.cnv(S,S);
+  x.fillStyle = '#0b0f1e'; x.fillRect(0,0,S,S);
+  // aggregate blotches (lighter worn patches)
+  for(let i=0;i<26;i++){
+    const g = x.createRadialGradient(Math.random()*S, Math.random()*S, 0, Math.random()*S, Math.random()*S, 30+Math.random()*70);
+    g.addColorStop(0,'rgba(34,42,70,.16)'); g.addColorStop(1,'rgba(34,42,70,0)');
+    x.fillStyle = g; x.fillRect(0,0,S,S);
   }
-  for(let i=0;i<14;i++){
-    x.strokeStyle = 'rgba(140,160,210,.05)'; x.lineWidth = 1+Math.random()*2;
-    x.beginPath(); const sx=Math.random()*256; x.moveTo(sx,0); x.bezierCurveTo(sx+Math.random()*40-20, 90, sx+Math.random()*40-20, 170, sx+Math.random()*30-15, 256); x.stroke();
+  // fine grain speckles
+  for(let i=0;i<9000;i++){
+    const g = 10+Math.floor(Math.random()*46);
+    x.fillStyle = 'rgba('+g+','+(g+5)+','+(g+18)+','+(0.18+Math.random()*0.42)+')';
+    const s = Math.random()<0.85 ? 1 : 2;
+    x.fillRect(Math.random()*S, Math.random()*S, s, s);
+  }
+  // bright mica flecks
+  for(let i=0;i<220;i++){
+    x.fillStyle = 'rgba(180,200,245,'+(0.05+Math.random()*0.12)+')';
+    x.fillRect(Math.random()*S, Math.random()*S, 1, 1);
+  }
+  // hairline cracks
+  for(let i=0;i<10;i++){
+    x.strokeStyle = 'rgba(4,6,14,.55)'; x.lineWidth = 0.8+Math.random()*1.2;
+    let px = Math.random()*S, py = Math.random()*S;
+    x.beginPath(); x.moveTo(px,py);
+    for(let k=0;k<5;k++){ px += (Math.random()-0.5)*70; py += 20+Math.random()*44; x.lineTo(px,py); }
+    x.stroke();
+    x.strokeStyle = 'rgba(120,140,190,.06)'; x.lineWidth = 0.8;
+    x.beginPath(); x.moveTo(px+1,py); x.lineTo(px+1, py-8); x.stroke();
+  }
+  // wet sheen streaks
+  for(let i=0;i<16;i++){
+    x.strokeStyle = 'rgba(140,165,225,.045)'; x.lineWidth = 1+Math.random()*2.5;
+    x.beginPath(); const sx=Math.random()*S; x.moveTo(sx,0); x.bezierCurveTo(sx+Math.random()*60-30, 170, sx+Math.random()*60-30, 340, sx+Math.random()*44-22, 512); x.stroke();
   }
   return T.tex(c, {repeat:[1,1]});
 };
+
+/* roughness map for wet asphalt: light = rough(0.55) · dark puddle = mirror-like (0.04) */
+T.asphaltRough = function(){
+  const S = 512;
+  const {c,x} = T.cnv(S,S);
+  x.fillStyle = '#9a9a9a'; x.fillRect(0,0,S,S); // base roughness ≈ 0.60
+  // grain noise
+  for(let i=0;i<5200;i++){
+    const g = 120+Math.floor(Math.random()*70);
+    x.fillStyle = 'rgba('+g+','+g+','+g+',.4)';
+    x.fillRect(Math.random()*S, Math.random()*S, 1.6, 1.6);
+  }
+  // tyre tracks (slightly polished, smoother)
+  for(const tx of [0.26*S, 0.74*S]){
+    const g = x.createLinearGradient(tx-46, 0, tx+46, 0);
+    g.addColorStop(0,'rgba(80,80,80,0)'); g.addColorStop(0.5,'rgba(80,80,80,.55)'); g.addColorStop(1,'rgba(80,80,80,0)');
+    x.fillStyle = g; x.fillRect(tx-46, 0, 92, S);
+  }
+  // puddles: soft irregular dark pools (very smooth → strong reflections)
+  const puddles = [[90,110,64,40],[318,208,86,52],[176,388,74,44],[410,430,60,36],[54,300,34,24],[268,64,40,26]];
+  for(const p of puddles){
+    x.save(); x.translate(p[0], p[1]); x.rotate(Math.random()*0.8-0.4);
+    for(let k=0;k<3;k++){
+      const rx = p[2]*(1 - k*0.18), ry = p[3]*(1 - k*0.18);
+      const g = x.createRadialGradient(0,0,0, 0,0, Math.max(rx,ry));
+      const a = k===0 ? 0.5 : (k===1 ? 0.75 : 0.95);
+      g.addColorStop(0,'rgba(10,10,10,'+a+')');
+      g.addColorStop(0.68,'rgba(18,18,18,'+(a*0.8)+')');
+      g.addColorStop(1,'rgba(40,40,40,0)');
+      x.fillStyle = g;
+      x.beginPath(); x.ellipse((k===1?6:0), (k===1?-4:0), rx, ry, 0, 0, Math.PI*2); x.fill();
+    }
+    // thin rim highlight around puddle edge
+    x.strokeStyle = 'rgba(210,210,210,.25)'; x.lineWidth = 2;
+    x.beginPath(); x.ellipse(0,0,p[2]*0.72,p[3]*0.72,0,0,Math.PI*2); x.stroke();
+    x.restore();
+  }
+  const t = T.tex(c, {repeat:[1,1], srgb:false});
+  return t;
+};
+
+/* soft round contact shadow (ambient occlusion decal) */
+T.shadow = function(){
+  const {c,x} = T.cnv(128,128);
+  const g = x.createRadialGradient(64,64,4,64,64,62);
+  g.addColorStop(0,'rgba(0,0,0,0.85)');
+  g.addColorStop(0.42,'rgba(0,0,0,0.55)');
+  g.addColorStop(0.78,'rgba(0,0,0,0.16)');
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  x.fillStyle=g; x.fillRect(0,0,128,128);
+  return T.tex(c);
+};
+
+/* character face — 512×512 equirect for SphereGeometry (front of face = u 0.25 → x 128) */
+T.faceTex = function(opt){
+  opt = opt || {};
+  const S = 512, cx = 128;
+  const {c,x} = T.cnv(S,S);
+  const skin = opt.skin || '#f2c6a0';
+  const lipC = opt.lip || '#c56f6a';
+  const blushA = opt.blush == null ? 0.26 : opt.blush;
+  const lashA = opt.lash == null ? 1 : opt.lash;
+  const browW = opt.browW || 5.2;
+  x.fillStyle = skin; x.fillRect(0,0,S,S);
+  // vertical soft shading (lighter forehead → darker jaw)
+  let g = x.createLinearGradient(0, 120, 0, 470);
+  g.addColorStop(0, 'rgba(255,228,205,.34)');
+  g.addColorStop(0.5, 'rgba(255,220,195,0)');
+  g.addColorStop(0.82, 'rgba(150,85,60,.15)');
+  g.addColorStop(1, 'rgba(80,42,30,.42)');
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  // face contour (soft dark sides)
+  g = x.createRadialGradient(cx, 262, 34, cx, 262, 128);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.62, 'rgba(190,120,90,.03)');
+  g.addColorStop(1, 'rgba(120,64,46,.30)');
+  x.save(); x.beginPath(); x.rect(cx-170, 60, 340, 430); x.clip();
+  x.fillStyle = g; x.fillRect(cx-170, 60, 340, 430); x.restore();
+  // forehead highlight
+  g = x.createRadialGradient(cx, 168, 2, cx, 168, 54);
+  g.addColorStop(0, 'rgba(255,240,225,.22)'); g.addColorStop(1, 'rgba(255,240,225,0)');
+  x.fillStyle = g; x.fillRect(cx-60, 110, 120, 110);
+  // soft blush
+  for(const s of [-1, 1]){
+    g = x.createRadialGradient(cx + s*44, 268, 1, cx + s*44, 268, 30);
+    g.addColorStop(0, 'rgba(255,120,120,' + blushA + ')'); g.addColorStop(1, 'rgba(255,120,120,0)');
+    x.fillStyle = g; x.fillRect(cx + s*44 - 32, 238, 64, 62);
+  }
+  // eyebrows
+  for(const s of [-1, 1]){
+    const ex = cx + s*27;
+    x.save(); x.lineCap = 'round'; x.strokeStyle = opt.brow || '#3a2418'; x.globalAlpha = 0.9; x.lineWidth = browW;
+    x.beginPath(); x.moveTo(ex - s*13, 197); x.quadraticCurveTo(ex + s*4, 187, ex + s*19, 195); x.stroke();
+    x.restore();
+  }
+  // eyes
+  for(const s of [-1, 1]){
+    const ex = cx + s*27, ey = 225;
+    g = x.createRadialGradient(ex, ey - 2, 2, ex, ey - 2, 22);
+    g.addColorStop(0, 'rgba(130,70,55,.20)'); g.addColorStop(1, 'rgba(130,70,55,0)');
+    x.fillStyle = g; x.fillRect(ex-24, ey-24, 48, 44);
+    const eyePath = ()=>{
+      x.beginPath();
+      x.moveTo(ex - 15, ey + 1);
+      x.quadraticCurveTo(ex - 1, ey - 12, ex + 14, ey);
+      x.quadraticCurveTo(ex + 2, ey + 8, ex - 15, ey + 1);
+      x.closePath();
+    };
+    x.save(); eyePath(); x.fillStyle = '#f8f4ef'; x.fill(); x.restore();
+    x.save(); eyePath(); x.clip();
+    g = x.createRadialGradient(ex, ey - 1, 1, ex, ey - 1, 8.5);
+    g.addColorStop(0, opt.iris || '#7a5230'); g.addColorStop(0.55, opt.iris2 || '#4c2f18'); g.addColorStop(1, '#1d120b');
+    x.fillStyle = g; x.beginPath(); x.arc(ex, ey - 1.2, 8.2, 0, Math.PI*2); x.fill();
+    x.fillStyle = '#120b07'; x.beginPath(); x.arc(ex, ey - 1.2, 3.7, 0, Math.PI*2); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.arc(ex - 2.6, ey - 4.4, 2.0, 0, Math.PI*2); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.45)'; x.beginPath(); x.arc(ex + 2.4, ey + 1.6, 1.1, 0, Math.PI*2); x.fill();
+    x.fillStyle = 'rgba(60,30,20,.18)'; x.fillRect(ex-16, ey-13, 32, 4.5);
+    x.restore();
+    // upper lash line + wing + crease + lower lash
+    x.save(); x.lineCap = 'round'; x.strokeStyle = '#1e120d'; x.lineWidth = 3.1 * lashA;
+    x.beginPath(); x.moveTo(ex - 16, ey + 1); x.quadraticCurveTo(ex - 1, ey - 12, ex + 15, ey - 0.5); x.stroke();
+    x.lineWidth = 2.2 * lashA; x.beginPath(); x.moveTo(ex + s*14, ey - 0.5); x.lineTo(ex + s*19, ey - 3.2); x.stroke();
+    x.strokeStyle = 'rgba(120,70,52,.42)'; x.lineWidth = 1.4;
+    x.beginPath(); x.moveTo(ex - 13, ey - 9); x.quadraticCurveTo(ex, ey - 17, ex + 13, ey - 9); x.stroke();
+    x.strokeStyle = 'rgba(60,35,25,.35)'; x.lineWidth = 1.2;
+    x.beginPath(); x.moveTo(ex - 8, ey + 5.5); x.quadraticCurveTo(ex + 2, ey + 8.5, ex + 11, ey + 4); x.stroke();
+    x.restore();
+  }
+  // nose
+  g = x.createLinearGradient(cx - 14, 0, cx + 14, 0);
+  g.addColorStop(0, 'rgba(150,90,65,.13)'); g.addColorStop(0.5, 'rgba(255,240,225,0)'); g.addColorStop(1, 'rgba(150,90,65,.13)');
+  x.fillStyle = g; x.fillRect(cx-14, 232, 28, 56);
+  x.save(); x.strokeStyle = 'rgba(255,245,235,.34)'; x.lineWidth = 3; x.lineCap='round';
+  x.beginPath(); x.moveTo(cx, 238); x.lineTo(cx, 276); x.stroke(); x.restore();
+  g = x.createRadialGradient(cx, 278, 1, cx, 278, 10);
+  g.addColorStop(0, 'rgba(255,245,235,.4)'); g.addColorStop(1, 'rgba(255,245,235,0)');
+  x.fillStyle = g; x.fillRect(cx-10, 268, 20, 20);
+  x.fillStyle = 'rgba(120,66,48,.30)';
+  x.beginPath(); x.ellipse(cx, 292, 12, 3.4, 0, 0, Math.PI*2); x.fill();
+  x.fillStyle = 'rgba(70,35,28,.6)';
+  x.beginPath(); x.ellipse(cx - 6.5, 288.5, 3.0, 1.8, -0.25, 0, Math.PI*2); x.fill();
+  x.beginPath(); x.ellipse(cx + 6.5, 288.5, 3.0, 1.8, 0.25, 0, Math.PI*2); x.fill();
+  // philtrum
+  x.fillStyle = 'rgba(140,80,60,.12)'; x.fillRect(cx-1.5, 296, 3, 16);
+  // lips
+  x.fillStyle = lipC;
+  x.beginPath();
+  x.moveTo(cx - 18, 322); x.quadraticCurveTo(cx - 8, 313, cx - 2, 317.5);
+  x.quadraticCurveTo(cx, 319, cx + 2, 317.5); x.quadraticCurveTo(cx + 8, 313, cx + 18, 322);
+  x.quadraticCurveTo(cx, 327, cx - 18, 322); x.closePath(); x.fill();
+  const lg = x.createLinearGradient(0, 322, 0, 342);
+  lg.addColorStop(0, opt.lip2 || '#d98b83'); lg.addColorStop(1, lipC);
+  x.fillStyle = lg;
+  x.beginPath();
+  x.moveTo(cx - 16, 323); x.quadraticCurveTo(cx, 343, cx + 16, 323);
+  x.quadraticCurveTo(cx, 328, cx - 16, 323); x.closePath(); x.fill();
+  // mouth line (gentle smile)
+  x.strokeStyle = 'rgba(92,40,34,.62)'; x.lineWidth = 1.7; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(cx - 18, 320.5); x.quadraticCurveTo(cx - 9, 324.6, cx, 324.2); x.quadraticCurveTo(cx + 9, 324.6, cx + 18, 320.5); x.stroke();
+  x.strokeStyle = 'rgba(100,50,40,.35)'; x.lineWidth = 1.4;
+  x.beginPath(); x.moveTo(cx - 18, 320.5); x.lineTo(cx - 20.5, 318.4); x.stroke();
+  x.beginPath(); x.moveTo(cx + 18, 320.5); x.lineTo(cx + 20.5, 318.4); x.stroke();
+  // lower lip highlight + under-lip shadow
+  g = x.createRadialGradient(cx, 331, 1, cx, 331, 9);
+  g.addColorStop(0, 'rgba(255,235,230,.5)'); g.addColorStop(1, 'rgba(255,235,230,0)');
+  x.fillStyle = g; x.fillRect(cx-10, 324, 20, 14);
+  x.fillStyle = 'rgba(140,80,60,.14)';
+  x.beginPath(); x.ellipse(cx, 347, 13, 3, 0, 0, Math.PI*2); x.fill();
+  return T.tex(c);
+};
+
+/* translucent helmet visor glass */
+T.visor = function(){
+  const {c,x} = T.cnv(128,128);
+  let g = x.createLinearGradient(0,0,0,128);
+  g.addColorStop(0,'rgba(170,225,255,.62)'); g.addColorStop(0.5,'rgba(150,205,255,.30)'); g.addColorStop(1,'rgba(140,200,255,.12)');
+  x.fillStyle = g; x.fillRect(0,0,128,128);
+  x.save(); x.globalCompositeOperation = 'lighter';
+  x.strokeStyle = 'rgba(255,255,255,.42)'; x.lineWidth = 12;
+  x.beginPath(); x.moveTo(-10, 84); x.lineTo(64, 10); x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.2)'; x.lineWidth = 6;
+  x.beginPath(); x.moveTo(36, 120); x.lineTo(110, 46); x.stroke();
+  x.restore();
+  x.fillStyle = 'rgba(255,255,255,.55)'; x.fillRect(0,0,128,4);
+  return T.tex(c);
+};
+
+/* wall mirror (for homes & fitting rooms) */
+T.mirror = function(){
+  const {c,x} = T.cnv(256,512);
+  let g = x.createLinearGradient(0,0,256,512);
+  g.addColorStop(0,'#dbe7f5'); g.addColorStop(0.42,'#a9bdd6'); g.addColorStop(0.72,'#7f95b2'); g.addColorStop(1,'#55678a');
+  x.fillStyle = g; x.fillRect(0,0,256,512);
+  x.save(); x.globalCompositeOperation = 'lighter';
+  x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 34;
+  x.beginPath(); x.moveTo(-20, 190); x.lineTo(170, 0); x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = 14;
+  x.beginPath(); x.moveTo(30, 512); x.lineTo(256, 286); x.stroke();
+  x.restore();
+  // reflected warm room glow at bottom
+  g = x.createLinearGradient(0, 300, 0, 512);
+  g.addColorStop(0,'rgba(255,214,150,0)'); g.addColorStop(1,'rgba(255,214,150,.28)');
+  x.fillStyle = g; x.fillRect(0,300,256,212);
+  const vg = x.createRadialGradient(128,256,120,128,256,330);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(8,12,26,.45)');
+  x.fillStyle = vg; x.fillRect(0,0,256,512);
+  return T.tex(c);
+};
+
+/* patterned rug */
+T.rug = function(c1, c2, c3){
+  c1 = c1 || '#5a3a4a'; c2 = c2 || '#8a5a6a'; c3 = c3 || '#e8d8c8';
+  const {c,x} = T.cnv(256,256);
+  x.fillStyle = c1; x.fillRect(0,0,256,256);
+  x.strokeStyle = c3; x.lineWidth = 10; x.strokeRect(10,10,236,236);
+  x.strokeStyle = c2; x.lineWidth = 4; x.strokeRect(26,26,204,204);
+  x.fillStyle = c2;
+  for(let i=0;i<5;i++) for(let j=0;j<5;j++){
+    if((i+j)%2===0){ x.globalAlpha = 0.55; x.fillRect(50+i*33, 50+j*33, 22, 22); }
+  }
+  x.globalAlpha = 1;
+  x.strokeStyle = c3; x.lineWidth = 3; x.strokeRect(76,76,104,104);
+  return T.tex(c);
+};
+
+/* striped shop awning */
+T.awning = function(c1, c2){
+  c1 = c1 || '#9b2335'; c2 = c2 || '#f4e9d8';
+  const {c,x} = T.cnv(256,64);
+  x.fillStyle = c2; x.fillRect(0,0,256,64);
+  x.fillStyle = c1; for(let i=0;i<8;i+=2) x.fillRect(i*32,0,32,64);
+  const g = x.createLinearGradient(0,0,0,64);
+  g.addColorStop(0,'rgba(0,0,0,.28)'); g.addColorStop(0.5,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.22)');
+  x.fillStyle = g; x.fillRect(0,0,256,64);
+  return T.tex(c);
+};
+
+/* (wet asphalt roughness) */
 
 /* sidewalk paving tiles */
 T.paving = function(){
