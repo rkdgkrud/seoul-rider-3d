@@ -404,6 +404,76 @@ SR.Actors.animateChar = function(g, dt, speed, t){
   }
 };
 
+/* ---------- 실내 점원·손님 NPC (정면 +z) ---------- */
+SR.Actors.buildPerson = function(o){
+  o = o || {};
+  const g = new THREE.Group();
+  const kind = o.kind || 'woman';
+  const coatM = new THREE.MeshLambertMaterial({color:new THREE.Color(o.coat==null?0x2a2d3a:o.coat).getHex()});
+  const pantsM = new THREE.MeshLambertMaterial({color:new THREE.Color(o.pants==null?0x1a1c26:o.pants).getHex()});
+  const skin = skinMat(kind);
+  const dark = SR.mat(0x15161d);
+  for(const sx of [-1,1]){
+    const leg = new THREE.Mesh(G.box, pantsM); leg.scale.set(0.16, 0.82, 0.18); leg.position.set(sx*0.11, 0.45, 0); g.add(leg);
+    const shoe = new THREE.Mesh(G.box, dark); shoe.scale.set(0.17, 0.1, 0.28); shoe.position.set(sx*0.11, 0.05, 0.05); g.add(shoe);
+  }
+  const torso = new THREE.Mesh(G.box, coatM); torso.scale.set(o.wide?0.54:0.48, 0.64, 0.28); torso.position.set(0, 1.16, 0); g.add(torso);
+  if(o.shirt){
+    const sm = new THREE.Mesh(G.box, new THREE.MeshLambertMaterial({color:new THREE.Color(o.shirt).getHex()}));
+    sm.scale.set(0.16, 0.3, 0.02); sm.position.set(0, 1.36, 0.15); g.add(sm);
+  }
+  if(o.apron){
+    const am = new THREE.MeshLambertMaterial({color:new THREE.Color(o.apron).getHex()});
+    const ap = new THREE.Mesh(G.box, am); ap.scale.set(0.4, 0.82, 0.035); ap.position.set(0, 0.98, 0.155); g.add(ap);
+    const apTop = new THREE.Mesh(G.box, am); apTop.scale.set(0.24, 0.3, 0.03); apTop.position.set(0, 1.38, 0.15); g.add(apTop);
+    const tie = new THREE.Mesh(G.box, am); tie.scale.set(0.42, 0.05, 0.33); tie.position.set(0, 1.02, 0); g.add(tie);
+  }
+  const arms = [];
+  for(const sx of [-1,1]){
+    const sh = new THREE.Group(); sh.position.set(sx*0.31, 1.42, 0); g.add(sh);
+    const up = new THREE.Mesh(G.box, coatM); up.scale.set(0.13, 0.6, 0.15); up.position.set(0, -0.3, 0); sh.add(up);
+    const hand = new THREE.Mesh(G.sphereLo, skin); hand.scale.set(0.06, 0.06, 0.065); hand.position.set(0, -0.63, 0); sh.add(hand);
+    sh.rotation.z = -sx*0.06;
+    arms.push(sh);
+  }
+  const neck = new THREE.Mesh(G.cyl8, skin); neck.scale.set(0.06, 0.1, 0.06); neck.position.y = 1.55; g.add(neck);
+  const headPivot = new THREE.Group(); headPivot.position.y = 1.62; g.add(headPivot);
+  const head = mkHead(kind, o.hair==null?0x241a15:o.hair, o.hairStyle || (kind==='woman'?'bob':'fringe'));
+  head.position.y = 0.11; headPivot.add(head);
+  if(o.cap){
+    const cm = new THREE.MeshLambertMaterial({color:new THREE.Color(o.cap).getHex()});
+    const crown = new THREE.Mesh(G.sphereLo, cm); crown.scale.set(0.2, 0.13, 0.2); crown.position.set(0, 0.2, -0.01); head.add(crown);
+    const brim = new THREE.Mesh(G.box, cm); brim.scale.set(0.26, 0.03, 0.2); brim.position.set(0, 0.15, 0.17); head.add(brim);
+  }
+  if(o.chefHat){
+    const wm = new THREE.MeshLambertMaterial({color:0xf4f4f0});
+    const band = new THREE.Mesh(G.cyl, wm); band.scale.set(0.2, 0.12, 0.2); band.position.set(0, 0.25, 0); head.add(band);
+    const puff = new THREE.Mesh(G.sphereLo, wm); puff.scale.set(0.24, 0.2, 0.24); puff.position.set(0, 0.38, 0); head.add(puff);
+  }
+  let tray = null;
+  if(o.tray){
+    tray = new THREE.Group();
+    const tm = new THREE.Mesh(G.cyl, SR.matStd(0x2a2e3a, 0.5, 0.4)); tm.scale.set(0.3, 0.025, 0.3); tray.add(tm);
+    const tm2 = new THREE.Mesh(G.cyl, SR.matBasic(0x4a5568)); tm2.scale.set(0.27, 0.008, 0.27); tm2.position.y = 0.02; tray.add(tm2);
+    const bowl = new THREE.Mesh(G.cyl, SR.mat(0xf2ece0)); bowl.scale.set(0.13, 0.09, 0.13); bowl.position.set(0, 0.07, 0); tray.add(bowl);
+    const soup = new THREE.Mesh(G.cyl, SR.mat(0xc9a26a)); soup.scale.set(0.11, 0.012, 0.11); soup.position.set(0, 0.118, 0); tray.add(soup);
+    const cup = new THREE.Mesh(G.cyl, SR.mat(0xd8d2c0)); cup.scale.set(0.045, 0.1, 0.045); cup.position.set(0.16, 0.07, -0.08); tray.add(cup);
+    tray.position.set(0, 1.21, 0.5); tray.visible = false;
+    g.add(tray);
+  }
+  const shadow = contactShadow(0.95, 0.85, 0.85); shadow.position.y = 0.028; g.add(shadow);
+  g.userData.refs = {arms:arms, headPivot:headPivot, torso:torso, tray:tray, phase:Math.random()*6, baseTorsoY:1.16};
+  g.userData.animate = function(dt, t){
+    const r = g.userData.refs; const br = Math.sin(t*1.5 + r.phase);
+    r.torso.position.y = r.baseTorsoY + br*0.008;
+    r.headPivot.rotation.y = Math.sin(t*0.55 + r.phase)*0.16;
+    r.headPivot.rotation.x = Math.sin(t*1.1 + r.phase)*0.03;
+  };
+  return g;
+};
+SR.Actors.mkHead = mkHead;
+SR.Actors.skinMat = skinMat;
+
 /* ---------- NPC 자동차 ---------- */
 SR.Actors.buildCar = function(color, taxi){
   const g = new THREE.Group();

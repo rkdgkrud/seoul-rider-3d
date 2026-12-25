@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261225g">
+<link rel="stylesheet" href="style.css?v=20261225h">
 </head>
 <body>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
@@ -32,7 +32,14 @@
   </div>
 
   <div class="hud-right">
-    <canvas id="radar" width="168" height="168" aria-label="미니맵"></canvas>
+    <div id="naviWrap" class="navi-wrap">
+      <button id="radarBtn" class="radar-btn" aria-label="GPS 미니맵 · 탭해서 목적지 선택">
+        <canvas id="radar" width="256" height="256" aria-label="GPS 미니맵"></canvas>
+        <span class="radar-n">N</span>
+      </button>
+      <div id="naviStep" class="navi-step"><span id="naviTurn">⬆</span><span id="naviTurnTxt">직진</span><b id="naviTurnDist">0m</b></div>
+      <div id="naviDest" class="navi-dest"><span id="naviDestIco">🏬</span><span id="naviDestName">신명백화점</span><b id="naviRemain">0m</b></div>
+    </div>
     <div class="hud-btns">
       <button class="hbtn" id="bStocks" aria-label="주식 앱"><span>📈</span></button>
       <button class="hbtn hidden" id="bElev" aria-label="엘리베이터"><span>🛗</span></button>
@@ -95,6 +102,12 @@
   <button id="filmSkip" class="pill sm">건너뛰기</button>
 </div>
 
+<!-- ===== 식사 진행 바 ===== -->
+<div id="eatBar" class="eat-bar hidden">
+  <span id="eatLabel">🍜 냠냠 먹는 중…</span>
+  <div class="eat-prog"><i id="eatFill"></i></div>
+</div>
+
 <!-- ===== 조이스틱 & 버튼 ===== -->
 <div id="controls" class="hidden">
   <div id="joy" aria-label="조이스틱">
@@ -148,11 +161,11 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261225g"></script>
-<script src="data.js?v=20261225g"></script>
-<script src="actors.js?v=20261225g"></script>
-<script src="world.js?v=20261225g"></script>
-<script src="interiors.js?v=20261225g"></script>
-<script src="main.js?v=20261225g"></script>
+<script src="util.js?v=20261225h"></script>
+<script src="data.js?v=20261225h"></script>
+<script src="actors.js?v=20261225h"></script>
+<script src="world.js?v=20261225h"></script>
+<script src="interiors.js?v=20261225h"></script>
+<script src="main.js?v=20261225h"></script>
 </body>
 </html>

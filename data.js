@@ -117,6 +117,7 @@ const D = SR.DATA = {
     name:'명동칼국수', icon:'🍜',
     menu:[
       {id:'food_kal', ic:'🍜', name:'명동칼국수', price:10000, fx:'배고픔 +45 · 기력 +10', hunger:45, energy:10},
+      {id:'food_bibim', ic:'🍝', name:'비빔국수', price:9000, fx:'배고픔 +40 · 기력 +8', hunger:40, energy:8},
       {id:'food_mandu', ic:'🥟', name:'고기만두 (6개)', price:8000, fx:'배고픔 +30 · 기력 +8', hunger:30, energy:8},
       {id:'food_special', ic:'🍲', name:'칼국수+만두 특식', price:16000, fx:'배고픔 +70 · 기력 +25', hunger:70, energy:25}
     ]

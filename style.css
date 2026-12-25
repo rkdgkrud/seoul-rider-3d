@@ -54,9 +54,26 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .hud-cash span{font-size:10px; color:var(--muted); margin-top:1px; white-space:nowrap;}
 
 .hud-right{position:absolute; top:calc(var(--safe-t) + 66px); right:10px; display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none;}
-#radar{pointer-events:auto; width:86px; height:86px; border-radius:50%; border:1.5px solid rgba(255,255,255,.22);
-  background:rgba(5,9,22,.62); box-shadow:0 0 0 4px rgba(8,12,28,.35), 0 6px 20px rgba(0,0,0,.4), 0 0 18px rgba(92,225,230,.15);
-  backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);}
+/* GTA풍 GPS 미니맵 위젯 (넓은 다크 글래스 + 바로 아래 초슬림 안내 바) */
+.navi-wrap{display:flex; flex-direction:column; align-items:stretch; width:122px; pointer-events:auto; filter:drop-shadow(0 8px 18px rgba(0,0,0,.45));}
+.radar-btn{position:relative; width:122px; height:122px; padding:0; border-radius:24px; border:1.5px solid rgba(120,200,255,.5);
+  background:rgba(5,9,22,.74); box-shadow:0 0 0 3px rgba(8,12,28,.5), 0 0 22px rgba(92,225,230,.22), inset 0 0 18px rgba(92,225,230,.1);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); overflow:hidden; transition:transform .08s;}
+.radar-btn:active{transform:scale(.96);}
+#radar{display:block; width:119px; height:119px; pointer-events:none;}
+.radar-n{position:absolute; top:4px; left:50%; transform:translateX(-50%); font:700 9px "Barlow Condensed", Pretendard, sans-serif; color:#bfe9ff;
+  background:rgba(6,10,24,.72); border:1px solid rgba(120,200,255,.35); border-radius:999px; padding:0 5px; line-height:13px; pointer-events:none; letter-spacing:.06em;}
+.navi-step,.navi-dest{display:flex; align-items:center; gap:3px; height:19px; padding:0 7px; margin-top:3px; border-radius:9px;
+  background:rgba(8,12,28,.84); border:1px solid rgba(120,200,255,.32); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  font-size:9.5px; font-weight:700; white-space:nowrap; overflow:hidden; line-height:1;}
+.navi-step{background:linear-gradient(90deg, rgba(92,225,230,.26), rgba(8,12,28,.86)); border-color:rgba(92,225,230,.55); color:#e9fdff;}
+.navi-step>span:nth-child(2){flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.navi-step b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; color:#fff; letter-spacing:.02em;}
+.navi-dest{color:#ffe9b8; border-color:rgba(255,209,102,.32);}
+.navi-dest>span:nth-child(2){flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.navi-dest b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; color:var(--cyan);}
+body.filming .navi-wrap{opacity:0; pointer-events:none;}
+body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .hud-btns{display:flex; gap:6px; pointer-events:auto;}
 .hbtn{width:36px; height:36px; border-radius:50%; background:var(--glass); border:1px solid var(--line);
   backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:16px; display:flex; align-items:center; justify-content:center;
@@ -172,7 +189,7 @@ body.call-on .buffs{top:calc(var(--safe-t) + 300px);}
 #bShop{pointer-events:auto;}
 body.dock-on #joy{bottom:calc(var(--safe-b) + 158px);}
 body.dock-on #btns{bottom:calc(var(--safe-b) + 162px);}
-body.filming #radar, body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
+body.dock-on .eat-bar{bottom:calc(var(--safe-b) + 176px);}
 body.filming .film-bar{top:calc(var(--safe-t) + 66px);}
 #bRest{pointer-events:auto;}
 
@@ -314,6 +331,34 @@ canvas.spark{width:64px; height:30px; flex:0 0 auto;}
   border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); font-size:12px; font-weight:600;}
 .film-prog{flex:1; height:5px; border-radius:3px; background:rgba(255,255,255,.14); overflow:hidden;}
 .film-prog i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--pink),var(--gold));}
+
+/* ---------- 식사 진행 바 ---------- */
+.eat-bar{position:fixed; z-index:48; left:50%; transform:translateX(-50%); bottom:calc(var(--safe-b) + 176px); width:min(260px, 76vw);
+  display:flex; flex-direction:column; gap:5px; padding:9px 13px 10px; border-radius:16px; background:rgba(14,10,8,.86);
+  border:1px solid rgba(255,180,84,.5); box-shadow:0 8px 26px rgba(0,0,0,.5), 0 0 22px rgba(255,150,60,.16);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:12px; font-weight:700; color:#ffe9c8;}
+.eat-prog{height:7px; border-radius:4px; background:rgba(255,255,255,.12); overflow:hidden;}
+.eat-prog i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#ffb454,#ff5c8a); border-radius:4px;}
+
+/* ---------- 주문·입어보기·구경 시트 ---------- */
+.order-row{display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:10px 10px; border-radius:16px;
+  background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.09); margin-bottom:8px;}
+.order-row:active{transform:scale(.98); filter:brightness(1.15);}
+.order-row .ic-big{width:42px; height:42px; border-radius:13px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; font-size:24px; background:rgba(255,255,255,.08);}
+.order-row .ib{flex:1; min-width:0; display:flex; flex-direction:column;}
+.order-row .nm{font-size:14px; font-weight:700;}
+.order-row .sub{font-size:10.5px; color:var(--muted); margin-top:2px;}
+.order-row .pr{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:18px; font-weight:700; color:var(--gold); white-space:nowrap;}
+.order-row.poor{opacity:.5;}
+.look-hero{border-radius:18px; padding:13px 14px; margin:4px 0 10px; background:linear-gradient(135deg, rgba(255,209,102,.14), rgba(92,225,230,.08)); border:1px solid rgba(255,209,102,.3);}
+.look-hero .lh-nm{font-family:Jua, Pretendard, sans-serif; font-size:18px; color:#fff3d0;}
+.look-hero .lh-sub{font-size:11px; color:var(--muted); margin-top:3px; line-height:1.5;}
+.look-list{display:flex; flex-direction:column; gap:6px;}
+.look-item{display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:13px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08); font-size:12px;}
+.look-item .sw{width:22px; height:22px; border-radius:7px; border:1.5px solid rgba(255,255,255,.3); flex:0 0 auto;}
+.look-item .li-nm{flex:1; min-width:0; font-weight:700;}
+.look-item .li-sub{font-size:10px; color:var(--muted); margin-top:1px; font-weight:500;}
+.look-item .li-pr{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; color:var(--gold); font-weight:700;}
 
 /* ---------- start ---------- */
 #start{position:fixed; inset:0; z-index:80; display:flex; align-items:flex-end; padding:0 18px calc(var(--safe-b) + 30px);
