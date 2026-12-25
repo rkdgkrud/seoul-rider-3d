@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261225h">
+<link rel="stylesheet" href="style.css?v=20261225i">
 </head>
 <body>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
@@ -134,6 +134,52 @@
   <div id="dockList" class="dock-list"></div>
 </div>
 
+<!-- ===== 실시간 채팅 (💬 버튼 · 미니 티커 · 서랍) ===== -->
+<button id="chatFab" class="hidden" aria-label="실시간 채팅 열기">
+  <span class="cf-ico" aria-hidden="true">💬</span>
+  <span id="chatBadge" class="cf-badge hidden">0</span>
+</button>
+<div id="chatTicker" class="hidden" aria-live="polite"></div>
+
+<div id="chatWrap" class="hidden" aria-hidden="true">
+  <div id="chatBg"></div>
+  <section id="chatPanel" role="dialog" aria-modal="true" aria-label="서울 배달 라이더 실시간 채팅">
+    <div class="chat-head">
+      <div class="chat-top">
+        <span id="chatStatus" class="chat-status demo">🟡 체험 채팅 모드 — Supabase 연결 대기</span>
+        <button id="chatClose" class="xbtn" type="button" aria-label="채팅 닫기">✕</button>
+      </div>
+      <div class="chat-sub">
+        <button id="chatNickBtn" class="chat-nick" type="button" aria-label="닉네임 변경"><span class="cn-ico">👤</span><b id="chatNick">명동라이더42</b><span class="cn-edit">✏️</span></button>
+        <span id="chatHere" class="chat-here">📍 내 위치: 명동 거리</span>
+      </div>
+      <form id="chatNickForm" class="chat-nickform hidden" autocomplete="off">
+        <input id="chatNickInput" type="text" maxlength="12" placeholder="닉네임 (2~12자)" aria-label="새 닉네임">
+        <button type="submit" class="btn sm gold">저장</button>
+        <button type="button" id="chatNickCancel" class="btn sm ghost">취소</button>
+      </form>
+      <div class="chat-tabs" role="tablist">
+        <button class="chat-tab on" id="chatTabAll" data-tab="all" type="button" role="tab" aria-selected="true">전체</button>
+        <button class="chat-tab" id="chatTabZone" data-tab="zone" type="button" role="tab" aria-selected="false">📍 현재 구역 · <span id="chatZoneTab">명동 거리</span></button>
+      </div>
+      <div id="chatBlockedBar" class="chat-blocked hidden"></div>
+    </div>
+    <div id="chatList" class="chat-list" role="log" aria-live="polite"></div>
+    <div id="chatHint" class="chat-hint hidden" role="status"></div>
+    <div class="chat-quick" id="chatQuick">
+      <button class="cq" type="button" data-q="안녕하세요!">안녕하세요!</button>
+      <button class="cq" type="button" data-q="배달 화이팅🛵">배달 화이팅🛵</button>
+      <button class="cq" type="button" data-q="백화점 가실 분?">백화점 가실 분?</button>
+      <button class="cq" type="button" data-q="칼국수 맛집!">칼국수 맛집!</button>
+    </div>
+    <form id="chatForm" class="chat-form" autocomplete="off">
+      <input id="chatInput" type="text" maxlength="140" placeholder="메시지 입력 (최대 140자)" enterkeyhint="send" aria-label="메시지 입력">
+      <span id="chatCount" class="chat-count">0/140</span>
+      <button id="chatSend" type="submit" class="chat-send" aria-label="보내기">전송</button>
+    </form>
+  </section>
+</div>
+
 <!-- ===== 바텀시트 ===== -->
 <div id="sheetWrap" class="hidden">
   <div id="sheetBg"></div>
@@ -161,11 +207,13 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261225h"></script>
-<script src="data.js?v=20261225h"></script>
-<script src="actors.js?v=20261225h"></script>
-<script src="world.js?v=20261225h"></script>
-<script src="interiors.js?v=20261225h"></script>
-<script src="main.js?v=20261225h"></script>
+<script src="util.js?v=20261225i"></script>
+<script src="data.js?v=20261225i"></script>
+<script src="actors.js?v=20261225i"></script>
+<script src="world.js?v=20261225i"></script>
+<script src="interiors.js?v=20261225i"></script>
+<script src="main.js?v=20261225i"></script>
+<script src="chat-config.js?v=20261225i"></script>
+<script src="chat.js?v=20261225i"></script>
 </body>
 </html>
