@@ -10,7 +10,7 @@
  *        supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIs...' 또는 'sb_publishable_...'
  */
 window.SR3D_CHAT_CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://hlhverwrqncwreagzlqj.supabase.co',
+  supabaseAnonKey: 'sb_publishable_oZjFrKeDO48F9MICEzSJvg_p4Sm1KL6',
   channel: 'seoul-rider-global'
 };

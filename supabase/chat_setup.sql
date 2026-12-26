@@ -23,7 +23,14 @@ create index if not exists chat_messages_created_at_idx
 create index if not exists chat_messages_zone_created_idx
   on public.chat_messages (zone, created_at desc);
 
--- 3) RLS: 익명(anon)·로그인 사용자 읽기(SELECT) / 쓰기(INSERT)만 허용
+-- 3) 테이블 권한(GRANT) — 꼭 필요!
+--    Supabase 프로젝트 설정에 따라 새 테이블에 anon/authenticated 기본 권한이
+--    자동으로 붙지 않아 REST 가 "permission denied for table chat_messages"(401) 를 냅니다.
+--    RLS 정책과 별개로 아래 GRANT 가 있어야 SELECT/INSERT 가 통과합니다.
+grant usage on schema public to anon, authenticated;
+grant select, insert on table public.chat_messages to anon, authenticated;
+
+-- 4) RLS: 익명(anon)·로그인 사용자 읽기(SELECT) / 쓰기(INSERT)만 허용
 --    UPDATE·DELETE 정책이 없으므로 익명 키로는 수정·삭제할 수 없습니다.
 alter table public.chat_messages enable row level security;
 
@@ -43,7 +50,7 @@ create policy "sr3d_chat_insert_anon"
     and char_length(zone) <= 24
   );
 
--- 4) Realtime: postgres_changes publication 에 테이블 추가
+-- 5) Realtime: postgres_changes publication 에 테이블 추가
 --    (Realtime Broadcast 는 publication 없이도 동작하지만, postgres_changes 도 같이 쓸 수 있게 켜 둡니다)
 do $$
 begin
@@ -56,7 +63,7 @@ exception
 end $$;
 
 -- ============================================================
--- 5) [선택] 24시간 지난 메시지 자동 정리 가이드
+-- 6) [선택] 24시간 지난 메시지 자동 정리 가이드
 -- ------------------------------------------------------------
 --  · Supabase Dashboard → Database → Extensions 에서 pg_cron 을 켠 뒤,
 --    아래 주석을 풀어 한 번 실행하면 매시 15분에 24시간 지난 메시지를 지워요.
@@ -76,7 +83,7 @@ end $$;
 -- ============================================================
 
 -- ============================================================
--- 6) [선택] Realtime Authorization 을 켠 프로젝트용 공개 채널 정책
+-- 7) [선택] Realtime Authorization 을 켠 프로젝트용 공개 채널 정책
 -- ------------------------------------------------------------
 --  기본 설정에서는 필요 없습니다. Supabase Dashboard → Realtime Settings 에서
 --  'Realtime Authorization' 을 활성화한 경우에만 아래 주석을 풀어 실행하세요.

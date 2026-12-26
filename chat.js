@@ -646,7 +646,8 @@ async function fetchRecent(){
 
 function liveSend(msg){
   const payload = {id: msg.id, created_at: msg.created_at, nickname: msg.nickname, body: msg.body, zone: msg.zone};
-  wsSend({topic: LIVE_TOPIC, event: 'broadcast', payload: {type:'broadcast', event:'chat', payload: payload}});
+  /* ref 를 꼭 붙여야 Supabase Realtime 서버가 broadcast 를 다른 클라이언트로 릴레이한다 (ref 없으면 조용히 버려짐) */
+  wsSend({topic: LIVE_TOPIC, event: 'broadcast', payload: {type:'broadcast', event:'chat', payload: payload}, ref: String(++S.wsRef)});
   fetch(CFG_URL + '/rest/v1/chat_messages', {
     method: 'POST',
     headers: restHeaders({'Prefer':'return=minimal'}),
