@@ -555,10 +555,10 @@ function updateHUD(){
   const sdot = $('stockDot'); if(sdot) sdot.classList.toggle('hidden', !(G.market && G.market.unseen));
 }
 
-/* ============ GPS 미니맵 (GTA풍 · 256px 캔버스 / 122px 글래스 — 서울 4구역 전체맵) ============ */
+/* ============ GPS 미니맵 (GTA풍 · 256px 캔버스 / 122px 글래스 — 서울 10구역 전체맵 · v22) ============ */
 const radar = $('radar'), rctx = radar.getContext('2d');
 let radarT = 0;
-const RADAR_RANGE = 97;
+const RADAR_RANGE = D.cityHalf + 5;   // v22 — 10구역(±137m) 전체 표시
 const LANDMARKS = [
   {id:'dept', icon:'🏬', label:'백화점', x:20, z:-6.9, color:'#ffd166', dy:-16},
   {id:'realty', icon:'🏠', label:'집', x:15, z:7.3, color:'#5ce1e6', dy:17},
@@ -571,9 +571,16 @@ const LANDMARKS = [
   {id:'mochi', icon:'🍑', x:43.7, z:-55, color:'#ff7eb6', small:true, dy:-12},
   {id:'busking', icon:'🎸', x:58.5, z:22, color:'#c77dff', small:true, dy:13},
   {id:'huoguo', icon:'🍲', x:-25, z:43.7, color:'#ff5c5c', small:true, dy:-12},
-  {id:'teheran', icon:'🏢', x:25, z:57.5, color:'#5ce1e6', small:true, dy:13}
+  {id:'teheran', icon:'🏢', x:25, z:57.5, color:'#5ce1e6', small:true, dy:13},
+  // v22 신규 6구역 대표 아이콘
+  {id:'jongno_hanok', icon:'🏯', x:-93.5, z:-65, color:'#ff4d5e', small:true, dy:-12},
+  {id:'eul_golbaengi', icon:'🍶', x:-25, z:-95, color:'#ffa94d', small:true, dy:-12},
+  {id:'hangang', icon:'🌉', x:-100, z:100, color:'#38d9a9', small:true, dy:13},
+  {id:'itaewon', icon:'🌍', x:93.5, z:-104, color:'#e64980', small:true, dy:-12},
+  {id:'sundae', icon:'🍢', x:25, z:95, color:'#4c6ef5', small:true, dy:13},
+  {id:'jtower', icon:'🎡', x:93.5, z:104, color:'#a9e34b', small:true, dy:13}
 ];
-const RADAR_ZONE_LABEL = {myeongdong:{x:0, z:-32}, seongsu:{x:-56, z:-33}, hongdae:{x:56, z:-33}, gangnam:{x:0, z:86}};
+// v22 — RADAR_ZONE_LABEL 삭제: 구역별 좌표는 D.zones[].label · 유무는 z.radarBig
 function rrect(ctx, x, y, w, h, r){
   ctx.beginPath();
   ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y, x+w, y+r);
@@ -583,7 +590,7 @@ function rrect(ctx, x, y, w, h, r){
 }
 function drawRadar(){
   const SZ = 256, cx = 128, cy = 128;
-  const S1 = SZ / (RADAR_RANGE*2); // 서울 4구역 전체(±97m) 표시
+  const S1 = SZ / (RADAR_RANGE*2); // 서울 10구역 전체(±137m) 표시
   rctx.clearRect(0,0,SZ,SZ);
   rctx.save();
   rrect(rctx, 0, 0, SZ, SZ, 50); rctx.clip();
@@ -591,18 +598,13 @@ function drawRadar(){
   bgGrad.addColorStop(0,'rgba(12,20,44,.94)'); bgGrad.addColorStop(1,'rgba(6,10,24,.96)');
   rctx.fillStyle = bgGrad; rctx.fillRect(0,0,SZ,SZ);
   const sx = x => cx + x*S1, sz = z => cy + z*S1;
-  // ---- 4개 구역 색감 (명동 골드 · 성수 오렌지 · 홍대 퍼플 · 강남 시안) ----
+  // ---- 10구역 색감 (v22 — D.zones[].radar 사각형 순회) ----
   const zr = (x1, z1, x2, z2, color, alpha)=>{
     rctx.fillStyle = color; rctx.globalAlpha = alpha;
     rctx.fillRect(sx(x1), sz(z1), (x2-x1)*S1, (z2-z1)*S1);
     rctx.globalAlpha = 1;
   };
-  zr(-97, 40, 97, 97, '#5ce1e6', 0.13);      // 강남·역삼 (남쪽 전체)
-  zr(-97, -97, -40, 40, '#ff7a45', 0.12);    // 성수동 (서쪽)
-  zr(40, -97, 97, 40, '#c77dff', 0.13);      // 홍대·연남 (동쪽)
-  zr(-40, -97, 0, -40, '#ff7a45', 0.10);     // 북서 = 성수 연장
-  zr(0, -97, 40, -40, '#c77dff', 0.11);      // 북동 = 홍대 연장
-  zr(-40, -40, 40, 40, '#ffd166', 0.10);     // 명동
+  for(const z of D.zones) for(const r of (z.radar || [])) zr(r[0], r[1], r[2], r[3], z.color, z.radarBig ? 0.12 : 0.10);
   // 도시 경계
   rctx.strokeStyle = 'rgba(120,150,230,.2)'; rctx.lineWidth = 1.5;
   rctx.strokeRect(sx(-D.cityHalf), sz(-D.cityHalf), D.cityHalf*2*S1, D.cityHalf*2*S1);
@@ -646,14 +648,18 @@ function drawRadar(){
   // ---- 구역 이름 ----
   rctx.textAlign = 'center'; rctx.textBaseline = 'middle';
   for(const z of D.zones){
-    const L = RADAR_ZONE_LABEL[z.id] || z.label;
-    rctx.font = '900 13px Pretendard, "Apple SD Gothic Neo", sans-serif';
-    rctx.lineWidth = 3.5; rctx.strokeStyle = 'rgba(4,6,14,.95)'; rctx.lineJoin = 'round';
-    rctx.strokeText(z.name, sx(L.x), sz(L.z));
-    rctx.fillStyle = z.color; rctx.fillText(z.name, sx(L.x), sz(L.z));
-    // 구역 색 밑줄 점
-    rctx.fillStyle = z.color; rctx.beginPath(); rctx.arc(sx(L.x) - 26, sz(L.z), 2.6, 0, Math.PI*2); rctx.fill();
-    rctx.beginPath(); rctx.arc(sx(L.x) + 26, sz(L.z), 2.6, 0, Math.PI*2); rctx.fill();
+    const L = z.label; if(!L) continue;
+    const fs = z.radarBig ? 13 : 11;
+    rctx.font = '900 ' + fs + 'px Pretendard, "Apple SD Gothic Neo", sans-serif';
+    rctx.lineWidth = z.radarBig ? 3.5 : 3;
+    rctx.strokeStyle = 'rgba(4,6,14,.95)'; rctx.lineJoin = 'round';
+    const nm = z.short || z.name;
+    rctx.strokeText(nm, sx(L.x), sz(L.z));
+    rctx.fillStyle = z.color; rctx.fillText(nm, sx(L.x), sz(L.z));
+    // 구역 색 양옆 점
+    const dw = z.radarBig ? 26 : 21;
+    rctx.fillStyle = z.color; rctx.beginPath(); rctx.arc(sx(L.x) - dw, sz(L.z), 2.4, 0, Math.PI*2); rctx.fill();
+    rctx.beginPath(); rctx.arc(sx(L.x) + dw, sz(L.z), 2.4, 0, Math.PI*2); rctx.fill();
   }
   // ---- 랜드마크 아이콘 ----
   for(const lm of LANDMARKS){
@@ -922,14 +928,15 @@ function openTryOn(floor){
   h += '<div class="note">💡 <b>먼저 무료로 입어 보고, 마음에 들면 구매하세요!</b> 옷을 탭하면 잔액 차감 없이 3D 캐릭터·거울에 바로 반영돼요. 화면 위 <b>[💳 구매하기]</b>로 구매하거나 <b>[↩ 원래 옷으로]</b>로 돌아갈 수 있어요.<br>현금: <b>' + U.won(G.cash) + '</b> · 구매한 옷은 ' + fl.label + '에서 언제든 다시 입을 수 있어요.</div>';
   openSheet('👕 입어보기 · ' + fl.label + ' ' + fl.name, h, 'tryon');
 }
-/* GPS 미니맵 목적지 선택 시트 — 서울 4구역(명동·성수·홍대/연남·강남/역삼) 핫플 목록 + 길 안내 / 바로(빠른 이동) */
+/* GPS 미니맵 목적지 선택 시트 — 서울 10구역(명동·성수·홍대/연남·강남/역삼 + 종로·을지로·여의도·이태원·신림·잠실) 핫플 40곳 + 길 안내 / 바로(빠른 이동) */
 function openNavSheet(){
   if(!G.started || G.fading) return;
   SR.Audio.sfx('tap');
+  const DL = D.delivery;
   const px = G.mode === 'drive' ? G.pos.x : (G.mode === 'foot' ? G.char.x : (G.lastPortal ? G.lastPortal.x : 0));
   const pz = G.mode === 'drive' ? G.pos.z : (G.mode === 'foot' ? G.char.z : (G.lastPortal ? G.lastPortal.z : 0));
   const curZone = D.zoneAt(px, pz);
-  let h = '<div class="look-hero"><div class="lh-nm">🧭 서울 4구역 · GPS 목적지</div><div class="lh-sub">'
+  let h = '<div class="look-hero"><div class="lh-nm">🧭 서울 10구역 · GPS 목적지</div><div class="lh-sub">'
     + (G.mode === 'interior' ? '건물 밖으로 나가면 길 안내가 시작돼요.' : '📍 <b>안내</b>는 3D 바닥 네비+미니맵 경로, <b>바로</b>는 그 구역으로 즉시 빠른 이동!')
     + (G.delivery ? '<br>🚚 배달 중엔 픽업/배달지 안내가 우선!' : '') + '</div></div>';
   const rowHtml = (id, icon, name, sub, color, canQuick)=>{
@@ -945,34 +952,34 @@ function openNavSheet(){
       + '</div>';
   };
   for(const z of D.zones){
-    // 이 구역 요약: 장거리 콜 최대 예상 수익
+    // 이 구역 요약: 장거리 콜 최대 예상 수익 (v22 — 최대 배달 거리 DL.longMax 200m 상한 · v21 — 구역 단가 payMul 반영)
     let maxEst = 0, cnt = 0;
     for(const hh of D.hotspots){
       if(hh.zone !== z.id) continue; cnt++;
       for(const dr of D.drops){
         if(dr.zone === z.id) continue;
         const dd = U.dist(hh.pickup.x, hh.pickup.z, dr.x, dr.z);
-        if(dd > maxEst) maxEst = dd;
+        if(dd >= 82 && dd <= DL.longMax && dd > maxEst) maxEst = dd;
       }
     }
     h += '<div class="nav-zone-head" style="--zc:' + z.color + '"><span class="nz-ico">' + z.icon + '</span><span class="nz-tx"><b>' + z.name + '</b><i>' + z.tagline + '</i></span>'
       + (z.id === curZone ? '<span class="nz-here">현재 구역</span>' : '')
-      + (cnt ? '<span class="nz-pay">장거리 콜 ~' + U.won(callPayBreakdown(maxEst).subtotal) + '</span>' : '') + '</div>';
+      + (cnt && maxEst ? '<span class="nz-pay">장거리 콜 ~' + U.won(callPayBreakdown(maxEst, false, false, z.id).subtotal) + '</span>' : '') + '</div>';
     if(z.id === 'myeongdong'){
       for(const id of ['dept','showroom','restaurant','realty']) h += rowHtml(id, NAV_PLACE[id].icon, NAV_PLACE[id].name, '입장 · ' + z.name, z.color, true);
       h += rowHtml('tree', '🎄', '크리스마스 트리 광장', z.name, z.color, false);
     }
     for(const hh of D.hotspots){
       if(hh.zone !== z.id) continue;
-      // 이 매장에서 가장 먼 다른 구역 배달지 거리 → 장거리 콜 예상액
+      // 이 매장에서 가장 먼 다른 구역 배달지 거리 → 장거리 콜 예상액 (v22 — longMax 200m 이내 · 82m 이상)
       let far = 0, farDrop = null;
-      for(const dr of D.drops){ if(dr.zone === z.id) continue; const dd = U.dist(hh.pickup.x, hh.pickup.z, dr.x, dr.z); if(dd > far){ far = dd; farDrop = dr; } }
-      const est = farDrop ? callPayBreakdown(far, false, false).subtotal : 0;
-      h += rowHtml(hh.id, hh.icon, hh.name, '픽업 매장 · 장거리 ~' + U.won(est), hh.color, true);
+      for(const dr of D.drops){ if(dr.zone === z.id) continue; const dd = U.dist(hh.pickup.x, hh.pickup.z, dr.x, dr.z); if(dd >= 82 && dd <= DL.longMax && dd > far){ far = dd; farDrop = dr; } }
+      const est = farDrop ? callPayBreakdown(far, false, false, hh.zone).subtotal : 0;
+      h += rowHtml(hh.id, hh.icon, hh.name, '픽업 매장' + (est ? ' · 장거리 ~' + U.won(est) : ''), hh.color, true);
     }
   }
   h += '<div class="note">📍 미니맵의 🏬 백화점 · 🏠 집 · 🍜 식당 · 🎄 트리와 구역별 대표 핫플을 탭하면 목적지를 고를 수 있어요. 길 안내 중이라도 배달을 수락하면 픽업/배달지가 우선돼요. 멀리 다른 구역으로 가는 <b>장거리 콜</b>은 ₩4만~₩10만대 수익!</div>';
-  openSheet('🧭 GPS 목적지 · 서울 4구역', h, 'nav');
+  openSheet('🧭 GPS 목적지 · 서울 10구역', h, 'nav');
 }
 function openOrderSheet(tableIdx){
   if(G.dining) return;
@@ -2468,7 +2475,7 @@ function upgradeBox(){
 function r100(v){ return Math.round(v / 100) * 100; }
 function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
-  return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, signalPay:0, boxPay:0,
+  return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0,
     fuelPaid:0, repairPaid:0, insurance:0,
@@ -2549,7 +2556,7 @@ function settleLedgerDay(newDay){
   G.stats.spent = (G.stats.spent || 0) + paid;
   G.stats.net = (G.stats.earned || 0) - (G.stats.spent || 0);
   const rec = { day:L.day, gross:tot.gross,
-    base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay,
+    base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay, zonePay:t.zonePay || 0,
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
@@ -2594,6 +2601,7 @@ function ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total){
   const t = L.today;
   t.gross += total;
   t.base += pay.base; t.distPay += pay.distPay; t.longPay += pay.longPay; t.superPay += pay.superPay; t.cakePay += pay.cakePay;
+  t.zonePay = (t.zonePay || 0) + (pay.zonePay || 0);   // v21 — 구역 단가 보정
   t.signalPay += sigPay; t.boxPay += boxPay;
   t.weatherPay += pay.weatherPay; t.peakPay += pay.peakPay; t.tipPay += tip;
   t.deliveries++;
@@ -2627,11 +2635,13 @@ function ledgerAddKm(dt){
   fuelBurn(km);                                                                // ⛽ v20 연료 게이지 소모
   if(G.life) G.life.cond = clamp(G.life.cond - km * D.vehicleUpkeep.condPerKm, 0, 100);   // 🔧 v20 정비 상태 마모
 }
-/* 🙏 고객 팁 — 기본 12% + 폭우 +18%p + 신호준수 +5%p · 2,000/3,000 · 90m↑ ×1.5 · 지연 0 */
+/* 🙏 고객 팁 — 기본 12% + 폭우 +18%p + 신호준수 +5%p · 2,000/3,000 · 90m↑ ×1.5 · 지연 0 · v21 구역 팁 성향 tipMul */
 function rollTip(d, sigOk, rain){
   const T = D.ledger.tip;
   if(d.late) return 0;
-  let ch = T.baseChance + (rain ? T.rainChance : 0) + (sigOk ? T.signalChance : 0);
+  const zn = D.zoneById[(d.store && d.store.zone) || ''];
+  const tipMul = (zn && zn.tipMul) || 1;                                                  // 강남 1.20 · 명동·이태원 1.15 · 신림 0.80 …
+  let ch = (T.baseChance + (rain ? T.rainChance : 0) + (sigOk ? T.signalChance : 0)) * tipMul;
   ch += (((G.life ? G.life.rep : D.life.startRep) - D.life.startRep) * D.life.repTipK);   // 🎭 v19 평판 → 팁 확률 (100 → +4%p · 0 → −6%p)
   ch = clamp(ch, 0, 1);
   if(Math.random() >= ch) return 0;
@@ -2700,6 +2710,7 @@ function openLedger(){
   if(t.longPay > 0) h += row('🚀 장거리 할증', '+' + U.won(t.longPay), 'sub');
   if(t.superPay > 0) h += row('🚀 초장거리 보너스', '+' + U.won(t.superPay), 'sub');
   if(t.cakePay > 0) h += row('🎂 케이크 보너스', '+' + U.won(t.cakePay), 'sub');
+  if(t.zonePay) h += row('🏷️ 구역 단가 보정 (v21)', wonS(t.zonePay), 'sub');
   if(t.signalPay > 0) h += row('신호 준수 보너스', '+' + U.won(t.signalPay), 'sub');
   if(t.boxPay > 0) h += row('배달통 Lv.' + G.boxLv + ' 보너스', '+' + U.won(t.boxPay), 'sub');
   if(t.weatherPay > 0) h += row('🌧️ 폭우 할증 (+35%)', '+' + U.won(t.weatherPay), 'sub');
@@ -2990,21 +3001,26 @@ function updateUpkeepWarn(){
 }
 
 /* ============ 배달 ============ */
-/* 배달료: 기본 + 거리 + 🚀장거리 할증(75m~) + 🚀초장거리 보너스(150m~) + 케이크 + 신호 준수 + (v16) 🌧️폭우 +35% + ⏰피크 +15% */
-function callPayBreakdown(dist, cake, late){
+/* 배달료: 기본 + 거리 + 🚀장거리 할증(75m~) + 🚀초장거리 보너스(150m~) + 케이크 + 신호 준수 + (v16) 🌧️폭우 +35% + ⏰피크 +15% + (v21) 🏙️구역 단가 payMul */
+function callPayBreakdown(dist, cake, late, zoneId){
   const DL = D.delivery, LG = D.ledger;
   const base = r100(DL.base * newsFx().fareMul);
   const distPay = r100(dist * DL.perM);
   const longPay = dist >= DL.longMin ? r100(dist * DL.longPerM) : 0;
   const superPay = dist >= DL.superMin ? DL.superBonus : 0;
   const cakePay = (cake && !late) ? DL.cakeBonus : 0;
-  const subtotal = base + distPay + longPay + superPay + cakePay;      // 기존 의미 유지
+  const preZone = base + distPay + longPay + superPay + cakePay;
+  const zn = zoneId ? D.zoneById[zoneId] : null;
+  const zoneMul = (zn && zn.payMul) || 1;                                  // v21 — 구역별 배달 단가 성향
+  const zonePay = zoneMul !== 1 ? r100(preZone * (zoneMul - 1)) : 0;      // 강남 +8% · 잠실 +5% · … · 신림 −8%
+  const subtotal = preZone + zonePay;
   const rain = !!(W.moodCfg && W.moodCfg.rain === 1);
   const tm = Math.floor(G.timeMin) % 1440;
   const peak = LG.peak.windows.some(w => tm >= w[0] && tm < w[1]);
   const weatherPay = rain ? r100(subtotal * LG.weather.rain.rate) : 0; // 🌧️ 폭우 +35%
   const peakPay = peak ? r100(subtotal * LG.peak.rate) : 0;            // ⏰ 피크 +15%
   return {base:base, distPay:distPay, longPay:longPay, superPay:superPay, cakePay:cakePay, long:longPay>0,
+    zoneId:zn ? zn.id : null, zoneName:zn ? zn.name : null, zoneMul:zoneMul, zonePay:zonePay,
     subtotal:subtotal, weatherPay:weatherPay, peakPay:peakPay, rain:rain, peak:peak,
     total: subtotal + weatherPay + peakPay};
 }
@@ -3024,7 +3040,7 @@ function makeCall(){
     cands = D.drops.filter(x => {
       const dz = x.zone || D.zoneAt(x.x, x.z);
       const dd = U.dist(store.x, store.z, x.x, x.z);
-      return dz !== sz && dd >= 82;
+      return dz !== sz && dd >= 82 && dd <= D.delivery.longMax;   // v22 — 최대 200m 상한(여의도↔잠실 250m+ 이상치 방지)
     });
   }
   if(!cands.length){
@@ -3033,7 +3049,7 @@ function makeCall(){
   if(!cands.length) cands = D.drops;
   const drop = U.pick(cands);
   const dist = U.dist(store.x, store.z, drop.x, drop.z);
-  const pay = callPayBreakdown(dist, !!store.cake, false);
+  const pay = callPayBreakdown(dist, !!store.cake, false, sz);   // v21 — 픽업 매장 구역 단가 payMul 반영
   G.call = {store:store, drop:drop, dist:dist, est:pay.total, cake:!!store.cake, long:pay.long, super:pay.superPay>0, rain:pay.rain, peak:pay.peak, t:0, life:25};
   $('callFrom').textContent = store.icon + ' ' + store.name;
   $('callTo').textContent = drop.name;
@@ -3058,7 +3074,7 @@ function acceptCall(){
 function completeDelivery(){
   const d = G.delivery; if(!d) return;
   const DL = D.delivery;
-  const pay = callPayBreakdown(d.dist, d.cake, d.late);
+  const pay = callPayBreakdown(d.dist, d.cake, d.late, d.store && d.store.zone);   // v21 — 구역 단가 반영
   const sigOk = d.violations === 0;
   const sigPay = sigOk ? DL.signalBonus : 0;
   const boxMul = D.boxLevels[G.boxLv-1].mul;
@@ -3083,6 +3099,7 @@ function completeDelivery(){
         ? '<div class="row"><span>신호 준수 보너스</span><b>+' + U.won(sigPay) + '</b></div>'
         : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
     + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(pay.cakePay) + '</b></div>') : '')
+    + (pay.zonePay ? '<div class="row"><span>🏷️ ' + pay.zoneName + ' 구역 단가 (' + (pay.zoneMul >= 1 ? '+' : '−') + Math.round(Math.abs(pay.zoneMul - 1) * 100) + '%)</span><b>' + wonS(pay.zonePay) + '</b></div>' : '')
     + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '')
     + (pay.weatherPay > 0 ? '<div class="row"><span>🌧️ 폭우 할증 (+35%)</span><b>+' + U.won(pay.weatherPay) + '</b></div>' : '')
     + (pay.peakPay > 0 ? '<div class="row"><span>⏰ 피크타임 할증 (+15%)</span><b>+' + U.won(pay.peakPay) + '</b></div>' : '')
@@ -3764,7 +3781,7 @@ function setupUI(){
     $('bAction').textContent = '🅿️ 하차';
     SR.Audio.sfx('ok');
     toast('🎄 메리 크리스마스! <b>명동 한복판</b>에서 배달을 시작해요', 'gold', 3200);
-    setTimeout(()=>{ if(!G.delivery && !G.call) toast('🛵 명동·성수·홍대·강남 4개 구역! <b>10초 뒤 첫 콜</b>이 와요', null, 3000); }, 1200);
+    setTimeout(()=>{ if(!G.delivery && !G.call) toast('🛵 서울 10개 구역(명동·성수·홍대·강남·종로·을지로·여의도·이태원·신림·잠실)! <b>10초 뒤 첫 콜</b>이 와요', null, 3000); }, 1200);
     updateHUD();
   });
 
@@ -3977,7 +3994,7 @@ for(const p of D.portals){
     icon: p.id === 'dept' ? '🏬' : (p.id === 'realty' ? '🏠' : (p.id === 'showroom' ? '🏎️' : '🍜'))};
 }
 NAV_PLACE.tree = {id:'tree', name:'크리스마스 트리 광장', short:'트리 광장', x:-14.5, z:17, color:'#5ee6a8', icon:'🎄', zone:'myeongdong'};
-// 서울 4구역 핫플 매장 20곳 — 목적지 안내 & 빠른 이동 대상
+// 서울 10구역 핫플 매장 40곳 — 목적지 안내 & 빠른 이동 대상
 for(const h of D.hotspots){
   NAV_PLACE[h.id] = {id:h.id, name:h.name, short:h.name, x:h.pickup.x, z:h.pickup.z, color:h.color, icon:h.icon, zone:h.zone, spot:h.id};
 }
@@ -4591,11 +4608,8 @@ function initPhoneNavi(){
     const pz = (G.mode === 'drive' ? G.pos.z : (G.mode === 'foot' ? G.char.z : (G.lastPortal ? G.lastPortal.z : 0)));
     const cx = mx + mw/2, cy = my + mh/2, S = 2.05;
     const SX = X => cx + (X - px) * S, SZ = Z => cy + (Z - pz) * S;
-    // 구역 색 띠
-    x.fillStyle = 'rgba(255,209,102,0.07)'; x.fillRect(SX(-40), SZ(-40), 80*S, 80*S);
-    x.fillStyle = 'rgba(92,225,230,0.07)'; x.fillRect(SX(-100), SZ(40), 200*S, 60*S);
-    x.fillStyle = 'rgba(255,122,69,0.07)'; x.fillRect(SX(-100), SZ(-100), 60*S, 140*S);
-    x.fillStyle = 'rgba(199,125,255,0.07)'; x.fillRect(SX(40), SZ(-100), 60*S, 140*S);
+    // 구역 색 띠 (v22 — 10구역 radar 사각형 순회)
+    for(const z of D.zones) for(const r of (z.radar || [])){ x.fillStyle = z.color + '12'; x.fillRect(SX(r[0]), SZ(r[1]), (r[2]-r[0])*S, (r[3]-r[1])*S); }
     // 건물 (콜라이더)
     x.fillStyle = 'rgba(120,150,230,0.16)';
     for(const c of W.colliders){
@@ -4654,13 +4668,13 @@ function initPhoneNavi(){
       const line1 = d.stage === 'pickup' ? '🏪 픽업 → ' + d.store.name : '📦 배달 → ' + d.drop.name;
       x.fillStyle = '#ffffff'; x.fillText(fitTxt(x, line1, 232, '900 18px Pretendard, "Apple SD Gothic Neo", sans-serif'), 12, 396);
       x.fillStyle = accent;
-      const line2 = d.stage === 'pickup' ? '배달지: ' + d.drop.name + ' (' + Math.round(U.dist(d.store.x, d.store.z, d.drop.x, d.drop.z)) + 'm)' : '픽업 완료 · ' + Math.round(d.dist) + 'm 배달 · ' + U.won(callPayBreakdown(d.dist, d.cake, d.late).subtotal);
+      const line2 = d.stage === 'pickup' ? '배달지: ' + d.drop.name + ' (' + Math.round(U.dist(d.store.x, d.store.z, d.drop.x, d.drop.z)) + 'm)' : '픽업 완료 · ' + Math.round(d.dist) + 'm 배달 · ' + U.won(callPayBreakdown(d.dist, d.cake, d.late, d.store && d.store.zone).subtotal);
       x.fillText(fitTxt(x, line2, 232, '700 15px Pretendard, sans-serif'), 12, 422);
       x.fillStyle = '#7fa8d8'; x.fillText('서울 배달 라이더 · 배달 콜 진행 중', 12, 441);
     } else {
       x.fillStyle = '#ffffff'; x.fillText(fitTxt(x, '📍 ' + (tg.name || '목적지'), 232, '900 18px Pretendard, "Apple SD Gothic Neo", sans-serif'), 12, 396);
       x.fillStyle = accent; x.fillText('자유주행 · 남은 거리 ' + Math.round(nav.remain || 0) + 'm', 12, 422);
-      x.fillStyle = '#7fa8d8'; x.fillText(G.trial ? '🏁 무료 시승 중 · ' + (G.trial.name || '') : (G.navTarget ? '길 안내 중' : '서울 4구역 자유주행'), 12, 441);
+      x.fillStyle = '#7fa8d8'; x.fillText(G.trial ? '🏁 무료 시승 중 · ' + (G.trial.name || '') : (G.navTarget ? '길 안내 중' : '서울 10구역 자유주행'), 12, 441);
     }
     P.tex.needsUpdate = true;
   };

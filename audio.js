@@ -8,6 +8,13 @@ const AMB_ZONE = {
   seongsu:   {cut:210, tr:0.075,pad:[174.6, 261.6], padG:0.046, lvl:0.050},
   hongdae:   {cut:240, tr:0.095,pad:[196, 293.7], padG:0.052, lvl:0.050},
   gangnam:   {cut:150, tr:0.085,pad:[146.8, 220],  padG:0.042, lvl:0.048},
+  /* v22 신규 6구역 앰비언스 */
+  jongno:    {cut:260, tr:0.11, pad:[196, 293.7],  padG:0.05,  lvl:0.05},
+  euljiro:   {cut:230, tr:0.10, pad:[174.6, 261.6],padG:0.05,  lvl:0.052},
+  yeouido:   {cut:190, tr:0.06, pad:[146.8, 220],  padG:0.03,  lvl:0.055},
+  itaewon:   {cut:280, tr:0.13, pad:[220, 329.6],  padG:0.05,  lvl:0.05},
+  sillim:    {cut:210, tr:0.09, pad:[174.6, 261.6],padG:0.048, lvl:0.05},
+  jamsil:    {cut:160, tr:0.08, pad:[146.8, 220],  padG:0.04,  lvl:0.048},
   interior:  {cut:180, tr:0.03, pad:[174.6, 261.6], padG:0.02,  lvl:0.020}
 };
 

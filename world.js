@@ -334,9 +334,12 @@ function buildHotspot(h){
   const sp = P(0, signY, 0.14);
   const signW = Math.min(span*0.9, 9.0), signH = signW * 0.27;
   addSign(scene, {x:sp.x, y:signY, z:sp.z, w:signW, h:signH, ry:f.ry, text:h.name, color:h.color, sub:h.sub, tw:768, th:196, size:104});
-  // 5) 작은 수직 사이드 간판(핫플 감성)
-  const sideSign = P(span*0.5, signY - 0.4, 0.2);
-  addSign(scene, {x:sideSign.x, y:sideSign.y, z:sideSign.z, w:1.15, h:3.4, ry:f.ry, text:h.icon + ' ' + (h.zone === 'seongsu' ? '성수' : h.zone === 'hongdae' ? '연남' : h.zone === 'gangnam' ? '강남' : '명동'), color:h.color, vertical:true, tw:128, th:384, size:74, glow:false});
+  // 5) 작은 수직 사이드 간판(핫플 감성) — v22 lite 매장은 생략(성능)
+  if(!h.lite){
+    const sideSign = P(span*0.5, signY - 0.4, 0.2);
+    const zShort = (D.zoneById[h.zone] || {}).short || (D.zoneById[h.zone] || {}).name || '명동';
+    addSign(scene, {x:sideSign.x, y:sideSign.y, z:sideSign.z, w:1.15, h:3.4, ry:f.ry, text:h.icon + ' ' + zShort, color:h.color, vertical:true, tw:128, th:384, size:74, glow:false});
+  }
   // 6) 입구 앞 바닥 포탈 링 + 발광 풀 (라이트 추가 없이 저비용)
   const pk = h.pickup;
   const ringMat = new THREE.MeshBasicMaterial({color:h.color, transparent:true, opacity:0.8, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending, fog:false, toneMapped:false});
@@ -344,15 +347,19 @@ function buildHotspot(h){
   const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(h.color), color:new THREE.Color(h.color).getHex(), transparent:true, opacity:0.42, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   pool.rotation.x = -Math.PI/2; pool.position.set(pk.x, 0.185, pk.z); pool.scale.set(6.2, 6.2, 1); scene.add(pool);
   W.shopRings.push({ring:ring, pool:pool, base:2.3, phase:h.x*0.13 + h.z*0.07});
-  // 7) 가게 앞 작은 입간판 (메뉴 보드)
-  const bp = P(span*0.36, 0.75, 1.1);
-  addBox(scene, SR.mat(0x1c1a24, 0x201810, 0.5), bp.x, bp.y, bp.z, 0.1, 1.1, 0.62, f.ry);
-  const btex = T.board(h.icon + ' ' + h.name.split(' ').pop(), {color:h.color, bg:'#141020', w:256, h:128, size:44});
-  const bmat = new THREE.MeshBasicMaterial({map:btex, toneMapped:false, fog:false});
-  const bboard = new THREE.Mesh(G.plane, bmat); bboard.position.set(bp.x + f.nx*0.06, 0.95, bp.z + f.nz*0.06); bboard.scale.set(0.56, 0.44, 1); bboard.rotation.y = f.ry; scene.add(bboard);
-  // 8) 가게 앞 네온 라인 (바닥 띠)
-  const st = P(0, 0.24, 1.2);
-  addBox(scene, SR.matBasic(new THREE.Color(h.color).getHex(), {fog:false}), st.x, st.y, st.z, along ? 0.06 : span*0.8, 0.04, along ? span*0.8 : 0.06);
+  // 7) 가게 앞 작은 입간판 (메뉴 보드) — v22 lite 매장은 생략
+  if(!h.lite){
+    const bp = P(span*0.36, 0.75, 1.1);
+    addBox(scene, SR.mat(0x1c1a24, 0x201810, 0.5), bp.x, bp.y, bp.z, 0.1, 1.1, 0.62, f.ry);
+    const btex = T.board(h.icon + ' ' + h.name.split(' ').pop(), {color:h.color, bg:'#141020', w:256, h:128, size:44});
+    const bmat = new THREE.MeshBasicMaterial({map:btex, toneMapped:false, fog:false});
+    const bboard = new THREE.Mesh(G.plane, bmat); bboard.position.set(bp.x + f.nx*0.06, 0.95, bp.z + f.nz*0.06); bboard.scale.set(0.56, 0.44, 1); bboard.rotation.y = f.ry; scene.add(bboard);
+  }
+  // 8) 가게 앞 네온 라인 (바닥 띠) — v22 lite 매장은 생략
+  if(!h.lite){
+    const st = P(0, 0.24, 1.2);
+    addBox(scene, SR.matBasic(new THREE.Color(h.color).getHex(), {fog:false}), st.x, st.y, st.z, along ? 0.06 : span*0.8, 0.04, along ? span*0.8 : 0.06);
+  }
 }
 
 /* 구역 배경 건물 (간판만, 핫플 외곽 채움) */
@@ -463,10 +470,80 @@ function buildZoneDecor(){
   zoneLine(-20, 40, 34, 1.2, '#5ce1e6', 0.24); zoneLine(20, 40, 34, 1.2, '#5ce1e6', 0.24);
   zoneLine(-60, -40, 26, 1.2, '#ff7a45', 0.24); zoneLine(-20, -40, 26, 1.2, '#ff7a45', 0.22);
   zoneLine(20, -40, 26, 1.2, '#c77dff', 0.24); zoneLine(60, -40, 26, 1.2, '#c77dff', 0.22);
+
+  // --- v22 신규 6구역 경계 네온 띠 (콘내 구역 ↔ 바깥 링 구역, ±80 도로 가장자리) ---
+  zoneLine(-80, -60, 1.2, 34, '#ff4d5e', 0.26);                                   // 종로 ↔ 성수
+  zoneLine(-60, -80, 34, 1.2, '#ff4d5e', 0.28);                                   // 종로 ↔ 성수 연장
+  zoneLine(-20, -80, 34, 1.2, '#ffa94d', 0.26); zoneLine(20, -80, 34, 1.2, '#ffa94d', 0.26); zoneLine(60, -80, 34, 1.2, '#ffa94d', 0.26);   // 을지로 ↔ 명동·홍대
+  zoneLine(80, -60, 1.2, 34, '#e64980', 0.27); zoneLine(80, -20, 1.2, 34, '#e64980', 0.24);   // 이태원 ↔ 홍대
+  zoneLine(80, 20, 1.2, 34, '#a9e34b', 0.24); zoneLine(80, 60, 1.2, 34, '#a9e34b', 0.26);   // 잠실 ↔ 홍대·강남
+  zoneLine(-80, 60, 1.2, 34, '#38d9a9', 0.26);                                    // 여의도 ↔ 강남
+  zoneLine(-60, 80, 34, 1.2, '#38d9a9', 0.26);                                    // 여의도 ↔ 신림
+  zoneLine(-20, 80, 34, 1.2, '#4c6ef5', 0.26); zoneLine(20, 80, 34, 1.2, '#4c6ef5', 0.26);   // 신림 ↔ 강남
+  zoneLine(60, 80, 34, 1.2, '#a9e34b', 0.26);                                     // 잠실 ↔ 강남
+
+  // --- v22 여의도 한강공원 — 잔디 · 벤치 2 · 산책 소품 (블록 -100,100 은 건물 없이 공원) ---
+  {
+    const grass = new THREE.Mesh(G.plane, SR.mat(0x0b2a1f, 0x03120c, 0.30)); grass.rotation.x = -Math.PI/2; grass.position.set(-100, 0.17, 100); grass.scale.set(26, 26, 1); scene.add(grass);
+    // 잔디 포인트 소형 조명 (바닥 네온 포인트)
+    const dotMat = new THREE.MeshBasicMaterial({map:T.pool('#38d9a9'), color:0x38d9a9, transparent:true, opacity:0.16, depthWrite:false, blending:THREE.AdditiveBlending, fog:false});
+    for(const p of [[-107,95],[-94,105],[-106,108]]){ const dm = new THREE.Mesh(G.plane, dotMat); dm.rotation.x = -Math.PI/2; dm.position.set(p[0], 0.175, p[1]); dm.scale.set(4, 4, 1); scene.add(dm); }
+    // 벤칭 2개
+    for(const b of [[-104.5, 96.5], [-95.5, 103.5]]){
+      addBox(scene, SR.mat(0x4a3322), b[0], 0.55, b[1], 2.4, 0.1, 0.6);
+      addBox(scene, SR.mat(0x4a3322), b[0], 0.92, b[1]-0.26, 2.4, 0.44, 0.08);
+    }
+    // 공원 이정표 간판
+    addSign(scene, {x:-100, y:2.6, z:88.6, w:7.6, h:1.8, ry:0, text:'여의도 한강공원', color:'#38d9a9', sub:'YEOUIDO HANGANG PARK · 야경 힐링', tw:768, th:184, size:88});
+    for(const s of [-1,1]) addCyl(scene, SR.mat(0x1c2030), -100 + s*3.6, 1.3, 88.6, 0.07, 2.6);
+  }
+}
+
+/* ---------- v22 외곽 스카이라인 — 인스턴싱 1 드로우콜 (공용 office 텍스처 재사용 · 텍스처 0추가) ---------- */
+function buildOuterSkyline(){
+  // [x, z, w, d, h] — 외곽 블록 안쪽 빈 모서리(블록 경계 ±114 안) 타입
+  const list = [
+    [-92,-108, 9, 9, 34], [-52,-108, 8, 8, 22], [-12,-108, 8, 8, 18], [ 12,-108, 8, 8, 30], [ 52,-108, 9, 9, 26], [ 92,-108, 9, 9, 46],
+    [ 92, -68, 9, 9, 30], [ 92, -28, 8, 8, 24], [ 92,  12, 8, 8, 30], [ 92,  52, 9, 9, 44], [ 92, 108, 9, 9, 28],
+    [ 52, 108, 8, 8, 22], [ 12, 108, 8, 8, 32], [-12, 108, 8, 8, 24], [-52, 108, 8, 8, 28], [-91, -68, 8, 8, 22],
+    [-92,  52, 9, 9, 36], [-92,  12, 8, 8, 28], [-92, -28, 8, 8, 26]
+  ];
+  const tex = baseTex('office');
+  const mat = new THREE.MeshLambertMaterial({map:tex, color:0xffffff, emissive:0xffffff, emissiveMap:tex, emissiveIntensity:0.85});
+  const mesh = new THREE.InstancedMesh(G.box, mat, list.length);
+  const d = new THREE.Object3D(), col = new THREE.Color();
+  list.forEach((t, i)=>{
+    d.position.set(t[0], t[4]/2, t[1]); d.scale.set(t[2], t[4], t[3]); d.rotation.set(0,0,0); d.updateMatrix(); mesh.setMatrixAt(i, d.matrix);
+    col.setHex([0xbfd4ff, 0xffe0b8, 0xb8c8e8, 0xe8d8c8][i % 4]); mesh.setColorAt(i, col); addCollider(t[0], t[1], t[2], t[3]);
+  });
+  mesh.instanceMatrix.needsUpdate = true; if(mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.frustumCulled = false; scene.add(mesh);
+}
+
+/* ---------- v22 여의도 한강 (서쪽 외곽 물결 + 다리 불빛) — 드로우콜 최소 ---------- */
+function buildHangangRiver(){
+  const water = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({color:0x0d2442}));
+  water.rotation.x = -Math.PI/2; water.position.set(-198, 0.01, 0); water.scale.set(128, 520, 1); scene.add(water);
+  // 물결 반짝임 (발광 풀 데칼)
+  const sparkCols = ['#38d9a9', '#ffd166', '#9be7ff', '#ffb454'];
+  const sp = [[-140,60],[-152,88],[-168,104],[-145,116],[-160,48],[-176,72],[-142,20],[-164,-6],[-150,-36],[-172,-52],[-138,-14],[-184,132],[-158,138],[-136,96]];
+  sp.forEach((p, i)=>{
+    const c = sparkCols[i % sparkCols.length];
+    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(c), color:new THREE.Color(c).getHex(), transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    m.rotation.x = -Math.PI/2; m.position.set(p[0], 0.03, p[1]); m.scale.set(15, 4.6, 1); scene.add(m);
+  });
+  // 한강 다리 (서쪽으로 뻠은 다리 데크 + 네온 라인 + 글로우)
+  addBox(scene, SR.mat(0x1a2032, 0x0a0e18, 0.4), -196, 3.4, 123, 128, 0.55, 6.4);
+  addBox(scene, SR.matBasic(0x38d9a9, {fog:false}), -196, 3.75, 119.8, 128, 0.07, 0.1);
+  addBox(scene, SR.matBasic(0xffd166, {fog:false}), -196, 3.75, 126.2, 128, 0.07, 0.1);
+  for(const bx of [-150, -176, -202, -228, -254]){
+    const gl = SR.glowSprite(T.glow('#ffd166'), 0xffd166, 4.4, 0.55); gl.position.set(bx, 5.6, 123); scene.add(gl);
+    addCyl(scene, SR.mat(0x1c2030), bx, 4.5, 123, 0.12, 2.6);
+  }
 }
 
 function buildZones(){
-  // 1) 핫플 매장 20곳
+  // 1) 핫플 매장 40곳 (v22 신규 19곳은 lite 경량)
   for(const h of D.hotspots) buildHotspot(h);
   // 2) 구역 배경 건물 (기존 외곽 건물 이름 재배치 + 새 랜드마크)
   buildBackdrop([
@@ -497,8 +574,21 @@ function buildZones(){
   buildArch(57, 40, 'x', '강남·역삼', 'GANGNAM · 테헤란로 오피스', '#5ce1e6', '🏙️');
   buildArch(-20, 40, 'x', '강남·역삼', 'GANGNAM · 테헤란로 오피스', '#5ce1e6', '🏙️');
   buildArch(20, 40, 'x', '강남·역삼', 'GANGNAM · 테헤란로 오피스', '#5ce1e6', '🏙️');
-  // 4) 구역 데코 (버스킹 광장 · 연남 숲길 · 구역 네온 라인)
+  // v22 — 신규 6구역 아치 (구역당 1개) + 선택 3개
+  buildArch(-100, -80, 'x', '종로',   'JONGNO · 빈대떡 골목',         '#ff4d5e', '🏯');  // 성수→종로 (E-W z=-80)
+  buildArch(-20,  -80, 'x', '을지로', 'EULJIRO · 힙지로 노포',        '#ffa94d', '🍶');  // 명동→을지로 (z=-80)
+  buildArch(-80,   20, 'z', '여의도', 'YEOUIDO · 한강공원 야경',      '#38d9a9', '🌉');  // 성수→여의도 (x=-80)
+  buildArch( 80, -100, 'z', '이태원', 'ITAEWON · 언덕 카페',          '#e64980', '🌍');  // 홍대→이태원 (x=80)
+  buildArch(-40,   80, 'x', '신림',   'SILLIM · 순대타운',            '#4c6ef5', '🍢');  // 강남→신림 (z=80)
+  buildArch( 80,   60, 'z', '잠실',   'JAMSIL · 제이타워 뷰',        '#a9e34b', '🎡');  // 강남→잠실 (x=80)
+  buildArch( 80,  -20, 'z', '이태원', 'ITAEWON · 언덕 카페',          '#e64980', '🌍');
+  buildArch( 20,   80, 'x', '신림',   'SILLIM · 순대타운',            '#4c6ef5', '🍢');
+  buildArch( 60,   80, 'x', '잠실',   'JAMSIL · 제이타워 뷰',        '#a9e34b', '🎡');
+  // 4) 구역 데코 (버스킹 광장 · 연남 숲길 · 구역 네온 라인 · 여의도 한강공원)
   buildZoneDecor();
+  // 5) v22 — 외곽 스카이라인(인스턴싱 1) + 여의도 한강
+  buildOuterSkyline();
+  buildHangangRiver();
 }
 
 /* ---------- 가로등 (InstancedMesh + Points 글로우 — 확장 맵 80개 저비용 렌더) ---------- */
@@ -507,10 +597,10 @@ function buildLamps(){
   const lamps = [];
   const push = (x, z, dirX, dirZ)=>{ lamps.push({x:x, z:z, dirX:dirX, dirZ:dirZ}); };
   for(const rx of D.roads){
-    for(const z of [-60, -20, 20, 60]){ push(rx - 7.4, z, 1, 0); push(rx + 7.4, z, -1, 0); }
+    for(const z of D.blocks){ push(rx - 7.4, z, 1, 0); push(rx + 7.4, z, -1, 0); }
   }
   for(const rz of D.roads){
-    for(const x of [-60, -20, 20, 60]){ push(x, rz - 7.4, 0, 1); push(x, rz + 7.4, 0, -1); }
+    for(const x of D.blocks){ push(x, rz - 7.4, 0, 1); push(x, rz + 7.4, 0, -1); }
   }
   const N = lamps.length;
   const dummy = new THREE.Object3D();
@@ -690,9 +780,9 @@ function buildRoads(){
     map: texRepeat(asphalt, rx, ry), roughnessMap: texRepeat(rough, rx, ry),
     color:0x8d9bc0, roughness:0.52, metalness:0.36, envMapIntensity:1.35
   });
-  const roadMat = mkWet(3, 44);
-  const roadMatH = mkWet(44, 3);
-  const len = 192;
+  const roadMat = mkWet(3, 62);
+  const roadMatH = mkWet(62, 3);
+  const len = D.cityHalf*2 + 8;
   for(const r of D.roads){
     const v = new THREE.Mesh(G.plane, roadMat); v.rotation.x = -Math.PI/2; v.position.set(r, 0.02, 0); v.scale.set(12, len, 1); scene.add(v);
     const h = new THREE.Mesh(G.plane, roadMatH); h.rotation.x = -Math.PI/2; h.position.set(0, 0.021, r); h.scale.set(len, 12, 1); scene.add(h);
@@ -784,13 +874,13 @@ function buildRoads(){
   wetGlow(-22, 43.4, 1.8, 6.4, '#5ce1e6', 0.18, 0);
   wetGlow(24, 42.8, 2.0, 6.8, '#5ce1e6', 0.20, 0);
 
-  // ---- v14 — 가로등 반사 스트립: 각지고 과하게 밝던 스트립을 더 좁고 은은한 보케형 반사로 다듬음 ----
+  // ---- v14 — 가로등 반사 스트립: 각지고 과하게 밝던 스트립을 더 좁고 은은한 보케형 반사로 다듬음 (v22 — D.blocks 순회) ----
   W._wetStreaks = [];
-  for(const z of [-60, -20, 20, 60]){
+  for(const z of D.blocks){
     W._wetStreaks.push(wetGlow( 5.2, z, 1.55, 9.5, '#ffc98a', 0.085, 0));
     W._wetStreaks.push(wetGlow(-5.2, z, 1.55, 9.5, '#ffc98a', 0.085, 0));
   }
-  for(const x of [-60, -20, 20, 60]){
+  for(const x of D.blocks){
     W._wetStreaks.push(wetGlow(x,  5.2, 9.5, 1.55, '#ffd9a0', 0.075, 0));
     W._wetStreaks.push(wetGlow(x, -5.2, 9.5, 1.55, '#ffd9a0', 0.075, 0));
   }
@@ -800,7 +890,7 @@ function buildRoads(){
   const centerGeo = new THREE.PlaneGeometry(0.18, 2.4); centerGeo.rotateX(-Math.PI/2);
   const centerList = [];
   for(const r of D.roads){
-    for(let s=-90; s<=90; s+=5.2){
+    for(let s=-D.cityHalf+2; s<=D.cityHalf-2; s+=5.2){
       if(D.roads.some(ix=>Math.abs(s-ix) < 9)) continue;
       centerList.push([r, s, 0]);
       centerList.push([s, r, Math.PI/2]);
@@ -815,7 +905,7 @@ function buildRoads(){
   const laneList = [];
   for(const r of D.roads){
     for(const off of [-3.05, 3.05]){
-      for(let s=-90; s<=90; s+=5.2){
+      for(let s=-D.cityHalf+2; s<=D.cityHalf-2; s+=5.2){
         if(D.roads.some(ix=>Math.abs(s-ix) < 9)) continue;
         laneList.push([r + off, s, 0]);
         laneList.push([s, r + off, Math.PI/2]);
@@ -857,8 +947,9 @@ function buildRoads(){
     if(cx === -20 && cz === 20) continue; // plaza has own floor
     const b = new THREE.Mesh(G.box, blockPav); b.position.set(cx, 0.08, cz); b.scale.set(28, 0.16, 28); scene.add(b);
   }
-  const stripMat = new THREE.MeshStandardMaterial({map:texRepeat(pav, 24, 1), color:0x99a3be, roughness:0.62, metalness:0.28, envMapIntensity:0.75});
-  const strips = [[0,-86.4,180,1.2],[0,86.4,180,1.2],[-86.4,0,1.2,180],[86.4,0,1.2,180]];
+  const stripMat = new THREE.MeshStandardMaterial({map:texRepeat(pav, 34, 1), color:0x99a3be, roughness:0.62, metalness:0.28, envMapIntensity:0.75});
+  const sEdge = D.cityHalf - 5.6, sLen = D.cityHalf*2 - 8;
+  const strips = [[0,-sEdge,sLen,1.2],[0,sEdge,sLen,1.2],[-sEdge,0,1.2,sLen],[sEdge,0,1.2,sLen]];
   for(const s of strips){ const b = new THREE.Mesh(G.box, stripMat); b.position.set(s[0], 0.08, s[1]); b.scale.set(s[2], 0.16, s[3]); scene.add(b); }
   // ---- 보도 연석(커브) — 턱을 또렷하게 ----
   const curbMat = SR.mat(0x7c86a8, 0x161d3a, 0.5);
@@ -886,7 +977,7 @@ const SIG = {
   onY:new THREE.MeshBasicMaterial({color:0xffc531, fog:false, toneMapped:false}), offY:new THREE.MeshBasicMaterial({color:0x1f1704, fog:false}),
   onG:new THREE.MeshBasicMaterial({color:0x3dff8a, fog:false, toneMapped:false}), offG:new THREE.MeshBasicMaterial({color:0x061a0e, fog:false})
 };
-function sigOffset(ix, iz){ return ((((ix+40)/40)*3 + ((iz+40)/40)*5) % 7 + 7) % 7; }
+function sigOffset(ix, iz){ return ((((ix+120)/40)*3 + ((iz+120)/40)*5) % 7 + 7) % 7; }
 W.signalAt = function(ix, iz, axis, t){
   const cyc = 26, p = (((t + sigOffset(ix,iz)) % cyc) + cyc) % cyc;
   if(axis === 'NS'){
@@ -991,7 +1082,14 @@ function buildCars(){
     {axis:'z', line:80,  dir:1,  s:44,  color:0xf2b632, cruise:8.0, taxi:true},
     {axis:'x', line:-80, dir:-1, s:36,  color:0xd8dce6, cruise:8.2},
     {axis:'x', line:80,  dir:1,  s:-44, color:0x3a2a5a, cruise:8.4},
-    {axis:'x', line:80,  dir:-1, s:14,  color:0xcfd3dd, cruise:8.0}
+    {axis:'x', line:80,  dir:-1, s:14,  color:0xcfd3dd, cruise:8.0},
+    // v22 확장 외곽 도로(±120)
+    {axis:'z', line:-120, dir:1,  s:-70, color:0xd8cfe8, cruise:8.6},
+    {axis:'z', line:-120, dir:-1, s:60,  color:0x3a5a6a, cruise:8.0},
+    {axis:'z', line:120,  dir:1,  s:-56, color:0x7a2a3a, cruise:8.4},
+    {axis:'z', line:120,  dir:-1, s:74,  color:0xf2b632, cruise:8.0, taxi:true},
+    {axis:'x', line:-120, dir:1,  s:-60, color:0xcfd3dd, cruise:8.2},
+    {axis:'x', line:120,  dir:-1, s:66,  color:0x2a3a5a, cruise:8.4}
   ];
   for(const d of defs){
     const g = A.buildCar(d.color, d.taxi); scene.add(g);
@@ -1016,8 +1114,8 @@ function updateCars(dt, t){
     }
     c.v = U.damp(c.v, target, target < c.v ? 3.2 : 1.5, dt);
     c.s += c.dir * c.v * dt;
-    if(c.s > 102){ c.s = -102; }
-    if(c.s < -102){ c.s = 102; }
+    if(c.s > D.bound + 16){ c.s = -(D.bound + 16); }
+    if(c.s < -(D.bound + 16)){ c.s = D.bound + 16; }
     let px, pz, ry;
     if(c.axis==='z'){ px = c.line - c.dir*2.25; pz = c.s; ry = c.dir > 0 ? 0 : Math.PI; }
     else { px = c.s; pz = c.line + c.dir*2.25; ry = c.dir > 0 ? Math.PI/2 : -Math.PI/2; }
@@ -1033,7 +1131,10 @@ function buildPeds(){
   let bi = 0;
   for(const cx of D.blocks) for(const cz of D.blocks){
     const inner = Math.abs(cx) === 20 && Math.abs(cz) === 20;
+    const outer = Math.abs(cx) > 80 || Math.abs(cz) > 80;   // v22 — 바깥 링 블록
     const n = inner ? 3 : 1;
+    // v22 — 외곽 링은 절반만 배치 (기존 24명 + 10명)
+    if(outer && (bi % 2 === 0)){ bi++; continue; }
     // 명동역 8번 출구(지하철 입구) 쪽 인도는 건물 벽 가까이 붙어 통행
     const half = (cx === 20 && cz === -20) ? 11.15 : 12.2;
     for(let k=0;k<n;k++){
@@ -1593,7 +1694,7 @@ function spawnRipple(i, cx, cz){
   for(let k=0;k<8;k++){
     const a = Math.random()*Math.PI*2, rr = 2.0 + Math.random()*12.5;
     const tx = cx + Math.cos(a)*rr, tz = cz + Math.sin(a)*rr;
-    if(Math.abs(tx) > 88 || Math.abs(tz) > 88) continue;
+    if(Math.abs(tx) > D.bound - 4 || Math.abs(tz) > D.bound - 4) continue;
     if(roadDist(tx, tz) < 5.6 || k === 7){ x = tx; z = tz; break; }
   }
   dd[i*5] = x; dd[i*5+1] = z; dd[i*5+2] = 0;
@@ -1849,7 +1950,14 @@ function buildStreetTrees(){
     [-47.6, 47.2, 0.92], [-56.3, 54.9, 0.95], [-57.2, 58.2, 0.88],
     [-14.8, 53.2, 0.95], [-7.2, 46.9, 0.90],
     [22.0, 56.6, 0.95], [32.4, 57.0, 0.90],
-    [58.4, 47.6, 0.92], [72.4, 57.2, 0.95], [68.8, 47.2, 0.88]
+    [58.4, 47.6, 0.92], [72.4, 57.2, 0.95], [68.8, 47.2, 0.88],
+    // v22 신규 6구역 인도·모서리 가로수 24그루
+    [-105.0, -88.5, 0.92], [-90.0, -104.0, 0.95], [-65.0, -88.6, 0.90], [-90.0, -65.0, 0.94],
+    [-25.0, -88.4, 0.92], [-10.0, -104.0, 0.90], [25.0, -88.6, 0.94], [50.0, -104.0, 0.90], [65.0, -88.4, 0.92],
+    [-90.0, -24.0, 0.92], [-105.0, 30.6, 0.95], [-90.0, 56.0, 0.90], [-108.0, 94.0, 0.94], [-94.0, 108.0, 0.90],
+    [90.0, -104.0, 0.92], [90.0, -64.0, 0.95], [90.0, -24.0, 0.90],
+    [-65.0, 88.4, 0.92], [-25.0, 88.6, 0.94], [-10.0, 104.0, 0.90], [25.0, 88.4, 0.92],
+    [90.0, 16.0, 0.90], [90.0, 56.0, 0.95], [90.0, 104.0, 0.92], [65.0, 88.4, 0.90]
   ];
   const nT = spots.length;
   const trunkMat = new THREE.MeshLambertMaterial({color:0x140f0c});
@@ -2146,7 +2254,7 @@ W.build = function(sc){
   W._lights = {hemi:hemi, amb:amb, dir:dir, warm:warmDir};
 
   // ground base
-  const base = new THREE.Mesh(G.plane, SR.mat(0x0d1322)); base.rotation.x = -Math.PI/2; base.position.y = -0.03; base.scale.set(440, 440, 1); scene.add(base);
+  const base = new THREE.Mesh(G.plane, SR.mat(0x0d1322)); base.rotation.x = -Math.PI/2; base.position.y = -0.03; base.scale.set(520, 520, 1); scene.add(base);
 
   buildRoads();
   buildDept();

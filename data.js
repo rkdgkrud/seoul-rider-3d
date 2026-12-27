@@ -4,11 +4,11 @@
 const SR = window.SR = window.SR || {};
 
 const D = SR.DATA = {
-  roads:[-80, -40, 0, 40, 80],
-  blocks:[-60, -20, 20, 60],
+  roads:[-120, -80, -40, 0, 40, 80, 120],
+  blocks:[-100, -60, -20, 20, 60, 100],
   roadHalf:6,
-  cityHalf:92,
-  bound:86.8,
+  cityHalf:132,
+  bound:126.8,
   startCash:2500000,
   /* 💎 다이아 인앱결제 — 테스트 결제 모드: 실제 카드 청구 없음, 웰컴 체험 100💎 지급 */
   welcomeGems:100,
@@ -252,16 +252,41 @@ const D = SR.DATA = {
     {id:'showroom', x:-12.5, z:-6.2, r:2.8, name:'Y 모터스 탈것 전시장', sub:'오토바이 · 슈퍼카 · 헬리콥터', color:'#c6ff4d', labelY:8.6}
   ],
 
-  /* ---- 서울 4대 핫플 구역 (명동 · 성수동 · 홍대/연남 · 강남/역삼) ---- */
+  /* ---- v22 서울 10대 핫플 구역 (기존 4 + 신규 6: 종로·을지로·여의도·이태원·신림·잠실) ----
+     label = 미니맵 구역명 좌표 · radar = 미니맵/폰네비 구역 색 사각형 [x1,z1,x2,z2] · radarBig = 기존 4구역(13px)
+     payMul · tipMul = v21 구역별 배달 단가·팁 성향 */
   zones:[
-    {id:'myeongdong', name:'명동', tagline:'네온 쇼핑', icon:'🏮', color:'#ffd166', accent:'#ff6b9d', lamp:'#ffdca0',
-      label:{x:-21, z:-4}, desc:'신명백화점 · 명동칼국수 · 크리스마스 트리'},
-    {id:'seongsu', name:'성수동', tagline:'붉은 벽돌', icon:'🧱', color:'#ff7a45', accent:'#ffb06a', lamp:'#ffb070',
-      label:{x:-63, z:-30}, desc:'소문난 성수감자탕 · 성수 소금빵 · 트리마제'},
-    {id:'hongdae', name:'홍대·연남', tagline:'청춘 거리', icon:'🎸', color:'#c77dff', accent:'#ff5c9a', lamp:'#ff8fd0',
-      label:{x:63, z:-30}, desc:'연남 과일모찌 · 홍대 타코 · 버스킹 광장'},
-    {id:'gangnam', name:'강남·역삼', tagline:'테헤란로', icon:'🏙️', color:'#5ce1e6', accent:'#7fb8ff', lamp:'#9fd8ff',
-      label:{x:0, z:89}, desc:'강남 대물장어 · 강남 훠궈 · 테헤란로'}
+    {id:'myeongdong', name:'명동', short:'명동', tagline:'네온 쇼핑', icon:'🏮', color:'#ffd166', accent:'#ff6b9d', lamp:'#ffdca0',
+      label:{x:0, z:-30}, radar:[[-40,-40,40,40]], radarBig:true, blocks:[[-20,-20],[-20,20],[20,-20],[20,20]],
+      payMul:1.00, tipMul:1.15, desc:'신명백화점 · 명동칼국수 · 크리스마스 트리'},
+    {id:'seongsu', name:'성수동', short:'성수', tagline:'붉은 벽돌', icon:'🧱', color:'#ff7a45', accent:'#ffb06a', lamp:'#ffb070',
+      label:{x:-56, z:-33}, radar:[[-80,-80,-40,40],[-40,-80,0,-40]], radarBig:true, blocks:[[-60,-60],[-60,-20],[-60,20],[-20,-60]],
+      payMul:1.04, tipMul:1.00, desc:'소문난 성수감자탕 · 성수 소금빵 · 트리마제'},
+    {id:'hongdae', name:'홍대·연남', short:'홍대', tagline:'청춘 거리', icon:'🎸', color:'#c77dff', accent:'#ff5c9a', lamp:'#ff8fd0',
+      label:{x:56, z:-33}, radar:[[40,-80,80,40],[0,-80,40,-40]], radarBig:true, blocks:[[60,-60],[60,-20],[60,20],[20,-60]],
+      payMul:0.96, tipMul:0.90, desc:'연남 과일모찌 · 홍대 타코 · 버스킹 광장'},
+    {id:'gangnam', name:'강남·역삼', short:'강남', tagline:'테헤란로', icon:'🏙️', color:'#5ce1e6', accent:'#7fb8ff', lamp:'#9fd8ff',
+      label:{x:0, z:60}, radar:[[-80,40,80,80]], radarBig:true, blocks:[[-60,60],[-20,60],[20,60],[60,60]],
+      payMul:1.08, tipMul:1.20, desc:'강남 대물장어 · 강남 훠궈 · 테헤란로'},
+    /* ===== v22 신규 6구역 (바깥 링) ===== */
+    {id:'jongno', name:'종로', short:'종로', tagline:'빈대떡·김밥', icon:'🏯', color:'#ff4d5e', accent:'#ffd166', lamp:'#ff9a8a',
+      label:{x:-78, z:-100}, radar:[[-128,-128,-40,-80],[-128,-80,-80,-40]], blocks:[[-100,-100],[-60,-100],[-100,-60]],
+      payMul:0.97, tipMul:0.90, desc:'광장시장 빈대떡·마약김밥 · 익선동 한옥골목'},
+    {id:'euljiro', name:'을지로', short:'을지로', tagline:'힙지로·노포', icon:'🍶', color:'#ffa94d', accent:'#5c7cfa', lamp:'#ffc27a',
+      label:{x:20, z:-96}, radar:[[-40,-128,80,-80]], blocks:[[-20,-100],[20,-100],[60,-100]],
+      payMul:0.98, tipMul:1.00, desc:'을지로 노포 골뱅이 · 힙지로 포차 · 인쇄골목'},
+    {id:'yeouido', name:'여의도', short:'여의도', tagline:'야경 힐링', icon:'🌉', color:'#38d9a9', accent:'#9be7ff', lamp:'#8fe3d0',
+      label:{x:-102, z:26}, radar:[[-128,-40,-80,128]], blocks:[[-100,-20],[-100,20],[-100,60],[-100,100]],
+      payMul:1.02, tipMul:0.90, desc:'여의도 한강공원 · 한강라면 · 야경'},
+    {id:'itaewon', name:'이태원', short:'이태원', tagline:'언덕 카페', icon:'🌍', color:'#e64980', accent:'#ffd43b', lamp:'#ff9ec4',
+      label:{x:102, z:-62}, radar:[[80,-128,128,0]], blocks:[[100,-100],[100,-60],[100,-20]],
+      payMul:1.03, tipMul:1.15, desc:'이태원 글로벌 스트리트 · 한남동 언덕 카페'},
+    {id:'sillim', name:'신림', short:'신림', tagline:'순대타운', icon:'🍢', color:'#4c6ef5', accent:'#ff8787', lamp:'#9aa8ff',
+      label:{x:-18, z:102}, radar:[[-80,80,40,128]], blocks:[[-60,100],[-20,100],[20,100]],
+      payMul:0.92, tipMul:0.80, desc:'신림 순대타운 · 샤로수길 · 원룸촌'},
+    {id:'jamsil', name:'잠실', short:'잠실', tagline:'타워 뷰', icon:'🎡', color:'#a9e34b', accent:'#74c0fc', lamp:'#c6f07a',
+      label:{x:82, z:80}, radar:[[80,0,128,128],[40,80,80,128]], blocks:[[100,20],[100,60],[100,100],[60,100]],
+      payMul:1.05, tipMul:1.10, desc:'잠실·송리단길 · 제이타워 뷰 · 석촌호수'}
   ],
 
   /* ---- v15 동네 힐링 스팟(포토 스팟) — 근처에 멈추면 은은한 토스트 + ⚡ 기력 +15 & 힐링 엽서 한 줄 (스팟당 하루 1회 · localStorage) ---- */
@@ -273,7 +298,20 @@ const D = SR.DATA = {
     {id:'hd_busking', zone:'hongdae', name:'홍대 버스킹 광장', short:'버스킹 광장', icon:'🎸', color:'#c77dff', x:66.5, z:29.2, r:7.6,
       line:'기타 소리가 밤공기에 잔잔히 번진다'},
     {id:'gn_view', zone:'gangnam', name:'강남 밤야경 전망대', short:'야경 전망대', icon:'🌃', color:'#5ce1e6', x:-50.4, z:51.2, r:7.8,
-      line:'테헤란로의 불빛이 강물처럼 길게 흐른다'}
+      line:'테헤란로의 불빛이 강물처럼 길게 흐른다'},
+    /* ===== v22 신규 6구역 힐링 스팟 ===== */
+    {id:'yd_hangang', zone:'yeouido', name:'여의도 한강공원 야경', short:'한강 야경', icon:'🌉', color:'#38d9a9', x:-100, z:100, r:9.5,
+      line:'한강 위로 다리 불빛이 길게 번지고, 바람이 잠시 무거운 가방을 내려놓게 한다'},
+    {id:'js_seokchon', zone:'jamsil', name:'석촌호수 야경', short:'석촌호수', icon:'🌊', color:'#a9e34b', x:52, z:104, r:7.5,
+      line:'호수 수면에 타워 불빛이 흔들린다. 오늘도 서울은 반짝인다'},
+    {id:'jj_hanok', zone:'jongno', name:'익선동 한옥 골목', short:'한옥 골목', icon:'🏯', color:'#ff4d5e', x:-92, z:-56, r:6.5,
+      line:'기와지붕 아래 노란 전등이 한옥 골목을 데운다'},
+    {id:'ej_hipjiro', zone:'euljiro', name:'힙지로 골목 네온', short:'힙지로', icon:'🍶', color:'#ffa94d', x:-12, z:-90, r:6.5,
+      line:'낡은 골목에 옛 간판 불빛이 하나둘 켜진다'},
+    {id:'it_namsan', zone:'itaewon', name:'이태원 언덕 남산뷰', short:'남산뷰', icon:'🌃', color:'#e64980', x:91, z:-50, r:7.0,
+      line:'언덕 너머로 남산과 도심 불빛이 한눈에 내려다보인다'},
+    {id:'sl_charosu', zone:'sillim', name:'샤로수길 골목 끝', short:'샤로수길', icon:'🍝', color:'#4c6ef5', x:-52, z:90, r:6.5,
+      line:'대학가 원룸 불빛 사이로 맛집 간판이 하나씩 켜진다'}
   ],
 
   /* ---- 핫플 매장 (3D 건물 + 간판 + 어닝 + 쇼윈도 + 바닥 포탈 + 픽업지) ---- */
@@ -302,7 +340,33 @@ const D = SR.DATA = {
     {id:'huoguo', zone:'gangnam', name:'강남 훠궈', sub:'HUOGUO · 마라 훠궈 · 양꼬치', icon:'🍲', color:'#ff4d4d', style:'shop', x:-25, z:51, w:15, d:9, h:8, side:'N', awning:['#9b1c1c','#ffe0c0'], pickup:{x:-25, z:43.7}},
     {id:'malatang', zone:'gangnam', name:'강남 마라탕', sub:'MALATANG · 사천 마라', icon:'🥡', color:'#ff7a45', style:'shop', x:-11, z:63, w:9, d:13, h:7, side:'E', awning:['#b3261e','#ffe6c8'], pickup:{x:-3.7, z:63}},
     {id:'gukbap', zone:'gangnam', name:'강남 24시 국밥', sub:'GUKBAP · 돼지국밥 · 24시', icon:'🍚', color:'#ffcf5a', style:'shop', x:13, z:51, w:12, d:9, h:7, side:'N', awning:['#7a3b1e','#f4e6cc'], pickup:{x:13, z:43.7}},
-    {id:'donkatsu', zone:'gangnam', name:'강남 수제돈카츠', sub:'TONKATSU · 등심 · 안심', icon:'🍱', color:'#ffcf8a', style:'shop', x:51, z:56, w:9, d:13, h:7, side:'W', awning:['#3b2a1e','#f0dcb8'], pickup:{x:43.7, z:56}}
+    {id:'donkatsu', zone:'gangnam', name:'강남 수제돈카츠', sub:'TONKATSU · 등심 · 안심', icon:'🍱', color:'#ffcf8a', style:'shop', x:51, z:56, w:9, d:13, h:7, side:'W', awning:['#3b2a1e','#f0dcb8'], pickup:{x:43.7, z:56}},
+    // ===== v22 신규 6구역 — 유명 맛집 19곳 (전부 lite:true · 경량 간판) =====
+    // ── 종로·광장시장 ──
+    {id:'gwangjang_bindaetteok', zone:'jongno', name:'광장시장 빈대떡', sub:'BINDAETTEOK · 녹두빈대떡 · 칼국수', icon:'🥞', color:'#ff4d5e', style:'brick', x:-105, z:-104, w:13, d:9, h:6.5, side:'S', awning:['#8a1c2a','#ffe8c8'], pickup:{x:-105, z:-95}, lite:true},
+    {id:'gwangjang_mayak', zone:'jongno', name:'광장시장 마약김밥', sub:'MAYAK GIMBAP · 꼬마김밥 · 튀김', icon:'🍙', color:'#ffd166', style:'shop', x:-65, z:-104, w:13, d:9, h:6, side:'S', awning:['#c98a2b','#fff3c4'], pickup:{x:-65, z:-95}, lite:true},
+    {id:'jongno_hanok', zone:'jongno', name:'익선동 한옥포차', sub:'HANOK · 한옥 골목 · 전과 막걸리', icon:'🏯', color:'#ffc9a8', style:'brick', x:-104, z:-65, w:13, d:9, h:6.5, side:'E', awning:['#6b3a1e','#f6e2c4'], pickup:{x:-93.5, z:-65}, lite:true},
+    // ── 을지로 (힙지로) ──
+    {id:'eul_golbaengi', zone:'euljiro', name:'을지로 노포 골뱅이', sub:'GOLBAENGI · 골뱅이무침 · 24시 노포', icon:'🐚', color:'#ffa94d', style:'brick', x:-25, z:-104, w:13, d:9, h:6.5, side:'S', awning:['#8a3b1e','#f4e2c2'], pickup:{x:-25, z:-95}, lite:true},
+    {id:'eul_hipbar', zone:'euljiro', name:'힙지로 골목바', sub:'HIPJIRO · 크래프트 맥주 · 노가리', icon:'🍺', color:'#ff8a3d', style:'brick', x:25, z:-104, w:13, d:9, h:7, side:'S', awning:['#2b2436','#ffb454'], pickup:{x:25, z:-95}, lite:true},
+    {id:'eul_jeon', zone:'euljiro', name:'을지로 노포 전집', sub:'JEON · 해물파전 · 막걸리', icon:'🥘', color:'#ffd166', style:'shop', x:65, z:-104, w:13, d:9, h:6.5, side:'S', awning:['#b3401e','#f4e2c2'], pickup:{x:65, z:-95}, lite:true},
+    // ── 여의도 한강공원 ──
+    {id:'hangang_viewcafe', zone:'yeouido', name:'한강 뷰 카페', sub:'RIVER VIEW · 야경 창가석', icon:'☕', color:'#9be7ff', style:'glass', x:-105, z:-24, w:13, d:9, h:7, side:'E', awning:['#2c4a66','#e8f4ff'], pickup:{x:-93.5, z:-24}, lite:true},
+    {id:'hangang_ramyeon', zone:'yeouido', name:'한강공원 편의점 라면', sub:'HANGANG RAMYEON · 즉석라면·자판기', icon:'🍜', color:'#38d9a9', style:'shop', x:-105, z:16, w:13, d:9, h:5.5, side:'E', awning:['#1f6f5e','#eafff5'], pickup:{x:-93.5, z:16}, lite:true},
+    {id:'hangang_chimaek', zone:'yeouido', name:'여의도 치맥 포장마차', sub:'CHIMAEK · 한강 치킨·맥주', icon:'🍗', color:'#ffd166', style:'shop', x:-105, z:56, w:13, d:9, h:6, side:'E', awning:['#7a3b1e','#ffe8b0'], pickup:{x:-93.5, z:56}, lite:true},
+    // ── 이태원·한남 ──
+    {id:'itaewon_kebab', zone:'itaewon', name:'이태원 케밥집', sub:'KEBAB · 터키 케밥 · 할루미', icon:'🌯', color:'#e64980', style:'shop', x:105, z:-104, w:13, d:9, h:6, side:'W', awning:['#6b1e35','#ffe0ea'], pickup:{x:93.5, z:-104}, lite:true},
+    {id:'itaewon_burger', zone:'itaewon', name:'이태원 수제버거', sub:'BURGER · 와규 버거 · 감자튀김', icon:'🍔', color:'#ff922b', style:'shop', x:105, z:-64, w:13, d:9, h:6.5, side:'W', awning:['#8a3b10','#ffedc8'], pickup:{x:93.5, z:-64}, lite:true},
+    {id:'hannam_cafe', zone:'itaewon', name:'한남동 언덕 카페', sub:'HILL CAFE · 핸드드립 · 한강 뷰', icon:'☕', color:'#ffd43b', style:'glass', x:105, z:-24, w:13, d:9, h:7, side:'W', awning:['#4a3a1e','#fff3c8'], pickup:{x:93.5, z:-24}, lite:true},
+    // ── 신림·샤로수길 ──
+    {id:'sillim_charo', zone:'sillim', name:'샤로수길 파스타', sub:'CHAROSU-GIL · 트러플 파스타 · 와인', icon:'🍝', color:'#ff8787', style:'brick', x:-65, z:104, w:13, d:9, h:6.5, side:'N', awning:['#7a1e2a','#ffe6d8'], pickup:{x:-65, z:95}, lite:true},
+    {id:'sillim_sundae', zone:'sillim', name:'신림 순대타운', sub:'SUNDAE · 찰순대 · 간 · 24시', icon:'🍢', color:'#4c6ef5', style:'shop', x:-25, z:104, w:13, d:9, h:6.5, side:'N', awning:['#2a3a7a','#e6ecff'], pickup:{x:-25, z:95}, lite:true},
+    {id:'sillim_jokbal', zone:'sillim', name:'신림 원조 족발', sub:'JOKBAL · 앞발 · 막국수', icon:'🍖', color:'#ffa94d', style:'shop', x:25, z:104, w:13, d:9, h:6.5, side:'N', awning:['#6b3a1e','#ffe8c8'], pickup:{x:25, z:95}, lite:true},
+    // ── 잠실·송리단길 ──
+    {id:'songri_brunch', zone:'jamsil', name:'송리단길 브런치카페', sub:'BRUNCH · 팬케이크 · 라테', icon:'🥞', color:'#74c0fc', style:'glass', x:105, z:16, w:13, d:9, h:6.5, side:'W', awning:['#2f4a6b','#e8f4ff'], pickup:{x:93.5, z:16}, lite:true},
+    {id:'songri_sushi', zone:'jamsil', name:'송리단길 오마카세', sub:'SUSHI · 오마카세 · 사케', icon:'🍣', color:'#a9e34b', style:'shop', x:105, z:56, w:13, d:9, h:7, side:'W', awning:['#1e2a1a','#e8ffd0'], pickup:{x:93.5, z:56}, lite:true},
+    {id:'jtower_lounge', zone:'jamsil', name:'제이타워 뷰 라운지', sub:'J-TOWER VIEW · 123층 전망 · 야경', icon:'🗼', color:'#a9e34b', style:'glass', x:105, z:104, w:13, d:9, h:8, side:'W', awning:['#1e2a3a','#d8ffb0'], pickup:{x:93.5, z:104}, lite:true},
+    {id:'seokchon_cafe', zone:'jamsil', name:'석촌호수 카페', sub:'LAKE VIEW · 호수 뷰 · 베이글', icon:'🥯', color:'#74c0fc', style:'shop', x:65, z:104, w:13, d:9, h:6, side:'N', awning:['#2f4a6b','#e8f4ff'], pickup:{x:65, z:95}, lite:true}
   ],
 
   /* ---- 배달 픽업/배달지 ---- */
@@ -331,11 +395,36 @@ const D = SR.DATA = {
     {id:'teheran', name:'테헤란로 오피스', x:25, z:57.5, icon:'🏢', zone:'gangnam'},
     {id:'gangnam_stn', name:'강남역 8번 출구', x:3, z:56, icon:'🚇', zone:'gangnam'},
     {id:'gangnam_bus', name:'강남 고속버스터미널', x:43, z:68, icon:'🚌', zone:'gangnam'},
-    {id:'apgujeong', name:'압구정 로데오 거리', x:-43, z:70, icon:'🛍️', zone:'gangnam'}
+    {id:'apgujeong', name:'압구정 로데오 거리', x:-43, z:70, icon:'🛍️', zone:'gangnam'},
+    // v22 신규 6구역 배달지 18곳
+    // 종로
+    {id:'gwangjang_gate', name:'광장시장 입구', x:-60, z:-90, icon:'🏮', zone:'jongno'},
+    {id:'jongno_jewel', name:'종로 보석거리', x:-100, z:-90, icon:'💍', zone:'jongno'},
+    {id:'hanok_alley', name:'익선동 한옥골목', x:-100, z:-50, icon:'🏯', zone:'jongno'},
+    // 을지로
+    {id:'euljiro_hip', name:'힙지로 골목', x:-20, z:-90, icon:'🍻', zone:'euljiro'},
+    {id:'euljiro_print', name:'을지로 인쇄골목', x:20, z:-90, icon:'🖨️', zone:'euljiro'},
+    {id:'euljiro_3ga', name:'을지로3가역', x:60, z:-90, icon:'🚇', zone:'euljiro'},
+    // 여의도
+    {id:'hangang_park', name:'여의도 한강공원', x:-100, z:92, icon:'🌉', zone:'yeouido'},
+    {id:'yeouido_office', name:'여의도 금융가 오피스', x:-100, z:30, icon:'🏢', zone:'yeouido'},
+    {id:'yeouido_stn', name:'여의도역 5번 출구', x:-100, z:-10, icon:'🚇', zone:'yeouido'},
+    // 이태원·한남
+    {id:'itaewon_global', name:'이태원 글로벌 거리', x:100, z:-90, icon:'🌍', zone:'itaewon'},
+    {id:'itaewon_stn', name:'이태원역 1번 출구', x:100, z:-50, icon:'🚇', zone:'itaewon'},
+    {id:'hannam_hill', name:'한남동 언덕길', x:100, z:-10, icon:'🏡', zone:'itaewon'},
+    // 신림·샤로수길
+    {id:'sillim_stn', name:'신림역 3번 출구', x:-20, z:90, icon:'🚇', zone:'sillim'},
+    {id:'charosu_gil', name:'샤로수길 입구', x:-60, z:90, icon:'🍝', zone:'sillim'},
+    {id:'sillim_gosiwon', name:'신림 고시촌 원룸', x:20, z:90, icon:'🏘️', zone:'sillim'},
+    // 잠실·송리단길
+    {id:'jamsil_stn', name:'잠실역 8번 출구', x:100, z:28, icon:'🚇', zone:'jamsil'},
+    {id:'jamsil_apt', name:'잠실 아파트 단지', x:100, z:68, icon:'🏢', zone:'jamsil'},
+    {id:'seokchon_lake', name:'석촌호수 산책로', x:60, z:90, icon:'🌊', zone:'jamsil'}
   ],
   delivery:{
     base:18000, perM:100, signalBonus:5000, cakeBonus:15000, cakeTime:80,
-    longMin:75, longPerM:180, superMin:150, superBonus:15000,
+    longMin:75, longPerM:180, superMin:150, superBonus:15000, longMax:200,
     violationFine:30000
   },
 
@@ -523,11 +612,30 @@ const D = SR.DATA = {
 /* ---- 구역 판정 / 핫플 → 픽업지 연결 ---- */
 D.zoneById = {};
 for(const z of D.zones) D.zoneById[z.id] = z;
+/* v22 — 구역 판정 v2: 사각형 표(바깥 링 신규 6구역 + 기존 4구역 경계 불변 · 북서/북동 연장 포함) */
+D.zoneRects = [
+  /* v22 신규 6구역 */
+  [-128, -128, -40, -80, 'jongno'],   // (-100,-100),(-60,-100)
+  [-128,  -80, -80, -40, 'jongno'],   // (-100,-60)
+  [ -40, -128,  80, -80, 'euljiro'],  // (-20,-100),(20,-100),(60,-100)
+  [  80, -128, 128,   0, 'itaewon'],  // (100,-100),(100,-60),(100,-20)
+  [  80,    0, 128, 128, 'jamsil'],   // (100,20),(100,60),(100,100)
+  [  40,   80,  80, 128, 'jamsil'],   // (60,100)
+  [ -80,   80,  40, 128, 'sillim'],   // (-60,100),(-20,100),(20,100)
+  [-128,  -40, -80, 128, 'yeouido'],  // (-100,-20),(-100,20),(-100,60),(-100,100)
+  /* 기존 4구역 (경계 불변) */
+  [ -80,  -80, -40,  40, 'seongsu'],
+  [ -40,  -80,   0, -40, 'seongsu'],
+  [  40,  -80,  80,  40, 'hongdae'],
+  [   0,  -80,  40, -40, 'hongdae'],
+  [ -80,   40,  80,  80, 'gangnam'],
+  [ -40,  -40,  40,  40, 'myeongdong']
+];
 D.zoneAt = function(x, z){
-  if(z >= 40) return 'gangnam';
-  if(x <= -40) return 'seongsu';
-  if(x >= 40) return 'hongdae';
-  if(z <= -40) return x < 0 ? 'seongsu' : 'hongdae';
+  for(let i = 0; i < D.zoneRects.length; i++){
+    const r = D.zoneRects[i];
+    if(x >= r[0] && x < r[2] && z >= r[1] && z < r[3]) return r[4];
+  }
   return 'myeongdong';
 };
 for(const h of D.hotspots){
