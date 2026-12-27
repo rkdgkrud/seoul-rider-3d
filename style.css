@@ -1002,3 +1002,45 @@ body.heal #vignette{background:radial-gradient(ellipse at 50% 46%, transparent 5
 body.heal .heal-exit{display:flex; opacity:.88;}
 .set-row.set-moods{gap:6px;}
 .set-row.set-moods .set-toggle{flex:1; min-width:0; padding:0 6px;}
+
+/* ============================================================
+   v16 — 🧾 현실 가계부 (영수증 시트) · 🌧️ 폭우 콜 카드 · 힐링 뷰 숨김
+   ============================================================ */
+.call.rain{border-color:rgba(140,190,255,.6); box-shadow:0 10px 30px rgba(0,0,0,.45), 0 0 26px rgba(120,180,255,.30);}
+.call.rain .call-head{color:#b8d8ff;}
+.call.rain .call-dot{background:#8cc4ff; box-shadow:0 0 8px #8cc4ff;}
+.call.rain .call-meta b{color:#cfe4ff;}
+.rc-rows .row.plus b{color:#b8ffd9;}
+body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
+.lg-hero{margin-bottom:6px;}
+.lg-hero .lh-sub b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
+.lg-sec{font-size:11px; letter-spacing:.06em; color:var(--muted); margin:12px 4px 6px; font-weight:700;}
+.lg-receipt{border:1px dashed rgba(255,255,255,.18); border-radius:16px; padding:10px 12px; background:rgba(255,255,255,.03); display:flex; flex-direction:column; gap:4px;}
+.lg-row{display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:12.5px; color:var(--muted); line-height:1.42;}
+.lg-row span{min-width:0; word-break:keep-all;}
+.lg-row b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; font-weight:600; color:var(--txt); white-space:nowrap; flex:0 0 auto; letter-spacing:.02em;}
+.lg-row.sub{padding-left:6px; font-size:11.5px;}
+.lg-row.sub b{font-size:13.5px; font-weight:600;}
+.lg-row.plus span, .lg-row.plus b{color:#dff2ff;}
+.lg-row.minus span, .lg-row.minus b{color:#ffb3a8;}
+.lg-row.plus b{font-size:16px;}
+.lg-sum{display:flex; justify-content:space-between; align-items:baseline; gap:10px; border-top:1px dashed rgba(255,255,255,.24); margin-top:6px; padding-top:8px; font-size:13px; font-weight:700; color:var(--muted);}
+.lg-sum b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:18px; color:#fff; white-space:nowrap;}
+.lg-net{display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-top:6px; padding-top:8px; border-top:1px solid rgba(255,209,102,.45); font-size:13px; font-weight:800; color:#fff3d0;}
+.lg-net b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:30px; line-height:1; color:var(--gold); white-space:nowrap; text-shadow:0 0 18px rgba(255,209,102,.28);}
+.lg-net.neg b{color:#ff8a9a; text-shadow:none;}
+.lg-receipt .lg-net + .lg-line{margin-top:2px;}
+.lg-risk{margin:9px 2px 0; padding:7px 10px; border-radius:12px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.03); font-size:10.5px; line-height:1.5; color:var(--muted); word-break:keep-all;}
+.lg-risk.rain{color:#cfe0ff; border-color:#7fb8ff; background:rgba(120,180,255,.14);}
+.lg-line{margin-top:8px; padding:8px 10px; border-radius:12px; background:rgba(255,209,102,.08); border:1px solid rgba(255,209,102,.22); font-size:11.5px; line-height:1.5; color:#ffeec2; word-break:keep-all;}
+.lg-bars{display:flex; align-items:flex-end; gap:5px; height:64px; padding:0 4px;}
+.lg-bar{flex:1; border-radius:4px 4px 0 0; min-height:3px; background:linear-gradient(180deg,#ffe08a,#ffb84d);}
+.lg-bar.neg{background:#ff6b81; align-self:flex-start; border-radius:0 0 4px 4px;}
+.lg-daylbls{display:flex; gap:5px; padding:3px 4px 0;}
+.lg-daylbl{flex:1; text-align:center; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9.5px; color:var(--muted); white-space:nowrap;}
+.lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
+.lg-week b{color:var(--txt); font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
+/* v16 — 🧾 1버튼 추가(가시 9버튼: 기본 8 + 주행 중 📱 핸들 뷰)에도 빠른바·가속 버튼 겹침 0 유지 — 설계서 §3.5 폴백 */
+.hud-right{gap:5px;}
+.hud-btns{gap:1px;}
+.hbtn{width:30px; height:30px;}

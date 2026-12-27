@@ -298,6 +298,32 @@ const D = SR.DATA = {
     base:18000, perM:100, signalBonus:5000, cakeBonus:15000, cakeTime:80,
     longMin:75, longPerM:180, superMin:150, superBonus:15000,
     violationFine:30000
+  },
+
+  /* ---- v16 현실 가계부 · 고정비/날씨 할증 ---- */
+  ledger:{
+    v: 1,
+    kmPerM: 0.25,                 // 게임 1m = 실거리 0.25km (압축된 도시 스케일 보정)
+    fuelPerKm: { scooter:45, bike:60, super:180, heli:1200 },   // 원/km (스쿠터 ~45원/km = 35km/L·1,600원/L)
+    foodMinPerDay: 24000,         // 하루 최소 식비(끼니 3회 × 8,000원) — 실제 식사 지출이 적으면 차액을 '편의점·컵라면'으로 정산
+    consumablesPerDay: 3000,      // 장갑·우의·배달통 세척 등 소모품
+    repairPerDelivery: 1500,      // 배달 1건당 정비 적립금
+    wearPerKm: 25,                // 타이어·브레이크 패드 마모 적립 (원/km)
+    housing: {                    // 월 단위(원) → 일할 = round100((rent+mgmt)/30)
+      none:      { name:'고시원 임시 숙소', rent:280000, mgmt:40000 },   // 무주택(homeId 없음) = 일박
+      goshiwon:  { name:'고시원',   rent:280000, mgmt:40000 },
+      oneroom:   { name:'원룸',     rent:420000, mgmt:60000 },
+      officetel: { name:'오피스텔', rent:580000, mgmt:110000 },
+      banpo:     { name:'반포자이', rent:0,      mgmt:300000 },          // 구매가=보증금 성격, 자가라 월세 0
+      trimage:   { name:'성수 트리마제', rent:0,  mgmt:480000 }
+    },
+    peak: { windows:[[11*60, 14*60], [18*60, 22*60]], rate:0.15 },       // 점심 11:00~14:00 · 저녁 18:00~22:00
+    weather: { rain: { rate:0.35 } },
+    tip: { baseChance:0.12, rainChance:0.18, signalChance:0.05, normal:2000, rain:3000, longMul:1.5 },
+    wet: { maxMul:0.90, accelMul:0.92, brakeMul:0.80, turnMul:0.88 },   // 비 오는 밤 주행 계수
+    cancelAfterSec: { normal:240, rain:180 },                            // 수락 후 이 시간 초과 → 고객 취소
+    review: { base:5.0, perViolation:-0.5, late:-1.0, min:1.0 },         // 배달 1건 리뷰 별점
+    historyMax: 14                 // 최근 14게임일 보관
   }
 };
 

@@ -31,8 +31,9 @@ const G = SR.G = {
   carHitCool:0, fading:false, filmOn:false,
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
-  zone:null, handleView:false, popCool:0, healView:false, leanVis:0,
+  zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
+  ledger:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -120,6 +121,23 @@ function loadState(){
       G.stocks[d.id] = {p:d.price, open:d.price, hist:hist, q:0, avg:0};
     }
   }
+  // 🧾 v16 현실 가계부 (sr3d.ledger v1) — 첫 실행 · 구버전 세이브 마이그레이션
+  {
+    const sv = S.get('ledger', null);
+    const today = ledgerBlankToday();
+    let history = [], unseen = null;
+    if(sv && typeof sv === 'object'){
+      if(sv.today && typeof sv.today === 'object'){
+        for(const k in today){ const v = sv.today[k]; if(typeof v === 'number' && isFinite(v)) today[k] = v; }
+      }
+      if(Array.isArray(sv.history)) history = sv.history.filter(r => r && typeof r === 'object' && typeof r.day === 'number' && isFinite(r.day) && typeof r.net === 'number' && isFinite(r.net)).slice(-D.ledger.historyMax);
+      if(typeof sv.unseen === 'number' && isFinite(sv.unseen)) unseen = sv.unseen;
+    }
+    // 날짜 점프 방어: 저장된 day가 지금 게임 날짜와 다르면 현재 날짜로 맞춘다(기록은 유지)
+    G.ledger = {v:1, day:G.day, today:today, history:history, unseen:unseen};
+  }
+  G.stats.spent = (G.stats.spent || 0);
+  G.stats.net = (G.stats.net || 0);
 }
 function saveProfile(){
   S.set('cash', G.cash); S.set('hunger', Math.round(G.hunger)); S.set('energy', Math.round(G.energy));
@@ -144,6 +162,13 @@ function saveProfile(){
   S.set('mood', G.settings.mood || 'bluehour'); S.set('healView', !!G.healView);
   S.set('healPost', G.healPost);
   S.set('quests', G.quests);
+  // 🧾 v16 현실 가계부 저장 (kmRaw·fuelRaw는 소수 1자리 반올림)
+  if(G.ledger){
+    const t = G.ledger.today;
+    S.set('ledger', {v:1, day:G.ledger.day, unseen:(G.ledger.unseen == null ? null : G.ledger.unseen),
+      today:Object.assign({}, t, {kmRaw:Math.round((t.kmRaw||0)*10)/10, fuelRaw:Math.round((t.fuelRaw||0)*10)/10}),
+      history:G.ledger.history});
+  }
 }
 function saveStock(id){
   const s = G.stocks[id]; if(!s) return;
@@ -305,7 +330,9 @@ function updateSpeedo(){
   if(qb){ const driving = !!(show && G.mode === 'drive' && Math.abs(G.speed) > 1.2); if(qb.classList.contains('driving') !== driving) qb.classList.toggle('driving', driving); }
   if(!show) return;
   const vid = activeVehId(), V = vehById(vid) || D.vehicles[0];
-  const maxS = (V.kind === 'scooter' ? D.scooterLevels[Math.max(0, (G.scooterLv||1)-1)].max : V.max) || 14;
+  // v16 — 빗길 감속(×0.90)을 속도계 비율에도 반영 (updateDrive와 같은 공용 driveMaxSpeed 사용)
+  const wetNow = !!(W.moodCfg && W.moodCfg.rain === 1) && V.kind !== 'heli';
+  const maxS = Math.max(1, driveMaxSpeed(V) * (wetNow ? D.ledger.wet.maxMul : 1));
   const kmh = Math.abs(G.speed) < 0.05 ? 0 : Math.round(Math.abs(G.speed) * 3.6);
   if(kmh !== _spKmh){ _spKmh = kmh; if(hudEls.spVal) hudEls.spVal.textContent = kmh; }
   const ratio = clamp(Math.abs(G.speed) / maxS, 0, 1);
@@ -418,9 +445,10 @@ function updateHUD(){
   }
   // 📱 핸들 뷰 버튼은 두바퀴 탈것 주행 중에만
   if(G.mode !== 'drive') setHandleBtn(false);
-  // 📜 퀘스트 보상 알림 점 · 📅 출석 알림 점
+  // 📜 퀘스트 보상 알림 점 · 📅 출석 알림 점 · 🧾 가계부 정산 알림 점
   updateQuestBadge();
   updateAttendBadge();
+  const ldot = $('ledgerDot'); if(ldot) ldot.classList.toggle('hidden', !(G.ledger && G.ledger.unseen != null));
 }
 
 /* ============ GPS 미니맵 (GTA풍 · 256px 캔버스 / 122px 글래스 — 서울 4구역 전체맵) ============ */
@@ -1217,6 +1245,7 @@ function restAtHome(){
   setTimeout(()=>{
     G.energy = 100; G.hunger = clamp(G.hunger + 12, 0, 100);
     G.buffs.rest = 300; G.timeMin = 8*60; G.day += 1;
+    settleLedgerDay(G.day);
     saveProfile();
     setTimeout(()=>{
       fade.classList.remove('on');
@@ -1525,6 +1554,7 @@ function claimReceiptAdDouble(){
     rc.doubled = true;
     const bonus = rc.total;
     G.cash += bonus; G.stats.earned += bonus; G.stats.adBonus = (G.stats.adBonus || 0) + bonus;
+    ledgerOnAdBonus(bonus);
     saveProfile(); updateHUD();
     const rows = $('rcRows'); if(rows) rows.insertAdjacentHTML('beforeend', '<div class="row ad"><span>📺 광고 보상 2배</span><b>+' + U.won(bonus) + '</b></div>');
     $('rcTotal').textContent = U.won(rc.total * 2);
@@ -1926,11 +1956,14 @@ function invGoto(key){
   if(key && key.indexOf('dept-') === 0){ quickDeptFloor(key.slice(5)); return; }
 }
 
+/* (v16) 음식 지출 훅 — consumeItem의 cafe_·din_ 접두 / eatFood / startDining / buySnack에서 호출 */
+
 function consumeItem(kind, id){
   const it = (D.docks[kind] || []).find(x=>x.id===id); if(!it) return;
   if(G.cash < it.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
   if(it.price === 0 && G.energy >= 100 && id === 'ob_view'){ toast('⚡ 이미 기력이 가득해요!', 'gold'); return; }
   G.cash -= it.price;
+  if(/^(cafe_|din_)/.test(id)) ledgerAddFood(it.price);
   const fx = {
     cafe_americano:[0,22], cafe_latte:[10,20], cafe_cake:[30,12],
     din_steak:[85,25], din_pasta:[60,15], din_salad:[40,20],
@@ -1947,6 +1980,7 @@ function eatFood(id){
   if(a && a.type === 'restaurant' && a.tables){ pickFreeTableAndDine(it); return; }
   if(G.cash < it.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
   G.cash -= it.price;
+  ledgerAddFood(it.price);
   G.hunger = clamp(G.hunger + it.hunger, 0, 100); G.energy = clamp(G.energy + it.energy, 0, 100);
   saveProfile(); showDock(); SR.Audio.sfx('buy');
   toast('🍜 ' + it.name + ' 냠냠! ' + it.fx, 'good');
@@ -1964,6 +1998,7 @@ function startDining(tableIdx, item){
   const tb = a.tables[tableIdx]; if(!tb) return;
   if(G.cash < item.price){ toast('💸 현금이 부족해요! 배달을 뛰어서 모아 보세요', 'warn'); SR.Audio.sfx('err'); return; }
   G.cash -= item.price;
+  ledgerAddFood(item.price);
   saveProfile(); updateHUD();
   closeSheet(); hideDock();
   $('bShop').classList.add('hidden');
@@ -2094,7 +2129,7 @@ function resetDining(){
 }
 function buySnack(){
   if(G.cash < 5000){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
-  G.cash -= 5000; G.hunger = clamp(G.hunger + 15, 0, 100); G.energy = clamp(G.energy + 5, 0, 100);
+  G.cash -= 5000; ledgerAddFood(5000); G.hunger = clamp(G.hunger + 15, 0, 100); G.energy = clamp(G.energy + 5, 0, 100);
   saveProfile(); updateHUD(); SR.Audio.sfx('buy');
   toast('🍿 달콤한 팝콘 한 통! 배고픔 +15 · 기력 +5', 'good', 2400);
 }
@@ -2111,17 +2146,238 @@ function upgradeBox(){
   toast('📦 ' + next.name + ' 장착! 배달 보상 +' + Math.round((next.mul-1)*100) + '%', 'good');
 }
 
+/* ============ 🧾 v16 현실 가계부 — 하루 정산 영수증 · 고정비 · 폭우 할증 · 빗길 물리 ============ */
+function r100(v){ return Math.round(v / 100) * 100; }
+function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
+function ledgerBlankToday(){
+  return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, signalPay:0, boxPay:0,
+    weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
+    kmRaw:0, fuelRaw:0, food:0,
+    deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
+    starSum:0, starN:0 };
+}
+/* 주거비 일할(日割) — v18 월세→전세→자가는 이 함수 한 곳만 바꾸면 된다 */
+function housingDaily(){
+  const L = D.ledger;
+  const id = (G.homeId && L.housing[G.homeId]) ? G.homeId : 'none';
+  const h = L.housing[id];
+  return { id:id, name:h.name, daily:r100((h.rent + h.mgmt) / 30) };
+}
+/* 오늘 원시 누적값 → 매출·현실 비용 4줄·진짜 순수익 (시트 열 때마다 미리보기, 정산 때 같은 함수 사용) */
+function ledgerTotals(t){
+  const LG = D.ledger;
+  t = t || ledgerBlankToday();
+  const km = t.kmRaw || 0;
+  const fuel = r100(t.fuelRaw || 0);
+  const foodActual = t.food || 0;
+  const foodShort = Math.max(0, LG.foodMinPerDay - foodActual);
+  const food = foodActual + foodShort;
+  const hd = housingDaily();
+  const housing = hd.daily;
+  const repair = r100(LG.consumablesPerDay + (t.deliveries || 0) * LG.repairPerDelivery + km * LG.wearPerKm);
+  const cost = fuel + food + housing + repair;
+  const gross = t.gross || 0;
+  return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
+    housing: housing, housingId: hd.id, housingName: hd.name, repair: repair,
+    cost: cost, gross: gross, net: gross - cost };
+}
+/* 하루 정산 — 자정 wrap·취침 두 곳에서만 호출. L.day === newDay면 즉시 리턴(멱등) */
+function settleLedgerDay(newDay){
+  const L = G.ledger; if(!L) return null;
+  if(L.day === newDay) return null;              // 멱등: 같은 날 두 번 정산하지 않음
+  const t = L.today;
+  const tot = ledgerTotals(t);
+  const line = ledgerLine(tot, t);
+  const paid = Math.min(Math.max(0, G.cash), tot.cost);
+  G.cash -= paid;
+  const shortfall = tot.cost - paid;             // 현금 부족분은 미납(이월 없음, 통장 마이너스 없음)
+  G.stats.spent = (G.stats.spent || 0) + paid;
+  G.stats.net = (G.stats.earned || 0) - (G.stats.spent || 0);
+  const rec = { day:L.day, gross:tot.gross,
+    base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay,
+    signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
+    km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
+    housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, repair:tot.repair,
+    cost:tot.cost, net:tot.net, shortfall:shortfall,
+    deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
+    stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
+  L.history.push(rec);
+  if(L.history.length > D.ledger.historyMax) L.history.shift();
+  L.day = newDay; L.today = ledgerBlankToday(); L.unseen = rec.day;
+  saveProfile(); updateHUD();
+  if(G.started) toast(ledgerSettleToast(rec), rec.net >= 0 ? 'gold' : 'warn', 4200);
+  return rec;
+}
+function ledgerSettleToast(rec){
+  let s = '🧾 하루 정산 · 매출 ' + U.won(rec.gross) + ' − 현실 비용 ' + U.won(rec.cost) + ' = 순수익 ' + wonS(rec.net);
+  if(rec.shortfall > 0) s += '<br><small>현금이 부족해 ' + U.won(rec.shortfall) + '은 미납이에요</small>';
+  return s;
+}
+/* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
+function ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total){
+  const L = G.ledger; if(!L) return;
+  const t = L.today;
+  t.gross += total;
+  t.base += pay.base; t.distPay += pay.distPay; t.longPay += pay.longPay; t.superPay += pay.superPay; t.cakePay += pay.cakePay;
+  t.signalPay += sigPay; t.boxPay += boxPay;
+  t.weatherPay += pay.weatherPay; t.peakPay += pay.peakPay; t.tipPay += tip;
+  t.deliveries++;
+  if(pay.rain) t.rainDeliveries++;
+  if(pay.peak) t.peakDeliveries++;
+  if(d.late) t.late++;
+  t.violations += d.violations || 0;
+  t.starSum += stars; t.starN++;
+}
+/* 📺 광고 보상 2배 — 매출 합계에는 더하되 항목별 합산과 구분해 adBonus로 따로 기록 */
+function ledgerOnAdBonus(bonus){
+  const L = G.ledger; if(!L || !(bonus > 0)) return;
+  L.today.gross += bonus; L.today.adBonus += bonus;
+}
+/* 실제 식사 지출(카페·식당 도크 · 식당 메뉴 · 착석 주문 · 팝콘) → 오늘 식비 누적 (정산 때는 부족분만 추가 차감) */
+function ledgerAddFood(amt){
+  if(!G.ledger || !(amt > 0)) return;
+  G.ledger.today.food += amt;
+}
+/* 주행 거리 · 기름값 실시간 누적 (게임 m × 0.25km × 탈것별 원/km) */
+function ledgerAddKm(dt){
+  const L = G.ledger; if(!L || !G.started || G.fading) return;
+  const distM = Math.abs(G.speed || 0) * dt;
+  if(distM <= 0) return;
+  const kind = vehKind(activeVehId());
+  const km = distM * D.ledger.kmPerM;
+  const rate = D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter;
+  L.today.kmRaw += km;
+  L.today.fuelRaw += km * rate;
+}
+/* 🙏 고객 팁 — 기본 12% + 폭우 +18%p + 신호준수 +5%p · 2,000/3,000 · 90m↑ ×1.5 · 지연 0 */
+function rollTip(d, sigOk, rain){
+  const T = D.ledger.tip;
+  if(d.late) return 0;
+  let ch = T.baseChance + (rain ? T.rainChance : 0) + (sigOk ? T.signalChance : 0);
+  if(Math.random() >= ch) return 0;
+  let amt = rain ? T.rain : T.normal;
+  if(d.dist >= 90) amt = Math.round(amt * T.longMul / 100) * 100;
+  return amt;
+}
+/* ⭐ 고객 리뷰 별점 (배달 1건) — HUD 별점(5 − 위반×0.1)과 별개 지표 */
+function reviewStars(d){
+  const R = D.ledger.review;
+  const s = R.base + (d.violations || 0) * R.perViolation + (d.late ? R.late : 0);
+  return Math.round(clamp(s, R.min, R.base) * 10) / 10;
+}
+/* 오늘의 한 줄 — 담담한 사실 + 힐링 마무리 (비하·과장·보장 표현 금지) */
+function ledgerLine(tot, t){
+  if((t.deliveries || 0) === 0){
+    if((t.gross || 0) > 0 && tot.net < 0) return '쉬어 가는 날. 세상에 공짜 방은 없으니 내일은 달려야지.';
+    return '오늘은 배달 0건. 그래도 밥값과 관리비는 어김없이 나갔다. 내일은 피크에 올인해 보자.';
+  }
+  if(tot.net < 0) return '일했는데 마이너스라니. 그래도 오늘도 달렸다. 내일은 폭우 할증을 노려 볼까.';
+  if((t.rainDeliveries || 0) >= 1 && ((t.late || 0) + (t.cancelled || 0)) >= 1) return '빗길은 늦다. 늦으면 별점이 깎인다. 다음엔 우산보다 속도다 — 안전하게.';
+  if((t.rainDeliveries || 0) >= 1) return '비 오는 밤엔 단가도 오르고 발도 미끄러진다. 오늘은 그래도 흑자.';
+  if((t.peakDeliveries || 0) >= 3) return '저녁 6시, 도시가 가장 배고픈 시간. 단가도 같이 올랐다.';
+  if(tot.housingId === 'goshiwon' || tot.housingId === 'none') return '3.4평에도 관리비는 나간다. 그래도 돌아갈 내 방이 있다.';
+  return '오늘도 12시 넘어 퇴근. 수고했어요, 라이더.';
+}
+/* 공용 최고속도 — updateDrive · updateFlight · updateSpeedo가 같은 식을 쓴다 (빗길 계수는 호출부에서) */
+function driveMaxSpeed(V){
+  const kind = (V && V.kind) || 'scooter';
+  const baseMax = kind === 'scooter' ? D.scooterLevels[Math.max(0, (G.scooterLv || 1) - 1)].max : ((V && V.max) || 14);
+  let maxS = baseMax * (G.buffs.cine > 0 ? 1.10 : 1) * (G.buffs.rest > 0 ? 1.05 : 1);
+  if(G.hunger <= 0) maxS *= 0.85;
+  if(G.energy <= 0) maxS *= 0.9;
+  return maxS;
+}
+/* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
+function openLedger(){
+  if(!G.ledger) return;
+  SR.Audio.sfx('tap');
+  const L = G.ledger, t = L.today, tot = ledgerTotals(t);
+  if(L.unseen != null){ L.unseen = null; saveProfile(); updateHUD(); }
+  const rain = !!(W.moodCfg && W.moodCfg.rain === 1);
+  const dateOf = d => (d === 24 ? '12/24' : '12/' + (d % 31 || 1));
+  const row = (label, val, cls) => '<div class="lg-row' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span><b>' + val + '</b></div>';
+  let h = '';
+  h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
+    + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div></div>';
+  // ── 오늘 영수증: 배달 매출 → 현실 비용 → 진짜 순수익
+  h += '<div class="lg-sec">💵 배달 매출</div><div class="lg-receipt">';
+  h += row('<b>매출 합계</b>', U.won(tot.gross), 'plus');
+  h += row('기본 배달료', U.won(t.base), 'sub');
+  if(t.distPay > 0) h += row('거리 보상 (배달 ' + t.deliveries + '건)', U.won(t.distPay), 'sub');
+  if(t.longPay > 0) h += row('🚀 장거리 할증', '+' + U.won(t.longPay), 'sub');
+  if(t.superPay > 0) h += row('🚀 초장거리 보너스', '+' + U.won(t.superPay), 'sub');
+  if(t.cakePay > 0) h += row('🎂 케이크 보너스', '+' + U.won(t.cakePay), 'sub');
+  if(t.signalPay > 0) h += row('신호 준수 보너스', '+' + U.won(t.signalPay), 'sub');
+  if(t.boxPay > 0) h += row('배달통 Lv.' + G.boxLv + ' 보너스', '+' + U.won(t.boxPay), 'sub');
+  if(t.weatherPay > 0) h += row('🌧️ 폭우 할증 (+35%)', '+' + U.won(t.weatherPay), 'sub');
+  if(t.peakPay > 0) h += row('⏰ 피크타임 할증 (+15%)', '+' + U.won(t.peakPay), 'sub');
+  if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
+  if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
+  const kind = vehKind(activeVehId());
+  const fuelRate = D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter;
+  const foodDetail = tot.foodShort > 0 ? '식사 ' + U.won(tot.foodActual) + ' + 컵라면 ' + U.won(tot.foodShort) : '식사 ' + U.won(tot.foodActual);
+  h += '<div class="lg-sum"><span>현실 비용</span><b>' + U.won(tot.cost) + '</b></div>';
+  h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + fuelRate + ')', U.won(tot.fuel), 'sub');
+  h += row('🍚 식비 (' + foodDetail + ')', U.won(tot.food), 'sub');
+  h += row('🏠 월세·관리비 (' + tot.housingName + ' 일할)', U.won(tot.housing), 'sub');
+  h += row('🔧 소모품·수리비 (' + t.deliveries + '건 + ' + tot.km + 'km)', U.won(tot.repair), 'sub');
+  h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
+  h += '</div>';
+  h += '<div class="lg-risk' + (rain ? ' rain' : '') + '">⚠️ 폭우·피크엔 단가가 오르지만, 지연 180초 초과 시 주문 취소 · 신호위반 1회 ★-0.5 · 지연 ★-1.0</div>';
+  h += '<div class="lg-line">' + ledgerLine(tot, t) + '</div>';
+  // ── 최근 7일 막대 (history 최근 6일 + 오늘)
+  const todayRec = { day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries, rainDeliveries:t.rainDeliveries,
+    stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN:t.starN };
+  const arr = L.history.slice(-6).concat([todayRec]);
+  h += '<div class="lg-sec">📅 최근 7일</div><div class="lg-receipt">';
+  if(L.history.length === 0) h += '<div class="note" style="padding:2px 0">아직 기록이 없어요 — 첫 배달을 완료해 보세요</div>';
+  const maxAbs = Math.max(1, arr.reduce((a, d) => Math.max(a, Math.abs(d.net || 0)), 0));
+  h += '<div class="lg-bars">' + arr.map(d => {
+    const n = d.net || 0;
+    const hpx = Math.max(3, Math.round(Math.abs(n) / maxAbs * 64));
+    return '<div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" title="Day ' + d.day + ' ' + wonS(n) + '"></div>';
+  }).join('') + '</div>';
+  h += '<div class="lg-daylbls">' + arr.map(d => '<span class="lg-daylbl">' + dateOf(d.day) + '</span>').join('') + '</div>';
+  const wG = arr.reduce((a, d) => a + (d.gross || 0), 0), wC = arr.reduce((a, d) => a + (d.cost || 0), 0), wN = arr.reduce((a, d) => a + (d.net || 0), 0);
+  const wD = arr.reduce((a, d) => a + (d.deliveries || 0), 0), wR = arr.reduce((a, d) => a + (d.rainDeliveries || 0), 0);
+  const wStarNum = arr.reduce((a, d) => a + ((d.stars || 0) * (d.starN || 0)), 0), wStarN = arr.reduce((a, d) => a + (d.starN || 0), 0);
+  h += '<div class="lg-week"><span>합계 매출 <b>' + U.won(wG) + '</b> · 합계 비용 <b>' + U.won(wC) + '</b></span>'
+    + '<span>주간 순수익 <b>' + wonS(wN) + '</b></span>'
+    + '<span>배달 ' + wD + '건 · 폭우 ' + wR + '건' + (wStarN > 0 ? ' · ★' + (wStarNum / wStarN).toFixed(1) : '') + '</span></div>';
+  h += '</div>';
+  // ── 최근 정산 영수증 (history 마지막 1건)
+  const last = L.history[L.history.length - 1];
+  if(last){
+    h += '<div class="lg-sec">🧾 어제 정산 영수증 (Day ' + last.day + ' · ' + dateOf(last.day) + ')</div><div class="lg-receipt">'
+      + row('매출', U.won(last.gross || 0), 'sub')
+      + row('현실 비용', U.won(last.cost || 0), 'sub')
+      + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
+      + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
+      + '<div class="lg-line">' + (last.line || '') + '</div>'
+      + '</div>';
+  }
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 다음 날로 넘기지 않아요.</div>';
+  openSheet('🧾 현실 가계부', h, 'ledger');
+}
+
 /* ============ 배달 ============ */
-/* 배달료: 기본 + 거리 + 🚀장거리 할증(75m~) + 🚀초장거리 보너스(150m~) + 케이크 + 신호 준수 */
+/* 배달료: 기본 + 거리 + 🚀장거리 할증(75m~) + 🚀초장거리 보너스(150m~) + 케이크 + 신호 준수 + (v16) 🌧️폭우 +35% + ⏰피크 +15% */
 function callPayBreakdown(dist, cake, late){
-  const DL = D.delivery;
+  const DL = D.delivery, LG = D.ledger;
   const base = DL.base;
-  const distPay = Math.round(dist * DL.perM / 100) * 100;
-  const longPay = dist >= DL.longMin ? Math.round(dist * DL.longPerM / 100) * 100 : 0;
+  const distPay = r100(dist * DL.perM);
+  const longPay = dist >= DL.longMin ? r100(dist * DL.longPerM) : 0;
   const superPay = dist >= DL.superMin ? DL.superBonus : 0;
   const cakePay = (cake && !late) ? DL.cakeBonus : 0;
+  const subtotal = base + distPay + longPay + superPay + cakePay;      // 기존 의미 유지
+  const rain = !!(W.moodCfg && W.moodCfg.rain === 1);
+  const tm = Math.floor(G.timeMin) % 1440;
+  const peak = LG.peak.windows.some(w => tm >= w[0] && tm < w[1]);
+  const weatherPay = rain ? r100(subtotal * LG.weather.rain.rate) : 0; // 🌧️ 폭우 +35%
+  const peakPay = peak ? r100(subtotal * LG.peak.rate) : 0;            // ⏰ 피크 +15%
   return {base:base, distPay:distPay, longPay:longPay, superPay:superPay, cakePay:cakePay, long:longPay>0,
-    subtotal: base + distPay + longPay + superPay + cakePay};
+    subtotal:subtotal, weatherPay:weatherPay, peakPay:peakPay, rain:rain, peak:peak,
+    total: subtotal + weatherPay + peakPay};
 }
 function makeCall(){
   // 픽업지는 현재 구역 위주(65%) — 가끔 다른 구역 픽업도 등장
@@ -2149,20 +2405,22 @@ function makeCall(){
   const drop = U.pick(cands);
   const dist = U.dist(store.x, store.z, drop.x, drop.z);
   const pay = callPayBreakdown(dist, !!store.cake, false);
-  G.call = {store:store, drop:drop, dist:dist, est:pay.subtotal, cake:!!store.cake, long:pay.long, super:pay.superPay>0, t:0, life:25};
+  G.call = {store:store, drop:drop, dist:dist, est:pay.total, cake:!!store.cake, long:pay.long, super:pay.superPay>0, rain:pay.rain, peak:pay.peak, t:0, life:25};
   $('callFrom').textContent = store.icon + ' ' + store.name;
   $('callTo').textContent = drop.name;
   $('callInfo').textContent = (pay.superPay > 0 ? '🚀 초장거리 ' : pay.longPay > 0 ? '🚀 장거리 ' : '')
-    + '픽업 ' + Math.round(U.dist(G.pos.x, G.pos.z, store.x, store.z)) + 'm · 배달 ' + Math.round(dist) + 'm' + (store.cake ? ' · ⏱80초' : '');
-  $('callPay').textContent = '~' + U.won(pay.subtotal);
+    + '픽업 ' + Math.round(U.dist(G.pos.x, G.pos.z, store.x, store.z)) + 'm · 배달 ' + Math.round(dist) + 'm' + (store.cake ? ' · ⏱80초' : '')
+    + (pay.rain ? ' · 🌧️ 폭우 +35% · 취소 위험 ↑' : '') + (pay.peak ? ' · ⏰ 피크 +15%' : '');
+  $('callPay').textContent = '~' + U.won(pay.total);
   hudEls.call.classList.toggle('long', !!pay.longPay);
+  hudEls.call.classList.toggle('rain', !!pay.rain);
   hudEls.call.classList.remove('hidden');
   SR.Audio.sfx('call');
 }
 function dismissCall(){ G.call = null; hudEls.call.classList.add('hidden'); G.callTimer = 9; }
 function acceptCall(){
   const c = G.call; if(!c) return;
-  G.delivery = {store:c.store, drop:c.drop, dist:c.dist, stage:'pickup', compliant:true, violations:0, cake:c.cake, deadline:null, late:false};
+  G.delivery = {store:c.store, drop:c.drop, dist:c.dist, stage:'pickup', compliant:true, violations:0, cake:c.cake, deadline:null, late:false, acceptT:nowT};
   G.call = null; hudEls.call.classList.add('hidden');
   toast('🛵 콜 수락! <b>' + c.store.name + '</b>로 픽업 출발' + (c.long ? ' · 🚀 장거리 고수익 콜!' : ''), 'gold');
   SR.Audio.sfx('ok');
@@ -2175,11 +2433,14 @@ function completeDelivery(){
   const sigOk = d.violations === 0;
   const sigPay = sigOk ? DL.signalBonus : 0;
   const boxMul = D.boxLevels[G.boxLv-1].mul;
-  const preTotal = pay.subtotal + sigPay;
+  const preTotal = pay.total + sigPay;
   const boxPay = Math.round(preTotal * (boxMul - 1) / 100) * 100;
-  const total = preTotal + boxPay;
+  const tip = rollTip(d, sigOk, pay.rain);          // 🙏 팁은 배달통 배수 밖 · 마지막에 가산
+  const total = preTotal + boxPay + tip;
+  const stars = reviewStars(d);
   G.cash += total;
   G.stats.deliveries++; G.stats.earned += total; if(d.cake && !d.late) G.stats.cake++;
+  ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total);
   questEvent('delivery'); if(d.store && d.store.spot) questEvent('hotplace');
   // 📺 전면 광고 피로도 카운터: "배달 완료" 성공 1건만 기록 (실패·오락실 직후는 기록/노출 안 함)
   if(SR.Ads && SR.Ads.noteDelivery) SR.Ads.noteDelivery();
@@ -2193,7 +2454,11 @@ function completeDelivery(){
         ? '<div class="row"><span>신호 준수 보너스</span><b>+' + U.won(sigPay) + '</b></div>'
         : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
     + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(pay.cakePay) + '</b></div>') : '')
-    + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '');
+    + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '')
+    + (pay.weatherPay > 0 ? '<div class="row"><span>🌧️ 폭우 할증 (+35%)</span><b>+' + U.won(pay.weatherPay) + '</b></div>' : '')
+    + (pay.peakPay > 0 ? '<div class="row"><span>⏰ 피크타임 할증 (+15%)</span><b>+' + U.won(pay.peakPay) + '</b></div>' : '')
+    + (tip > 0 ? '<div class="row plus"><span>🙏 고객 팁</span><b>+' + U.won(tip) + '</b></div>' : '')
+    + '<div class="row"><span>⭐ 고객 리뷰' + (d.violations > 0 ? ' (신호위반 ' + d.violations + '회)' : '') + (d.late ? ' (지연)' : '') + '</span><b>★' + stars.toFixed(1) + '</b></div>';
   $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(total);
   hudEls.receipt.classList.remove('hidden');
   G.receiptTimer = 8;
@@ -2210,6 +2475,14 @@ function completeDelivery(){
 function updateDelivery(dt, t){
   const d = G.delivery;
   if(!d || G.mode === 'interior'){ if(G.mode==='interior') W.setBeacon(null); return; }
+  // ⏰ v16 지연 취소: 수락 후 240초(폭우 180초) 초과 → 고객이 주문 취소 · 보상 0 · 평판 별점은 그대로
+  const cancelLimit = (W.moodCfg && W.moodCfg.rain === 1) ? D.ledger.cancelAfterSec.rain : D.ledger.cancelAfterSec.normal;
+  if(d.acceptT != null && t - d.acceptT > cancelLimit){
+    if(G.ledger) G.ledger.today.cancelled++;
+    toast('😤 고객이 주문을 취소했어요 · 배달이 늦어졌어요 (' + Math.round(cancelLimit) + '초 초과)', 'warn', 2800);
+    G.delivery = null; G.callTimer = 12; W.setBeacon(null);
+    saveProfile(); updateHUD(); return;
+  }
   const tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
   const cx = G.mode==='drive' ? G.pos.x : G.char.x, cz = G.mode==='drive' ? G.pos.z : G.char.z;
   const dist = U.dist(cx, cz, tx, tz);
@@ -2417,14 +2690,15 @@ function updateDrive(dt, t){
   const throttle = clamp(Math.max(ax.y, 0) + (input.accel?1:0) + (k.Space?0:0), 0, 1);
   const braking = input.brake || (k.KeyS && !k.KeyW) || k.Space ? 1 : 0;
   const steer = clamp(ax.x, -1, 1);
-  const baseMax = kind === 'scooter' ? D.scooterLevels[G.scooterLv-1].max : V.max;
   const accelRate = V.accel || 9.0, brakeRate = V.brake || 19, turnRate = V.turn || 2.0;
-  let maxS = baseMax * (G.buffs.cine > 0 ? 1.10 : 1) * (G.buffs.rest > 0 ? 1.05 : 1);
-  if(G.hunger <= 0) maxS *= 0.85;
-  if(G.energy <= 0) maxS *= 0.9;
+  // v16 — 비 오는 밤 빗길 물리 (최고속도 ×0.90 · 가속 ×0.92 · 제동 ×0.80 · 코너 ×0.88) · 좌표 이동은 그대로
+  const wet = !!(W.moodCfg && W.moodCfg.rain === 1);
+  const WK = D.ledger.wet;
+  let maxS = driveMaxSpeed(V);
+  if(wet) maxS *= WK.maxMul;
 
-  if(throttle > 0) G.speed += accelRate * throttle * dt;
-  if(braking) G.speed -= brakeRate * dt;
+  if(throttle > 0) G.speed += accelRate * (wet ? WK.accelMul : 1) * throttle * dt;
+  if(braking) G.speed -= brakeRate * (wet ? WK.brakeMul : 1) * dt;
   // drag
   G.speed -= G.speed * (kind === 'scooter' ? 0.5 : 0.42) * dt;
   if(throttle <= 0 && !braking){
@@ -2435,7 +2709,7 @@ function updateDrive(dt, t){
   if(Math.abs(G.speed) < 0.02) G.speed = 0;
 
   const ratio = clamp(Math.abs(G.speed) / (kind === 'super' ? 40 : kind === 'bike' ? 24 : 14), 0, 1.4);
-  const turn = turnRate * clamp(Math.abs(G.speed) / (kind === 'super' ? 8.5 : 5.5), 0, 1) * Math.sign(G.speed || 1);
+  const turn = turnRate * clamp(Math.abs(G.speed) / (kind === 'super' ? 8.5 : 5.5), 0, 1) * (wet ? WK.turnMul : 1) * Math.sign(G.speed || 1);
   G.pos.yaw -= steer * turn * dt;
   scooterSteerVisual = U.damp(scooterSteerVisual, steer, 8, dt);
 
@@ -2448,6 +2722,7 @@ function updateDrive(dt, t){
     if(pen > 0.03){ if(Math.abs(G.speed) > 4) SR.Audio.sfx('err'); G.speed *= 0.3; }
   }
   G.pos.x = o.x; G.pos.z = o.z;
+  ledgerAddKm(dt);   // v16 — 실시간 주행거리·기름값 누적
 
   // NPC 차 충돌
   G.carHitCool -= dt;
@@ -2500,7 +2775,9 @@ function updateDrive(dt, t){
   const leanT = scooterSteerVisual * (kind === 'super' ? 0.15 : 0.42) * clamp(Math.abs(G.speed)/11, 0, 1) + Math.sin(t*5.3) * 0.006 * spdN;
   G.leanVis = U.damp(G.leanVis || 0, leanT, 6.5, dt);
   const lean = G.leanVis;
-  vg.rotation.z = lean;
+  // v16 — 빗길 미끄머짐 체감: 위치는 그대로, 차체 롤만 살짝 기운다
+  G.slipVis = U.damp(G.slipVis || 0, (wet && steer !== 0) ? steer * 0.10 : 0, 5, dt);
+  vg.rotation.z = lean + (G.slipVis || 0);
   const accel = (G.speed - scooterPrevSpeed) / Math.max(dt, 0.001); scooterPrevSpeed = G.speed;
   vg.rotation.x = U.damp(vg.rotation.x, clamp(-accel * 0.0045, -0.05, 0.055) + Math.sin(t*13.0) * 0.003 * spdN, 7, dt);
   const refs = vg.userData.refs;
@@ -2599,8 +2876,7 @@ function updateFlight(dt, t){
   const wantDown = (input.down || k.ShiftLeft || k.ShiftRight) ? 1 : 0;
   const sY = surfY(G.pos.x, G.pos.z);
   if(G.alt < sY){ G.alt = sY; G.vSpeed = 0; }
-  let maxS = V.max * (G.buffs.cine > 0 ? 1.10 : 1) * (G.buffs.rest > 0 ? 1.05 : 1);
-  if(G.hunger <= 0) maxS *= 0.85; if(G.energy <= 0) maxS *= 0.9;
+  let maxS = driveMaxSpeed(V);   // v16 — 공용 최고속도 (헬기는 빗길 계수 없음)
   if(throttle > 0) G.speed += V.accel * throttle * dt;
   if(braking) G.speed -= V.brake * dt;
   G.speed -= G.speed * 0.45 * dt;
@@ -2631,6 +2907,7 @@ function updateFlight(dt, t){
   }
   G.pos.x = o.x; G.pos.z = o.z;
   G.pos.yaw = ((G.pos.yaw + Math.PI) % (Math.PI*2) + Math.PI*2) % (Math.PI*2) - Math.PI;
+  ledgerAddKm(dt);   // v16 — 헬기 주행거리도 가계부에 누적 (기름 1,200원/km)
 
   // 시각 반영
   for(const kk in VROOT) if(kk !== 'heli') VROOT[kk].visible = false;
@@ -2850,6 +3127,7 @@ function setupUI(){
   // HUD 버튼
   $('radarBtn').addEventListener('click', openNavSheet);
   $('bStocks').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openStocks(); });
+  if($('bLedger')) $('bLedger').addEventListener('click', ()=>{ SR.Audio.unlock(); openLedger(); });
   $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openElevator(); });
   if($('bInv')) $('bInv').addEventListener('click', ()=>{ SR.Audio.unlock(); openInventory(); });
   if($('bAttend')) $('bAttend').addEventListener('click', ()=>{ SR.Audio.unlock(); openAttendance(); });
@@ -3026,8 +3304,8 @@ function setupUI(){
     applyAudioSettings(); saveProfile();
     const lbl = $(k === 'bgmVol' ? 'vBgm' : 'vSfx'); if(lbl) lbl.textContent = Math.round(v) + '%';
   });
-  // 페이지 숨김 시 저장
-  const onHide = ()=>{ if(G.started) saveAll(); };
+  // 페이지 숨김 시 저장 (v16 — 초기화 직후 리로드 때 pagehide 저장으로 지운 키가 되살아나지 않게 _resetting 가드)
+  const onHide = ()=>{ if(G.started && !G._resetting) saveAll(); };
   document.addEventListener('visibilitychange', ()=>{ if(document.hidden) onHide(); });
   window.addEventListener('pagehide', onHide);
   window.addEventListener('blur', onHide);
@@ -3408,7 +3686,7 @@ function openSettings(){
   const mds = [['bluehour','🌃 블루아워'],['sunset','🌇 노을'],['rain','🌧️ 비 오는 밤']];
   h += '<div class="set-sec">🌙 힐링 무드 · 분위기</div><div class="set-row set-moods">'
     + mds.map(m=>'<button class="btn sm ' + (st.mood === m[0] ? 'gold' : 'ghost') + ' set-toggle" data-mood="' + m[0] + '" type="button">' + m[1] + '</button>').join('')
-    + '</div><div class="sr-hint" style="padding:0 4px 6px">노을 · 블루아워 · 비 오는 밤 분위기를 바꿔요. <b>비 오는 밤</b>에는 잔잔한 빗소리와 젖은 도로 반사가 함께 켜져요. 상단 작은 칩으로도 바로 전환할 수 있어요.</div>';
+    + '</div><div class="sr-hint" style="padding:0 4px 6px">노을 · 블루아워 · 비 오는 밤 분위기를 바꿔요. <b>비 오는 밤</b>에는 거리 물결과 빗소리, 그리고 <b>폭우 배달 할증 +35% · 빗길 감속</b>이 함께 켜져요. 상단 작은 칩으로도 바로 전환할 수 있어요.</div>';
   h += '<div class="set-row"><span class="sr-ic">🧘</span><span class="sr-tx"><b>힐링 뷰 (클린 드라이브)</b><i>정보 카드·아이콘 레일을 숨기고 더 넓고 낮은 영화 같은 화각으로 서울 밤거리를 감상해요</i></span>'
     + '<button class="btn sm ' + (G.healView ? 'gold' : 'ghost') + ' set-toggle" data-heal="toggle" type="button">' + (G.healView ? 'ON' : 'OFF') + '</button></div>';
   // 📮 v15 오늘의 힐링 엽서 (구역별 힐링 스팟 4곳 — 멈춰 설 때 한 줄 기록)
@@ -3450,6 +3728,7 @@ function openSettings(){
   openSheet('⚙️ 설정 · 옵션', h, 'settings');
 }
 function resetAllData(){
+  G._resetting = true; G.started = false;   // v16 — location.reload() 직전 pagehide 저장(saveAll)이 지운 sr3d.* 키를 되살리지 않도록
   try{
     const keys = [];
     for(let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if(k && k.indexOf('sr3d.') === 0) keys.push(k); }
@@ -3522,7 +3801,7 @@ function setMood(id, announce){
   if(G.sheetId === 'settings') openSettings();
   if(announce){
     SR.Audio.sfx('ok');
-    const sub = id === 'rain' ? ' · 잔잔한 빗소리와 젖은 밤거리' : (id === 'sunset' ? ' · 따뜻한 노을빛 드라이브' : ' · 차분한 서울 저녁 공기');
+    const sub = id === 'rain' ? ' · 잔잔한 빗소리와 젖은 밤거리 · 폭우 할증 +35%' : (id === 'sunset' ? ' · 따뜻한 노을빛 드라이브' : ' · 차분한 서울 저녁 공기');
     toast(M.icon + ' <b>' + M.name + '</b> 무드' + sub, 'gold', 2200);
   }
 }
@@ -3783,7 +4062,7 @@ function frame(ms){
 
   // 경제/시간
   if(!G.fading){
-    G.timeMin += dt * D.timeScale; if(G.timeMin >= 1440){ G.timeMin -= 1440; G.day++; }
+    G.timeMin += dt * D.timeScale; if(G.timeMin >= 1440){ G.timeMin -= 1440; G.day++; settleLedgerDay(G.day); }
     let hDecay = 0.07, eDecay = 0.045;
     if(G.buffs.cine > 0) eDecay *= 0.5;
     if(G.buffs.meal > 0){ hDecay *= 0.5; eDecay *= 0.5; }
@@ -3924,6 +4203,8 @@ function boot(){
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
+    openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
+    rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     healSpots:D.healSpots, updateHealSpots:updateHealSpots, claimHealSpot:claimHealSpot,
     openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
     openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
