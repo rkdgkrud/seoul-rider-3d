@@ -53,7 +53,7 @@ jobs:
       - name: Android SDK 패키지 설치 (targetSdk 37)
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37"
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: 웹 에셋 스테이징 (www/)
         run: bash scripts/stage-web.sh
