@@ -1062,3 +1062,30 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .hud-right{gap:5px;}
 .hud-btns{gap:1px;}
 .hbtn{width:30px; height:30px;}
+
+/* ============ v18 내 집 마련 계단 · 순자산 마일스톤 ============ */
+.home-card .h-price-sm{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; font-weight:700; color:var(--gold); white-space:nowrap;}
+.home-card .h-price-sm.muted{font-family:inherit; font-size:11px; font-weight:600; color:var(--muted);}
+.hs-list{display:flex; flex-direction:column; margin-top:2px;}
+.hs-row{display:flex; align-items:center; gap:6px; font-size:11px; padding:6px 2px; border-top:1px dashed rgba(255,255,255,.1);}
+.hs-k{flex:0 0 42px; font-weight:800; color:var(--muted); white-space:nowrap; font-size:10.5px;}
+.hs-s{flex:1; min-width:0; line-height:1.35; word-break:keep-all;}
+.hs-s b{display:block; font-size:11px; color:var(--txt); font-weight:700;}
+.hs-s i{font-style:normal; font-size:10px; color:var(--muted);}
+.hs-row.off{opacity:.45;}
+.hs-row.on .hs-k{color:var(--gold);}
+.hs-on{font-size:10px; font-weight:800; color:var(--gold); white-space:nowrap;}
+.hs-row .btn{min-height:36px; flex:0 0 auto; white-space:nowrap; padding:0 9px; font-size:11px;}
+.home-card .h-btns{flex-wrap:wrap;}
+.home-card .h-btns .btn.refund{flex:1 1 100%; color:#ffc2cb; border-color:rgba(255,90,110,.35);}
+.home-card .h-btns .btn.refund.armed{background:rgba(255,90,110,.2); color:#ffe1e5; border-color:rgba(255,90,110,.7);}
+.lg-hnote{font-size:10px; color:var(--muted); line-height:1.45; padding:0 6px 2px; word-break:keep-all;}
+.lg-nw .lg-net{margin-top:0; padding-top:2px; border-top:0;}
+.lg-nw-parts{font-size:10.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
+.lg-nw-peak{font-size:10px; color:#bfeff5; font-weight:600;}
+.lg-ms{font-size:11px; color:var(--muted); padding-top:5px; border-top:1px dashed rgba(255,255,255,.1); display:flex; flex-direction:column; gap:3px;}
+.lg-ms small{font-size:9.5px; color:var(--muted); opacity:.8;}
+.lg-ms-bar{height:6px; border-radius:4px; background:rgba(255,255,255,.08); overflow:hidden;}
+.lg-ms-bar i{display:block; height:100%; background:linear-gradient(90deg,#ffd166,#ffa94d); border-radius:4px;}
+.lg-ms.done{color:#ffe8b0;}
+.lg-ms.done small{color:#ffe8b0; opacity:.75;}

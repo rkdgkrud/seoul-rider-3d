@@ -33,7 +33,7 @@ const G = SR.G = {
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
-  ledger:null,
+  ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -149,6 +149,46 @@ function loadState(){
     // 날짜 점프 방어: 저장된 day가 지금 게임 날짜와 다르면 현재 날짜로 맞춘다(기록은 유지)
     G.ledger = {v:1, day:G.day, today:today, history:history, unseen:unseen};
   }
+  // 🏠 v18 내 집 마련 계단 (sr3d.housing v1) — 구세이브(homes 배열) 자가 마이그레이션
+  {
+    const hs = S.get('housing', null);
+    const entries = {}; let peak = 0; const reached = {};
+    if(hs && typeof hs === 'object' && hs.entries && typeof hs.entries === 'object'){
+      for(const id of Object.keys(hs.entries)){
+        const hm = D.homes.find(x => x.id === id), r = hs.entries[id];
+        if(!hm || !r || typeof r !== 'object') continue;
+        const stage = (r.stage === 'monthly' || r.stage === 'jeonse' || r.stage === 'own') ? r.stage : null;
+        if(!stage || !hm.stages || !hm.stages[stage]) continue;
+        const stg = hm.stages[stage];
+        let deposit = Math.max(0, Math.round(Number(r.deposit) || 0));
+        if(!deposit && stage !== 'own') deposit = stg.deposit || 0;
+        const lp = (r.loan && typeof r.loan === 'object') ? r.loan : null;
+        entries[id] = {
+          stage: stage, deposit: deposit,
+          loan: {p: Math.max(0, Math.round(Number(lp && lp.p) || 0)), rate: (Number(lp && lp.rate) > 0 ? Number(lp.rate) : D.housing2.loanRate)},
+          tax: Math.max(0, Math.round(Number(r.tax) || 0)),
+          sinceDay: (Number.isFinite(Number(r.sinceDay)) ? Math.round(Number(r.sinceDay)) : G.day)
+        };
+      }
+      peak = Math.max(0, Math.round(Number(hs.peak) || 0));
+      if(hs.reached && typeof hs.reached === 'object'){
+        for(const k of Object.keys(hs.reached)){
+          if(D.housing2.milestones.some(m => String(m.v) === String(k))) reached[k] = hs.reached[k];
+        }
+      }
+    }
+    if(!hs){                                   // 구세이브: 기존에 구매한 집은 그대로 자가로 인정
+      for(const id of (Array.isArray(G.homes) ? G.homes : [])){
+        const hm = D.homes.find(x => x.id === id); if(!hm || !hm.stages || !hm.stages.own) continue;
+        entries[id] = {stage:'own', deposit:0, loan:{p:0, rate:D.housing2.loanRate}, tax:0, sinceDay:G.day};
+      }
+    }
+    G.housing = entries;
+    G.housingMeta = {peak: peak, reached: reached};
+    syncHomes();
+    if(!G.homeId || !G.housing[G.homeId]) G.homeId = Object.keys(G.housing)[0] || null;
+    try { const nw0 = netWorth(); if(nw0 > G.housingMeta.peak) G.housingMeta.peak = nw0; } catch(e){}
+  }
   G.stats.spent = (G.stats.spent || 0);
   G.stats.net = (G.stats.net || 0);
 }
@@ -181,6 +221,10 @@ function saveProfile(){
     S.set('ledger', {v:1, day:G.ledger.day, unseen:(G.ledger.unseen == null ? null : G.ledger.unseen),
       today:Object.assign({}, t, {kmRaw:Math.round((t.kmRaw||0)*10)/10, fuelRaw:Math.round((t.fuelRaw||0)*10)/10}),
       history:G.ledger.history});
+  }
+  // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1)
+  if(G.housing){
+    S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -899,53 +943,171 @@ function openOrderSheet(tableIdx){
   G.orderTable = tableIdx;
 }
 
-/* ============ 시트: 부동산 · 내 집 ============ */
+/* ============ 시트: 부동산 · 내 집 (v18 내 집 마련 계단) ============ */
+/* ---- v18 내 집 마련 계단 · 순자산 마일스톤 헬퍼 ---- */
+function loanRateNow(){
+  let add = 0;
+  try { if(typeof newsFx === 'function') add = (newsFx().loanRateAdd || 0); } catch(e){}
+  return D.housing2.loanRate + add;
+}
+function homeStageCost(homeId, stage){
+  const hm = D.homes.find(x => x.id === homeId), st = hm && hm.stages && hm.stages[stage];
+  if(!st) return null;
+  if(stage === 'monthly') return {stage:stage, due: st.deposit, deposit: st.deposit, loan: 0, tax: 0, rent: st.rent, mgmt: st.mgmt};
+  if(stage === 'jeonse')  return {stage:stage, due: st.deposit, deposit: st.deposit, loan: 0, tax: 0, rent: 0, mgmt: st.mgmt};
+  const loan = Math.floor(st.price * D.housing2.ltv);
+  const tax = r100(st.price * D.housing2.acqTax);
+  return {stage:stage, due: st.price - loan + tax, deposit: 0, loan: loan, tax: tax, rent: 0, mgmt: st.mgmt, price: st.price};
+}
+function syncHomes(){ G.homes = Object.keys(G.housing || {}); }
+function housingRefundAmount(homeId){             // 해지/매도 시 돌려받는 금액 (보증금 또는 매도차익)
+  const rec = G.housing && G.housing[homeId]; if(!rec) return 0;
+  const hm = D.homes.find(x => x.id === homeId);
+  if(rec.stage === 'own' && hm && hm.stages && hm.stages.own){
+    return Math.max(0, r100(hm.stages.own.price * (1 - D.housing2.sellFee)) - (rec.loan ? rec.loan.p : 0));
+  }
+  return rec.deposit || 0;
+}
+function housingRefund(homeId, silent){          // 계약 해지/매도 — 보증금 환급 · 자가 매도차익
+  const rec = G.housing[homeId]; if(!rec) return 0;
+  const hm = D.homes.find(x => x.id === homeId);
+  const back = housingRefundAmount(homeId);
+  delete G.housing[homeId];
+  G.cash += back;
+  if(G.homeId === homeId){ G.homeId = Object.keys(G.housing)[0] || null; }
+  syncHomes(); saveProfile(); updateHUD();
+  if(!silent){
+    toast('🏠 계약 정리 · <b>' + hm.name + '</b> · 환급 ' + U.won(back), 'gold', 2600);
+    SR.Audio.sfx('cash'); haptic(20);
+    try { checkMilestones(); } catch(e){}
+  }
+  return back;
+}
+function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전액 현금
+  const hm = D.homes.find(x => x.id === homeId); const cost = homeStageCost(homeId, stage);
+  if(!hm || !cost) return false;
+  const prev = G.housing[homeId] || null;
+  let loan = cost.loan, due = cost.due;
+  if(stage === 'own' && opt && opt.cash){ loan = 0; due = cost.price + cost.tax; }
+  const back = prev ? housingRefundAmount(homeId) : 0;   // 같은 집 갈아타기 → 이전 계약 환급분을 보탠다
+  if(G.cash + back < due){ toast('💸 현금이 부족해요 · ' + U.won(due - G.cash - back) + ' 부족', 'warn', 2600); SR.Audio.sfx('err'); return false; }
+  if(prev) housingRefund(homeId, true);                  // 이전 계약 먼저 정리
+  G.cash -= due;
+  G.housing[homeId] = {stage:stage, deposit: cost.deposit, loan:{p:loan, rate:D.housing2.loanRate}, tax: cost.tax, sinceDay: G.day};
+  G.homeId = homeId; syncHomes(); saveProfile(); updateHUD();
+  SR.Audio.sfx('cash'); SR.Audio.sfx('buy'); haptic(25);
+  const nm = {monthly:'월세', jeonse:'전세', own:'자가'}[stage];
+  toast('🏠 <b>' + hm.name + '</b> ' + nm + ' 계약 완료!' + (stage === 'own' && loan ? ' <small>대출 ' + U.won(loan) + ' · 월 이자 ' + U.won(Math.round(loan * loanRateNow() / 12)) + '</small>' : ''), 'gold', 3200);
+  setTimeout(() => { try { checkMilestones(); } catch(e){} }, 60);
+  refreshHousingSheet();
+  return true;
+}
+function refreshHousingSheet(){
+  if(G.sheetId === 'homes') openHomes();
+  else if(G.sheetId === 'myhome') openMyHome();
+  else if(G.sheetId === 'inventory') openInventory();
+}
+function netWorthParts(){                        // 현금 + 주식 평가금 + 보증금 + 자가(대출 차감) = 순자산
+  let cash = Math.round(G.cash), stocks = 0, deposits = 0, homeEquity = 0, loan = 0;
+  for(const d of D.stocks){ const s = G.stocks[d.id]; if(s) stocks += Math.round((s.q || 0) * s.p); }
+  for(const id in (G.housing || {})){
+    const r = G.housing[id], hm = D.homes.find(x => x.id === id);
+    deposits += r.deposit || 0;
+    if(r.stage === 'own' && hm && hm.stages && hm.stages.own){
+      homeEquity += hm.stages.own.price;
+      loan += (r.loan ? r.loan.p : 0);
+    }
+  }
+  return {cash:cash, stocks:stocks, deposits:deposits, homeEquity:homeEquity, loan:loan,
+          total: cash + stocks + deposits + homeEquity - loan};
+}
+function netWorth(){ return netWorthParts().total; }
+function checkMilestones(){
+  if(!G.housingMeta || !G.housing) return;
+  const nw = netWorth(), HM = G.housingMeta;
+  if(!HM.reached) HM.reached = {};
+  let changed = false;
+  if(nw > (HM.peak || 0)){ HM.peak = nw; changed = true; }
+  for(const m of D.housing2.milestones){
+    if(!HM.reached[m.v] && nw >= m.v){
+      HM.reached[m.v] = G.day;
+      changed = true;
+      toast('🏆 순자산 <b>' + m.name + '</b> 달성!<br><small>' + m.sub + ' · Day ' + G.day + '</small>', 'gold', 3600);
+      SR.Audio.sfx('complete'); haptic(30);
+    }
+  }
+  if(changed) saveProfile();
+}
+function homeStageRow(hm, key, label, stg){
+  const cur = G.housing[hm.id] || null;
+  const on = !!cur && cur.stage === key;
+  const here = on && G.homeId === hm.id;
+  if(!stg) return '<div class="hs-row off"><span class="hs-k">' + label + '</span><span class="hs-s">— 이 집은 ' + (key === 'monthly' ? '월세' : key === 'jeonse' ? '전세' : '매매') + '가 없어요</span></div>';
+  const c = homeStageCost(hm.id, key);
+  const rate = loanRateNow();
+  const loanInt = key === 'own' ? Math.round(c.loan * rate / 12) : 0;
+  const daily = r100(((key === 'monthly' ? stg.rent : 0) + stg.mgmt + loanInt) / 30);
+  const equity = c.due - (c.tax || 0);
+  const desc = key === 'monthly' ? ('보증금 ' + U.won(stg.deposit) + ' · 월 ' + U.won(stg.rent) + ' + 관리비 ' + U.won(stg.mgmt))
+             : key === 'jeonse' ? ('보증금 ' + U.won(stg.deposit) + ' · 관리비 ' + U.won(stg.mgmt) + '/월')
+             : ('매매 ' + U.won(stg.price) + ' · 대출 60% ' + U.won(c.loan) + ' · 자기자본 ' + U.won(equity) + ' + 취득세 ' + U.won(c.tax));
+  const poor = G.cash + (cur ? housingRefundAmount(hm.id) : 0) < c.due;
+  return '<div class="hs-row' + (on ? ' on' : '') + '"><span class="hs-k">' + label + '</span><span class="hs-s"><b>' + desc + '</b>'
+    + '<i>일 ' + U.won(daily) + (key === 'own' ? ' · 대출이자 ' + U.won(loanInt) + '/월 포함' : '') + '</i></span>'
+    + (on ? '<span class="hs-on">' + (here ? '거주 중' : '계약 중') + '</span>'
+          : '<button class="btn sm ' + (key === 'own' ? 'buy' : key === 'jeonse' ? 'cyan' : 'mint') + '" data-home-stage="' + hm.id + ':' + key + '"' + (poor ? ' disabled' : '') + '>' + (poor ? '현금 부족' : (key === 'monthly' ? '월세 입주' : key === 'jeonse' ? '전세 입주' : '매수')) + '</button>')
+    + '</div>';
+}
 function homeCard(hm){
-  const owned = G.homes.includes(hm.id), cur = G.homeId === hm.id;
-  const afford = G.cash >= hm.price;
-  const need = hm.price - G.cash;
+  const cur = G.housing[hm.id] || null;
+  const here = !!cur && G.homeId === hm.id;
   const desc = hm.spec.split('·').slice(1).join('·').trim() || hm.spec;
-  const badge = cur ? '<span class="hbadge cur">거주 중</span>'
-    : owned ? '<span class="hbadge owned">보유</span>'
-    : afford ? '<span class="hbadge ok">지금 구매 가능</span>'
-    : '<span class="hbadge no">' + U.won(need) + ' 부족</span>';
+  const badge = here ? '<span class="hbadge cur">거주 중</span>'
+    : cur ? '<span class="hbadge owned">' + ({monthly:'월세', jeonse:'전세', own:'자가'}[cur.stage] || '계약') + ' 계약 중</span>'
+    : '<span class="hbadge no">미계약</span>';
+  const hd = cur ? housingDailyFor(hm.id) : null;
+  const right = cur && hd ? '<span class="h-price-sm' + (here ? '' : ' muted') + '">일 ' + U.won(hd.daily) + '</span>' : '<span class="h-price-sm muted">입주 전</span>';
   let btns = '';
-  if(owned){
-    btns += '<button class="btn ' + (cur ? 'gold' : 'mint') + '" data-home-enter="' + hm.id + '">🚪 내 집 들어가기</button>';
-    if(!cur) btns += '<button class="btn ghost" data-home-set="' + hm.id + '">🏠 거주지로 설정</button>';
+  if(cur){
+    btns += '<button class="btn ' + (here ? 'gold' : 'mint') + '" data-home-enter="' + hm.id + '">🚪 내 집 들어가기</button>';
+    if(!here) btns += '<button class="btn ghost" data-home-set="' + hm.id + '">🏠 거주지로 설정</button>';
+    const armed = cur.stage === 'own' && G.refundArm === hm.id;
+    btns += '<button class="btn ghost refund' + (armed ? ' armed' : '') + '" data-home-refund="' + hm.id + '">' + (armed ? '⚠️ 정말 매도할까요?' : (cur.stage === 'own' ? '↩ 매도 · 환급 ' : '↩ 해지 · 환급 ') + U.won(housingRefundAmount(hm.id))) + '</button>';
   } else {
-    btns += '<button class="btn buy" data-home-buy="' + hm.id + '"' + (afford ? '' : ' disabled') + '>💰 ' + U.won(hm.price) + ' 구매하기</button>';
     btns += '<button class="btn ghost" data-home-preview="' + hm.id + '">🏠 모델하우스 보기</button>';
   }
-  return '<div class="home-card' + (cur?' current':owned?' owned':'') + '">'
+  const restChip = (hm.restBonus || 0) > 0 ? '<span class="hchip">🛏 수면 버프 +' + hm.restBonus + '초</span>' : '';
+  return '<div class="home-card' + (here ? ' current' : cur ? ' owned' : '') + '">'
     + '<div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0">'
     + '<div class="h-nm">' + hm.name + ' ' + badge + '</div>'
     + '<div class="h-spec">' + hm.pyeong + ' · ' + desc + '</div></div>'
-    + '<div class="h-price">' + (owned ? '보유' : U.won(hm.price)) + '</div></div>'
-    + '<div class="h-chips"><span class="hchip">' + hm.view + '</span><span class="hchip">🛏 ' + hm.buff + '</span>'
+    + '<div class="h-price">' + right + '</div></div>'
+    + '<div class="h-chips"><span class="hchip">' + hm.view + '</span><span class="hchip">🛏 ' + hm.buff + '</span>' + restChip
     + (hm.tags||[]).map(t=>'<span class="htag">#' + t + '</span>').join('') + '</div>'
+    + '<div class="hs-list">' + homeStageRow(hm, 'monthly', '① 월세', hm.stages && hm.stages.monthly) + homeStageRow(hm, 'jeonse', '② 전세', hm.stages && hm.stages.jeonse) + homeStageRow(hm, 'own', '③ 자가', hm.stages && hm.stages.own) + '</div>'
     + '<div class="h-btns">' + btns + '</div></div>';
 }
 function openHomes(){
-  const owned = G.homes.length;
-  let h = '<div class="realty-top"><div><b>현금 ' + U.won(G.cash) + '</b><span>보유 ' + owned + '/' + D.homes.length + '채</span></div>'
-    + '<div class="realty-hint">🏢 한빛부동산 · 구매하면 바로 입주!</div></div>';
+  const owned = G.homes.length, nwp = netWorthParts();
+  let h = '<div class="realty-top"><div><b>현금 ' + U.won(G.cash) + '</b><span>순자산 ' + U.won(nwp.total) + ' · 보유 ' + owned + '/' + D.homes.length + '채</span></div>'
+    + '<div class="realty-hint">🏢 한빛부동산 · 월세 → 전세 → 자가, 한 계단씩!</div></div>';
   h += '<div class="sec-title">매물 5곳 — 고시원부터 성수 트리마제까지</div>';
   for(const hm of D.homes) h += homeCard(hm);
-  h += '<div class="note">🏠 보유한 집은 실제 3D 인테리어로 들어가 <b>🪞 거울</b>로 내 얼굴·옷을 확인하고, 침대에서 <b>휴식</b>하면 기력이 100까지 회복되고 아침이 돼요. 구매 전에도 <b>모델하우스 보기</b>로 모든 집을 미리 구경할 수 있어요.</div>';
+  h += '<div class="note">🏠 같은 집에서 월세 → 전세 → 자가로 갈아탈 때는 이전 보증금이 환급되어 새 계약에 보태져요. 전세·자가는 월세 0 — 관리비와 대출이자(연 4.2% · 60% 대출)만 나가요. 보유 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 차고, 집 등급·계약 단계마다 <b>수면 속도 버프</b>가 길어져요. 구매 전에도 <b>모델하우스 보기</b>로 미리 구경할 수 있어요.</div>';
   openSheet('🏢 한빛부동산', h, 'homes');
 }
 function openMyHome(){
   const cur = G.homes.includes(G.homeId) ? G.homeId : G.homes[0];
-  let h = '<div class="realty-top"><div><b>내 집 ' + G.homes.length + '채</b><span>현금 ' + U.won(G.cash) + '</span></div>'
-    + '<div class="realty-hint">🏠 들어가고 싶은 집을 고르세요</div></div>';
+  const nwp = netWorthParts();
+  let h = '<div class="realty-top"><div><b>내 집 ' + G.homes.length + '채</b><span>현금 ' + U.won(G.cash) + ' · 순자산 ' + U.won(nwp.total) + '</span></div>'
+    + '<div class="realty-hint">🏠 들어가고 싶은 집을 고르거나 다음 계단으로 올라가세요</div></div>';
   if(cur){
     const ch = D.homes.find(x=>x.id===cur);
     h += '<button class="btn gold big" data-home-enter="' + cur + '">🚪 ' + ch.ic + ' ' + ch.name + ' 바로 입장</button>';
   }
-  h += '<div class="sec-title">보유한 집</div>';
+  h += '<div class="sec-title">계약 중인 집</div>';
   for(const hm of D.homes) if(G.homes.includes(hm.id)) h += homeCard(hm);
-  h += '<div class="h-more"><button class="btn cyan" data-home-sheet="1">🏢 한빛부동산 매물 보기 · 새 집 사기</button></div>';
+  h += '<div class="h-more"><button class="btn cyan" data-home-sheet="1">🏢 한빛부동산 매물 보기 · 다음 계단</button></div>';
   openSheet('🏠 내 집', h, 'myhome');
 }
 /* 🏠 바로가기: 보유 집이 없으면 매물 시트 바로열기, 있으면 내 집 선택·입장 시트 */
@@ -970,7 +1132,7 @@ function enterHome(homeId, owned){
   meta.scene.add(charG);
   enterInteriorCommon(meta);
   closeSheet();
-  toast((owned ? '🏠 ' : '🏡 모델하우스 · ') + D.homes.find(x=>x.id===homeId).name + (owned ? ' 입장!' : ' 구경 중 (휴식은 구매 후)'), owned ? 'good' : 'gold');
+  toast((owned ? '🏠 ' : '🏡 모델하우스 · ') + D.homes.find(x=>x.id===homeId).name + (owned ? ' 입장!' : ' 구경 중 (휴식은 계약 후)'), owned ? 'good' : 'gold');
 }
 
 /* ============ 시트: 주식 ============ */
@@ -1168,6 +1330,7 @@ function tickStocks(){
     }
   }
   saveAllStocks();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
 }
 
 /* ============ 모드 전환 ============ */
@@ -1345,14 +1508,19 @@ function restAtHome(){
   fade.classList.add('on');
   SR.Audio.sfx('chime');
   setTimeout(()=>{
+    // v18 — 집 등급(restBonus)·계약 단계(전세 +60 · 자가 +120)만큼 수면 속도 버프가 길어져요
+    const rec = G.housing && G.housing[a.homeId];
+    const hm = D.homes.find(x => x.id === a.homeId);
+    const stageAdd = (rec && rec.stage === 'jeonse') ? 60 : (rec && rec.stage === 'own') ? 120 : 0;
+    const buff = 300 + stageAdd + ((hm && hm.restBonus) || 0);
     G.energy = 100; G.hunger = clamp(G.hunger + 12, 0, 100);
-    G.buffs.rest = 300; G.timeMin = 8*60; G.day += 1;
+    G.buffs.rest = buff; G.timeMin = 8*60; G.day += 1;
     settleLedgerDay(G.day);
     saveProfile();
     setTimeout(()=>{
       fade.classList.remove('on');
       G.fading = false;
-      toast('🌅 푹 잤다! 기력 100 · 5분간 이동속도 +5%', 'good', 3200);
+      toast('🌅 푹 잤다! 기력 100 · ' + Math.round(buff / 60) + '분간 이동속도 +5%', 'good', 3200);
     }, 900);
   }, 1100);
 }
@@ -1954,33 +2122,37 @@ function invFurnHtml(){
   return h;
 }
 function invHomeHtml(){
-  const owned = D.homes.filter(hm=>G.homes.includes(hm.id));
+  const owned = D.homes.filter(hm=>G.housing && G.housing[hm.id]);
   let h = '';
   if(!owned.length){
-    h += '<div class="look-hero inv-sub-hero"><div class="lh-nm">🏠 아직 내 집이 없어요</div><div class="lh-sub">한빛부동산에서 고시원부터 성수 트리마제 펜트하우스까지 구매할 수 있어요.</div></div>'
+    h += '<div class="look-hero inv-sub-hero"><div class="lh-nm">🏠 아직 내 집이 없어요</div><div class="lh-sub">한빛부동산에서 고시원 월세부터 성수 트리마제 자가까지 — 월세 → 전세 → 자가 계단으로 올라갈 수 있어요.</div></div>'
       + '<button class="btn cyan big" data-inv-goto="homes">🏢 한빛부동산 가기 · 매물 보기</button>';
   } else {
-    const curId = G.homes.includes(G.homeId) ? G.homeId : G.homes[0];
+    const curId = (G.housing && G.housing[G.homeId]) ? G.homeId : Object.keys(G.housing)[0];
     const ch = D.homes.find(x=>x.id === curId) || owned[0];
     h += '<div class="inv-cta"><button class="btn gold big" data-inv-enter="' + curId + '">🏠 ' + ch.ic + ' ' + ch.name + '으로 이동</button></div>';
-    h += '<div class="sec-title">🏠 보유한 집 · ' + owned.length + '/' + D.homes.length + '채</div>';
+    h += '<div class="sec-title">🏠 계약 중인 집 · ' + owned.length + '/' + D.homes.length + '채</div>';
     for(const hm of owned){
-      const cur = hm.id === G.homeId;
+      const r = G.housing[hm.id] || {};
+      const cur = hm.id === curId;
       const desc = hm.spec.split('·').slice(1).join('·').trim() || hm.spec;
-      h += '<div class="home-card' + (cur ? ' current' : ' owned') + '" style="margin-bottom:8px"><div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0"><div class="h-nm">' + hm.name + (cur ? ' <span class="hbadge cur">거주 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="h-spec">' + hm.pyeong + ' · ' + desc + '</div></div><div class="h-price">' + hm.pyeong + '</div></div>'
+      const hd = housingDailyFor(hm.id) || {daily:0, stageName:''};
+      h += '<div class="home-card' + (cur ? ' current' : ' owned') + '" style="margin-bottom:8px"><div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0"><div class="h-nm">' + hm.name + (cur ? ' <span class="hbadge cur">거주 중</span>' : ' <span class="hbadge owned">계약 중</span>') + ' <span class="hchip">' + hd.stageName + '</span></div><div class="h-spec">' + hm.pyeong + ' · ' + desc + '</div></div><div class="h-price"><span class="h-price-sm">일 ' + U.won(hd.daily) + '</span></div></div>'
         + '<div class="h-btns"><button class="btn ' + (cur ? 'gold' : 'mint') + '" data-inv-enter="' + hm.id + '">🏠 내 집 이동</button>' + (cur ? '' : '<button class="btn ghost" data-home-set="' + hm.id + '">거주지로 설정</button>') + '</div></div>';
     }
   }
-  const un = D.homes.filter(hm=>!G.homes.includes(hm.id));
+  const un = D.homes.filter(hm=>!(G.housing && G.housing[hm.id]));
   if(un.length){
-    h += '<div class="sec-title">🛒 아직 없는 집 · 미보유</div><div class="inv-grid">';
+    h += '<div class="sec-title">🛒 아직 계약 전인 집 · 미보유</div><div class="inv-grid">';
     for(const hm of un){
+      const ownP = hm.stages && hm.stages.own ? hm.stages.own.price : null;
+      const fromP = ownP || (hm.stages && hm.stages.jeonse ? hm.stages.jeonse.deposit : (hm.stages && hm.stages.monthly ? hm.stages.monthly.deposit : 0));
       h += '<div class="inv-card"><div class="ic-card-top"><span class="ic-emoji">' + hm.ic + '</span><span class="ic-name">' + hm.name + '</span></div>'
-        + '<div class="ic-sub">' + hm.pyeong + ' · ' + hm.view + '</div><div class="ic-row"><b class="ic-price">' + U.won(hm.price) + '</b><button class="btn sm cyan" data-inv-goto="homes">🏢 부동산 가기</button></div></div>';
+        + '<div class="ic-sub">' + hm.pyeong + ' · ' + hm.view + '</div><div class="ic-row"><b class="ic-price">' + (ownP ? '매매 ' + U.won(ownP) : '보증금 ' + U.won(fromP)) + '</b><button class="btn sm cyan" data-inv-goto="homes">🏢 부동산 가기</button></div></div>';
     }
     h += '</div>';
   }
-  h += '<div class="note">💡 내 집에 들어가면 침대에서 휴식(기력 100 회복)하고 거울로 내 얼굴·옷을 확인할 수 있어요. 보유 가구는 <b>🛋️ 내 가구</b> 탭에서 배치/치우기를 바꿀 수 있어요.</div>';
+  h += '<div class="note">💡 내 집에 들어가면 침대에서 휴식(기력 100 회복 · 계약 단계·집 등급만큼 속도 버프 연장)하고 거울로 내 얼굴·옷을 확인할 수 있어요. 보유 가구는 <b>🛋️ 내 가구</b> 탭에서 배치/치우기를 바꿀 수 있어요.</div>';
   return h;
 }
 function openInventory(tab){
@@ -2258,12 +2430,32 @@ function ledgerBlankToday(){
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
-/* 주거비 일할(日割) — v18 월세→전세→자가는 이 함수 한 곳만 바꾸면 된다 */
+/* 주거비 일할(日割) — v18: 월세 + 관리비 + 전세/자가 대출이자 (연 4.2% + 금리 속보) */
+function housingDailyFor(homeId){
+  const rec = G.housing && G.housing[homeId]; if(!rec) return null;
+  const hm = D.homes.find(x => x.id === homeId);
+  const st = (hm && hm.stages && hm.stages[rec.stage]) || {};
+  const rent = rec.stage === 'monthly' ? (st.rent || 0) : 0;
+  const mgmt = st.mgmt || 0;
+  const rate = loanRateNow();
+  const loanInt = (rec.loan && rec.loan.p > 0) ? Math.round(rec.loan.p * rate / 12) : 0;   // 월 이자
+  const daily = r100((rent + mgmt + loanInt) / 30);
+  return {id:homeId, name:hm ? hm.name : homeId, stage:rec.stage,
+    stageName:{monthly:'월세', jeonse:'전세', own:'자가'}[rec.stage] || rec.stage,
+    daily:daily, rent:rent, mgmt:mgmt, loanInt:loanInt, rate:rate};
+}
 function housingDaily(){
-  const L = D.ledger;
-  const id = (G.homeId && L.housing[G.homeId]) ? G.homeId : 'none';
-  const h = L.housing[id];
-  return { id:id, name:h.name, daily:r100((h.rent + h.mgmt) / 30) };
+  const hd = (G.homeId && G.housing && G.housing[G.homeId]) ? housingDailyFor(G.homeId) : null;
+  if(hd) return hd;
+  const h = D.ledger.housing.none;                  // 무주택 = 고시원 임시 숙소 일박
+  return {id:'none', name:h.name, stage:'none', stageName:'임시 숙소', daily:r100((h.rent + h.mgmt) / 30), rent:h.rent, mgmt:h.mgmt, loanInt:0, rate:D.housing2.loanRate};
+}
+function housingBreakdownText(){
+  const hd = housingDaily(), rec = (G.housing && G.housing[hd.id]) || {};
+  if(hd.stage === 'none') return '무주택 · 임시 숙소 월세 ' + U.won(hd.rent) + ' + 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일';
+  if(hd.stage === 'monthly') return '월세 ' + U.won(hd.rent) + ' + 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일';
+  if(hd.stage === 'jeonse') return '전세 보증금 ' + U.won(rec.deposit || 0) + ' · 월세 0 — 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일';
+  return '자가 · 월세 0 — 관리비 ' + U.won(hd.mgmt) + ' + 대출이자 ' + U.won(hd.loanInt) + ' (대출 ' + U.won(rec.loan ? rec.loan.p : 0) + ' · 연 ' + (hd.rate * 100).toFixed(1) + '% ÷ 12) ÷ 30일';
 }
 /* 오늘 원시 누적값 → 매출·현실 비용 4줄·진짜 순수익 (시트 열 때마다 미리보기, 정산 때 같은 함수 사용) */
 function ledgerTotals(t){
@@ -2282,7 +2474,8 @@ function ledgerTotals(t){
   const cost = fuel + food + housing + repair + investFee + tax;
   const gross = t.gross || 0;
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
-    housing: housing, housingId: hd.id, housingName: hd.name, repair: repair, investFee: investFee, tax: tax,
+    housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
+    repair: repair, investFee: investFee, tax: tax,
     cost: cost, gross: gross, net: gross - cost };
 }
 /* 하루 정산 — 자정 wrap·취침 두 곳에서만 호출. L.day === newDay면 즉시 리턴(멱등) */
@@ -2301,7 +2494,7 @@ function settleLedgerDay(newDay){
     base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay,
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
-    housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, repair:tot.repair,
+    housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
     investFee:tot.investFee, tax:tot.tax,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
@@ -2311,6 +2504,7 @@ function settleLedgerDay(newDay){
   L.day = newDay; L.today = ledgerBlankToday(); L.unseen = rec.day;
   saveProfile(); updateHUD();
   if(G.started) toast(ledgerSettleToast(rec), rec.net >= 0 ? 'gold' : 'warn', 4200);
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
   return rec;
 }
 function ledgerSettleToast(rec){
@@ -2424,7 +2618,8 @@ function openLedger(){
   h += '<div class="lg-sum"><span>현실 비용</span><b>' + U.won(tot.cost) + '</b></div>';
   h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + (Math.round(fuelRate*100)/100) + ')', U.won(tot.fuel), 'sub');
   h += row('🍚 식비 (' + foodDetail + ')', U.won(tot.food), 'sub');
-  h += row('🏠 월세·관리비 (' + tot.housingName + ' 일할)', U.won(tot.housing), 'sub');
+  h += row('🏠 주거비 (' + tot.housingName + (tot.housingStage && tot.housingStage !== 'none' ? ' ' + tot.housingStageName : '') + ' 일할)', U.won(tot.housing), 'sub');
+  h += '<div class="lg-hnote">' + housingBreakdownText() + ' · 전세·자가는 월세 0 — 관리비와 대출이자만 나가요.</div>';
   h += row('🔧 소모품·수리비 (' + t.deliveries + '건 + ' + tot.km + 'km)', U.won(tot.repair), 'sub');
   if(tot.investFee > 0) h += row('📈 주식 매매 수수료 (0.25%)', U.won(tot.investFee), 'sub');
   if(tot.tax > 0) h += row('📈 증권거래세 (0.18%)', U.won(tot.tax), 'sub');
@@ -2467,6 +2662,21 @@ function openLedger(){
     }
   }
   h += '</div>';
+  // ── v18 🏆 인생 목표 — 순자산 마일스톤 (7일 막대 아래 · 어제 영수증 위)
+  {
+    const nwp = netWorthParts(), HM = G.housingMeta || {peak:0, reached:{}};
+    h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
+    h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
+    h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 보증금 ' + U.won(nwp.deposits)
+      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + '</div>';
+    if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
+    for(const m of D.housing2.milestones){
+      const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
+      h += '<div class="lg-ms' + (done ? ' done' : '') + '"><span>' + m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' <small>' + m.sub + '</small></span>'
+        + '<div class="lg-ms-bar"><i style="width:' + (done ? 100 : Math.max(0, pct)) + '%"></i></div></div>';
+    }
+    h += '</div>';
+  }
   // ── 최근 정산 영수증 (history 마지막 1건)
   const last = L.history[L.history.length - 1];
   if(last){
@@ -2595,6 +2805,7 @@ function completeDelivery(){
   W.setBeacon(null);
   SR.Audio.sfx('complete'); SR.Audio.sfx('cash');
   toast('🧾 배달 완료! <b>' + U.won(total) + '</b> 입금' + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : ''), 'gold');
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
 }
 function updateDelivery(dt, t){
   const d = G.delivery;
@@ -3413,6 +3624,12 @@ function setupUI(){
     if(t.closest('#btnBuy')){ tradeStock(G.selStock, 'buy'); return; }
     if(t.closest('#btnSell')){ tradeStock(G.selStock, 'sell'); return; }
     const hb = t.closest('[data-home-buy]'); if(hb){ buyHome(hb.dataset.homeBuy); return; }
+    const hstg = t.closest('[data-home-stage]'); if(hstg){ const hsp = hstg.dataset.homeStage.split(':'); housingMoveIn(hsp[0], hsp[1]); return; }
+    const hrf = t.closest('[data-home-refund]'); if(hrf){
+      const rid = hrf.dataset.homeRefund; const rrec = G.housing[rid];
+      if(rrec && rrec.stage === 'own' && G.refundArm !== rid){ G.refundArm = rid; SR.Audio.sfx('tap'); refreshHousingSheet(); return; }
+      G.refundArm = null; housingRefund(rid); refreshHousingSheet(); return;
+    }
     const he = t.closest('[data-home-enter]'); if(he){ enterHome(he.dataset.homeEnter, true); return; }
     const hp = t.closest('[data-home-preview]'); if(hp){ enterHome(hp.dataset.homePreview, G.homes.includes(hp.dataset.homePreview)); return; }
     const hset = t.closest('[data-home-set]'); if(hset){ setHomeId(hset.dataset.homeSet); return; }
@@ -3434,23 +3651,8 @@ function setupUI(){
   window.addEventListener('pagehide', onHide);
   window.addEventListener('blur', onHide);
 }
-function buyHome(id){
-  const hm = D.homes.find(h=>h.id===id); if(!hm) return;
-  if(G.homes.includes(id)) return;
-  if(G.cash < hm.price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
-  G.cash -= hm.price; G.homes.push(id); if(!G.homeId) G.homeId = id;
-  saveProfile(); SR.Audio.sfx('cash'); SR.Audio.sfx('buy');
-  toast('🎉 <b>' + hm.name + '</b> 구매 완료! 이제 내 집이에요', 'gold', 3200);
-  updateHUD();
-  // 구매 즉시 내 집 입장 제안
-  const h = '<div class="bought-card"><div class="bought-ic">' + hm.ic + '</div>'
-    + '<div class="bought-nm">' + hm.name + ' <span class="hbadge owned">보유</span>' + (G.homeId===id ? ' <span class="hbadge cur">거주 중</span>' : '') + '</div>'
-    + '<div class="bought-spec">' + hm.pyeong + ' · ' + hm.view + '</div>'
-    + '<div class="bought-fx">🛏 ' + hm.buff + '</div>'
-    + '<div class="bought-note">열쇠를 받았어요! 지금 바로 우리 집에 들어가 볼까요?</div></div>'
-    + '<div class="h-btns" style="margin-top:12px"><button class="btn gold big" data-home-enter="' + id + '">🚪 지금 내 집 들어가기</button>'
-    + '<button class="btn ghost" data-home-sheet="1">🏢 매물 더 보기</button></div>';
-  openSheet('🎉 축하합니다! 내 집이 생겼어요', h, 'homeBought');
+function buyHome(id){                    // v18 — 기존 디버그/버튼 호환: 자가 매수(대출 60%)
+  housingMoveIn(id, 'own');
 }
 
 /* ============ 기본 3D 네비게이션 (길 안내) ============ */
@@ -3723,6 +3925,7 @@ function claimQuest(id){
   saveProfile(); updateHUD(); updateQuestBadge();
   SR.Audio.sfx('cash'); SR.Audio.sfx('complete'); haptic(25);
   toast('📜 퀘스트 보상! <b>' + q.name + '</b> +' + U.won(q.reward) + (gem ? ' + 💎' + gem : ''), 'gold', 2600);
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
   openQuests();
 }
 function openQuests(){
@@ -4320,6 +4523,8 @@ function boot(){
     buyOrWearOutfit:buyOrWearOutfit, tryOnOutfit:tryOnOutfit, buyOutfit:buyOutfit, clearTryOn:clearTryOn, toggleCosmetic:toggleCosmetic,
     openDealer:openDealer, buyVehicle:buyVehicle, setVehicle:setVehicle, startTrial:startTrial, endTrial:endTrial, activeVehId:activeVehId, VROOT:VROOT, surfY:surfY,
     buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
+    loanRateNow:loanRateNow, homeStageCost:homeStageCost, syncHomes:syncHomes, housingRefundAmount:housingRefundAmount, housingRefund:housingRefund, housingMoveIn:housingMoveIn,
+    netWorthParts:netWorthParts, netWorth:netWorth, checkMilestones:checkMilestones, housingDailyFor:housingDailyFor, housingBreakdownText:housingBreakdownText, homeCard:homeCard,
     restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
     stockFee:stockFee, stockTax:stockTax, stockMent:stockMent, newsById:newsById, newsFx:newsFx, newsBias:newsBias, spawnNews:spawnNews, updateMarketTicks:updateMarketTicks, tickStocks:tickStocks, getQty:getQty,
     quickArcade:quickArcade, quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,

@@ -153,13 +153,23 @@ const D = SR.DATA = {
     ]
   },
 
-  /* ---- 부동산 ---- */
+  /* ---- 부동산 (v18 내 집 마련 계단 — ① 월세 → ② 전세 → ③ 자가) ---- */
   homes:[
-    {id:'goshiwon', name:'고시원', ic:'🚪', spec:'3.4평 · 내 것이라서 좋은 방', pyeong:'3.4평', view:'🏙 작은 창 · 도시 불빛', buff:'기력 100 회복 · 아침 8시 기상', tags:['입문','가성비'], price:300000, w:4.4, d:4.9, h:2.45, floor:0x3d352c, wall:0x50453a, accent:'#ffb86b', light:0xffd9a0, bright:0.44},
-    {id:'oneroom', name:'원룸', ic:'🏠', spec:'7평 · 햇살 드는 원룸', pyeong:'7평', view:'🏙 큰 창 · 도심 불빛', buff:'기력 100 회복 · 아침 8시 기상', tags:['추천','실속'], price:900000, w:6.8, d:5.4, h:2.7, floor:0x6e563b, wall:0x8c7c6a, accent:'#ffcf8a', light:0xffe2b8, bright:0.54},
-    {id:'officetel', name:'오피스텔', ic:'🏢', spec:'13평 · 도심 야경 뷰', pyeong:'13평', view:'🌃 도심 야경 뷰', buff:'기력 100 회복 · 아침 8시 기상', tags:['야경','도심'], price:1800000, w:9.4, d:6.4, h:2.95, floor:0x2a2d38, wall:0x363b4c, accent:'#5ce1e6', light:0xdfe8ff, bright:0.46},
-    {id:'banpo', name:'반포자이', ic:'🏞️', spec:'34평 · 한강 리버뷰', pyeong:'34평', view:'🌉 한강 리버뷰 · 야경', buff:'기력 100 회복 · 한강 뷰 감상', tags:['리버뷰','가족'], price:3200000, w:12.4, d:8.2, h:3.1, floor:0xbfb5a2, wall:0xcbc2b0, accent:'#ffd166', light:0xffe9c8, bright:0.48},
-    {id:'trimage', name:'성수 트리마제', ic:'👑', spec:'68평 펜트하우스 · 스카이라인', pyeong:'68평', view:'🏙 스카이라인 파노라마', buff:'기력 100 회복 · 스카이라인 감상', tags:['펜트하우스','최고급'], price:6500000, w:14.6, d:10.2, h:3.4, floor:0x22252f, wall:0x2c3040, accent:'#ffd166', light:0xffe4bd, bright:0.5}
+    {id:'goshiwon', name:'고시원', ic:'🚪', spec:'3.4평 · 내 것이라서 좋은 방', pyeong:'3.4평', view:'🏙 작은 창 · 도시 불빛', buff:'기력 100 회복 · 아침 8시 기상', tags:['입문','가성비'], tier:0, restBonus:0,
+      stages:{ monthly:{deposit:100000, rent:280000, mgmt:40000} },
+      w:4.4, d:4.9, h:2.45, floor:0x3d352c, wall:0x50453a, accent:'#ffb86b', light:0xffd9a0, bright:0.44},
+    {id:'oneroom', name:'원룸', ic:'🏠', spec:'7평 · 햇살 드는 원룸', pyeong:'7평', view:'🏙 큰 창 · 도심 불빛', buff:'기력 100 회복 · 아침 8시 기상', tags:['추천','실속'], tier:1, restBonus:30,
+      stages:{ monthly:{deposit:500000, rent:420000, mgmt:60000}, jeonse:{deposit:6000000, mgmt:60000}, own:{price:9000000, mgmt:60000} },
+      w:6.8, d:5.4, h:2.7, floor:0x6e563b, wall:0x8c7c6a, accent:'#ffcf8a', light:0xffe2b8, bright:0.54},
+    {id:'officetel', name:'오피스텔', ic:'🏢', spec:'13평 · 도심 야경 뷰', pyeong:'13평', view:'🌃 도심 야경 뷰', buff:'기력 100 회복 · 아침 8시 기상', tags:['야경','도심'], tier:2, restBonus:60,
+      stages:{ monthly:{deposit:1000000, rent:580000, mgmt:110000}, jeonse:{deposit:12000000, mgmt:110000}, own:{price:18000000, mgmt:110000} },
+      w:9.4, d:6.4, h:2.95, floor:0x2a2d38, wall:0x363b4c, accent:'#5ce1e6', light:0xdfe8ff, bright:0.46},
+    {id:'banpo', name:'반포자이', ic:'🏞️', spec:'34평 · 한강 리버뷰', pyeong:'34평', view:'🌉 한강 리버뷰 · 야경', buff:'기력 100 회복 · 한강 뷰 감상', tags:['리버뷰','가족'], tier:3, restBonus:90,
+      stages:{ jeonse:{deposit:22000000, mgmt:300000}, own:{price:32000000, mgmt:300000} },
+      w:12.4, d:8.2, h:3.1, floor:0xbfb5a2, wall:0xcbc2b0, accent:'#ffd166', light:0xffe9c8, bright:0.48},
+    {id:'trimage', name:'성수 트리마제', ic:'👑', spec:'68평 펜트하우스 · 스카이라인', pyeong:'68평', view:'🏙 스카이라인 파노라마', buff:'기력 100 회복 · 스카이라인 감상', tags:['펜트하우스','최고급'], tier:4, restBonus:120,
+      stages:{ jeonse:{deposit:45000000, mgmt:480000}, own:{price:65000000, mgmt:480000} },
+      w:14.6, d:10.2, h:3.4, floor:0x22252f, wall:0x2c3040, accent:'#ffd166', light:0xffe4bd, bright:0.5}
   ],
 
   /* ---- 주식 (허구 8종목 · v17 한국형 뉴스 연동) ---- */
@@ -353,6 +363,22 @@ const D = SR.DATA = {
     cancelAfterSec: { normal:240, rain:180 },                            // 수락 후 이 시간 초과 → 고객 취소
     review: { base:5.0, perViolation:-0.5, late:-1.0, min:1.0 },         // 배달 1건 리뷰 별점
     historyMax: 14                 // 최근 14게임일 보관
+  },
+
+  /* ---- v18 내 집 마련 계단 · 순자산 마일스톤 ---- */
+  housing2: {
+    v: 1,
+    loanRate: 0.042,     // 연 4.2% (v17 rate_hike 속보 활성 시 +0.5%p)
+    ltv: 0.60,           // 자가 구매 최대 대출 60%
+    acqTax: 0.011,       // 취득세 1.1%
+    sellFee: 0.02,       // 자가 매도 비용 2%
+    restBuff: { monthly: 300, jeonse: 360, own: 420 },   // 단계별 기본 휴식 버프(초)
+    milestones: [
+      {v: 10000000,   name: '1천만 원',  icon: '🌱', sub: '첫 시드 완성'},
+      {v: 50000000,   name: '5천만 원',  icon: '🏠', sub: '전세 보증금 한 장'},
+      {v: 100000000,  name: '1억 원',    icon: '💼', sub: '내 집 마련 눈앞'},
+      {v: 1000000000, name: '10억 원',   icon: '👑', sub: '서울 인생 역전'}
+    ]
   }
 };
 
