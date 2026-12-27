@@ -32,6 +32,7 @@ const G = SR.G = {
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0,
+  charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -84,6 +85,13 @@ function loadState(){
   const mdv = S.get('mood', 'bluehour');
   G.settings.mood = (mdv === 'sunset' || mdv === 'rain') ? mdv : 'bluehour';
   G.healView = S.get('healView', false) === true;
+  // 📸 v15 힐링 엽서 기록 (하루 1회/스팟 — 날짜가 바뀌면 오늘 몫 ids 초기화, 지난 엽서 log는 유지)
+  {
+    const hp = S.get('healPost', null);
+    G.healPost = {date: todayStr(), ids:{}, log: []};
+    if(hp && Array.isArray(hp.log)) G.healPost.log = hp.log.slice(-40);
+    if(hp && hp.date === G.healPost.date && hp.ids && typeof hp.ids === 'object') G.healPost.ids = hp.ids;
+  }
   G.quests = {date:todayStr(), daily:{deliver1:0, hotplace:0, arcade:0, tryon:0, dealer:0}, claimedDaily:{}, claimed5:false};
   const qt = S.get('quests', null);
   if(qt){
@@ -134,6 +142,7 @@ function saveProfile(){
   S.set('bgmVol', Math.round(G.settings.bgmVol)); S.set('sfxVol', Math.round(G.settings.sfxVol));
   S.set('haptics', !!G.settings.haptics); S.set('quality', G.settings.quality);
   S.set('mood', G.settings.mood || 'bluehour'); S.set('healView', !!G.healView);
+  S.set('healPost', G.healPost);
   S.set('quests', G.quests);
 }
 function saveStock(id){
@@ -2697,6 +2706,7 @@ function updateFoot(dt, t){
     G.char.x = o.x; G.char.z = o.z;
   }
   const moving = mag > 0.08;
+  G.charMoving = moving;
   // 카메라 yaw는 캐릭터 뒤를 천천히 따라감
   if(moving) chase.yaw = U.dampAngle(chase.yaw, G.char.yaw, 2.6, dt);
   const gy = groundY(G.char.x, G.char.z);
@@ -3401,6 +3411,15 @@ function openSettings(){
     + '</div><div class="sr-hint" style="padding:0 4px 6px">노을 · 블루아워 · 비 오는 밤 분위기를 바꿔요. <b>비 오는 밤</b>에는 잔잔한 빗소리와 젖은 도로 반사가 함께 켜져요. 상단 작은 칩으로도 바로 전환할 수 있어요.</div>';
   h += '<div class="set-row"><span class="sr-ic">🧘</span><span class="sr-tx"><b>힐링 뷰 (클린 드라이브)</b><i>정보 카드·아이콘 레일을 숨기고 더 넓고 낮은 영화 같은 화각으로 서울 밤거리를 감상해요</i></span>'
     + '<button class="btn sm ' + (G.healView ? 'gold' : 'ghost') + ' set-toggle" data-heal="toggle" type="button">' + (G.healView ? 'ON' : 'OFF') + '</button></div>';
+  // 📮 v15 오늘의 힐링 엽서 (구역별 힐링 스팟 4곳 — 멈춰 설 때 한 줄 기록)
+  {
+    const hps = D.healSpots || [];
+    const todayIds = (G.healPost && G.healPost.date === todayStr() && G.healPost.ids) ? Object.keys(G.healPost.ids) : [];
+    const done = hps.filter(s=>todayIds.includes(s.id));
+    h += '<div class="set-sec">📮 오늘의 힐링 엽서 ' + done.length + '/' + hps.length + '</div>'
+      + '<div class="set-row"><span class="sr-ic">📸</span><span class="sr-tx"><b>' + (done.length ? done.map(s=>s.icon + ' ' + s.name).join(' · ') : '아직 남긴 엽서가 없어요') + '</b><i>'
+      + (done.length ? done.map(s=>'“' + s.line + '”').join(' ') : '각 구역 힐링 스팟(📸) 앞에 멈춰 서면 ⚡ 기력 +15와 한 줄 엽서를 남겨요 (스팟당 하루 1회)') + '</i></span></div>';
+  }
   // 🎨 그래픽 품질
   h += '<div class="set-sec">🎨 그래픽 품질</div><div class="set-row">'
     + '<button class="btn sm ' + (st.quality === 'high' ? 'gold' : 'ghost') + ' set-toggle" data-quality="high">✨ 높음 (눈 + 네온)</button>'
@@ -3522,6 +3541,41 @@ function toggleHealView(force){
   S.set('healView', on);
   SR.Audio.sfx('tap');
   if(G.started) toast(on ? '🧘 <b>힐링 뷰 ON</b> · 화면을 비우고 서울 밤거리를 감상해요' : '🧘 힐링 뷰 OFF · HUD 복귀', on ? 'gold' : null, 1900);
+}
+/* ============ 📸 v15 동네 힐링 스팟 — 근처에 멈추면 ⚡ 기력 +15 & 힐링 엽서 한 줄 (스팟당 하루 1회 · localStorage) ============ */
+function updateHealSpots(dt){
+  if(!G.started || G.fading || G.mode === 'interior' || sheetOpen()){ G.healStopT = 0; G.healSpotNear = null; G.healDone = null; return; }
+  if(!D.healSpots || !D.healSpots.length) return;
+  const px = G.mode === 'drive' ? G.pos.x : (G.mode === 'foot' ? G.char.x : null);
+  const pz = G.mode === 'drive' ? G.pos.z : (G.mode === 'foot' ? G.char.z : null);
+  if(px == null) return;
+  let near = null, best = 1e9;
+  for(const h of D.healSpots){ const dd = U.dist(px, pz, h.x, h.z); if(dd <= h.r && dd < best){ best = dd; near = h; } }
+  if(!near){ G.healSpotNear = null; G.healStopT = 0; G.healDone = null; return; }
+  if(!G.healSpotNear || G.healSpotNear.id !== near.id){ G.healSpotNear = near; G.healStopT = 0; G.healDone = null; }
+  const stopped = G.mode === 'foot' ? !G.charMoving : (Math.abs(G.speed) < 0.55 && (G.alt || 0) < 1.5);
+  if(stopped) G.healStopT += dt; else G.healStopT = 0;
+  if(G.healStopT >= 0.6 && G.healDone !== near.id){
+    G.healDone = near.id; G.healStopT = 0;
+    claimHealSpot(near);
+  }
+}
+function claimHealSpot(h){
+  const today = todayStr();
+  if(!G.healPost || G.healPost.date !== today) G.healPost = {date: today, ids: {}, log: (G.healPost && G.healPost.log) || []};
+  if(G.healPost.ids && G.healPost.ids[h.id]){
+    toast('📮 오늘의 힐링 엽서 완료 · <b>' + h.name + '</b><br><small>여기서 잠시 쉬어가도 좋아요</small>', null, 1800);
+    return;
+  }
+  if(!G.healPost.ids) G.healPost.ids = {};
+  const gain = clamp(15, 0, Math.max(0, 100 - G.energy));
+  G.energy = clamp(G.energy + 15, 0, 100);
+  G.healPost.ids[h.id] = true;
+  G.healPost.log = (G.healPost.log || []).concat([{date: today, id: h.id, name: h.name, line: h.line}]).slice(-40);
+  S.set('healPost', G.healPost);
+  saveProfile(); updateHUD();
+  SR.Audio.sfx('ok'); haptic(20);
+  toast((h.icon || '📸') + ' <b>힐링 엽서</b> · ' + h.name + '<br><small>“' + h.line + '” · ' + (gain > 0 ? '⚡ 기력 +' + Math.round(gain) : '⚡ 기력 가득') + '</small>', 'good', 3000);
 }
 function showZoneBanner(z, announce){
   if(!z) return;
@@ -3789,6 +3843,8 @@ function frame(ms){
     }
     SR.Audio.setAmbience(G.mode === 'interior' ? 'interior' : G.zone);
     updatePhoneNavi(dt);
+    // 📸 v15 힐링 스팟: 스팟 근처에서 멈추면 ⚡ 기력 +15 · 힐링 엽서 한 줄 (하루 1회/스팟 · 설정 시트·실내에서는 동작 안 함)
+    if(G.mode !== 'interior' && !sheetOpen()) updateHealSpots(dt);
   }
   // 🌐 실시간 멀티플레이(동시접속): 다른 라이더 3D 아바타·닉네임 라벨 보간 갱신
   if(SR.MP && SR.MP.update) SR.MP.update(dt, t);
@@ -3868,6 +3924,7 @@ function boot(){
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
+    healSpots:D.healSpots, updateHealSpots:updateHealSpots, claimHealSpot:claimHealSpot,
     openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
     openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
     zoneAt:D.zoneAt, phoneNavi:()=>SR.Phone, updatePhoneNavi:updatePhoneNavi, setHandleBtn:setHandleBtn,

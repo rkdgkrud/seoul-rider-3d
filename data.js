@@ -225,6 +225,18 @@ const D = SR.DATA = {
       label:{x:0, z:89}, desc:'강남 대물장어 · 강남 훠궈 · 테헤란로'}
   ],
 
+  /* ---- v15 동네 힐링 스팟(포토 스팟) — 근처에 멈추면 은은한 토스트 + ⚡ 기력 +15 & 힐링 엽서 한 줄 (스팟당 하루 1회 · localStorage) ---- */
+  healSpots:[
+    {id:'md_namsan', zone:'myeongdong', name:'남산뷰 벤치', short:'남산뷰 벤치', icon:'🌌', color:'#ffd166', x:-7.6, z:21.2, r:6.5,
+      line:'남산타워 불빛이 네온 거리 너머로 조용히 떠 있다'},
+    {id:'ss_terrace', zone:'seongsu', name:'성수 붉은벽돌 카페 테라스', short:'카페 테라스', icon:'🧱', color:'#ff7a45', x:-50.4, z:-27.6, r:7.4,
+      line:'붉은 벽돌 사이로 따뜻한 스트링 불빛이 새어 나온다'},
+    {id:'hd_busking', zone:'hongdae', name:'홍대 버스킹 광장', short:'버스킹 광장', icon:'🎸', color:'#c77dff', x:66.5, z:29.2, r:7.6,
+      line:'기타 소리가 밤공기에 잔잔히 번진다'},
+    {id:'gn_view', zone:'gangnam', name:'강남 밤야경 전망대', short:'야경 전망대', icon:'🌃', color:'#5ce1e6', x:-50.4, z:51.2, r:7.8,
+      line:'테헤란로의 불빛이 강물처럼 길게 흐른다'}
+  ],
+
   /* ---- 핫플 매장 (3D 건물 + 간판 + 어닝 + 쇼윈도 + 바닥 포탈 + 픽업지) ---- */
   hotspots:[
     // ===== 명동 =====
