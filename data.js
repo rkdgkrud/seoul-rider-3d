@@ -529,6 +529,21 @@ const D = SR.DATA = {
     repoMiss: 3                      // 3회 연체 → 차량 압류/회수 (소유 제거 · 스쿠터 복귀 · 대출 종료)
   },
 
+  /* ---- v27 자동차세 · 감가 · 등급별 보험 (차량 자산화 1단계) ----
+     "차는 사는 순간부터 돈이 나가고(유지비·자동차세) 값이 떨어진다(감가)" — 대상은 현금 구매 탈것(bike·super·heli)만.
+     무료 스쿠터·다이아 한정판(gemOnly)은 자동차세/감가/매각 제외, 스쿠터는 기존 유지비 그대로. */
+  carLife: {
+    v: 1,
+    eligible: ['bike', 'super', 'heli'],
+    depEveryDays: 30,                // 30게임일(=1개월)마다 감가
+    depRate: 0.12,                   // −12% 복리 감가: value = round100(price × 0.88^monthsOwned)
+    minRatio: 0.20,                  // 하한 = 차값의 20%
+    taxCycleDays: 180,               // 180게임일(=6개월 · 연 2회)마다 자동차세
+    tax: { bike: 15000, super: 120000, heli: 300000 },   // 등급별 세액(6개월마다)
+    insDaily: { bike: 500, super: 2500, heli: 6000 },    // 등급별 보험 일할 가산(소유 최고 등급 1대만 적용 · 이중 부과 금지)
+    tierRank: { bike: 1, super: 2, heli: 3 }
+  },
+
   /* ---- v19 현실 세태 랜덤 이벤트 · 멘탈/평판 ---- */
   life: {
     v: 1,
