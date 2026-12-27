@@ -586,6 +586,7 @@ function flash(){
   setTimeout(()=>f.classList.remove('on'), 380);
 }
 function openSheet(title, html, sheetId){
+  closeHudSheets();                              // v29.1 — 이동/메뉴 시트가 열려 있으면 자동으로 먼저 닫는다
   $('sheetTitle').textContent = title;
   $('sheetBody').innerHTML = html;
   $('sheetWrap').classList.remove('hidden');
@@ -602,7 +603,41 @@ function closeSheet(){
   // 시트를 닫으면 미구매 피팅 옷은 자동으로 원래 소유 옷으로 복원
   clearTryOn(true);
 }
-function sheetOpen(){ return !$('sheetWrap').classList.contains('hidden'); }
+function baseSheetOpen(){ return !$('sheetWrap').classList.contains('hidden'); }
+function sheetOpen(){ return baseSheetOpen() || moveSheetOpen() || menuSheetOpen(); }
+
+/* ============ 🗺️ v29.1 엄지 친화 HUD — 큰 '이동' 시트 · '메뉴' 시트 ============ */
+function moveSheetOpen(){ const w = $('moveWrap'); return !!(w && !w.classList.contains('hidden')); }
+function menuSheetOpen(){ const w = $('menuWrap'); return !!(w && !w.classList.contains('hidden')); }
+function closeMoveSheet(){ const w = $('moveWrap'); if(w) w.classList.add('hidden'); }
+function closeMenuSheet(){ const w = $('menuWrap'); if(w) w.classList.add('hidden'); }
+function closeHudSheets(){ closeMoveSheet(); closeMenuSheet(); }
+function openMoveSheet(){
+  if(!G.started || G.fading || baseSheetOpen()) return;
+  closeMenuSheet();
+  const w = $('moveWrap'); if(!w) return;
+  SR.Audio.unlock(); SR.Audio.sfx('tap');
+  w.classList.remove('hidden');
+  updateMoveSheetState();
+}
+function openMenuSheet(){
+  if(!G.started || G.fading || baseSheetOpen()) return;
+  closeMoveSheet();
+  const w = $('menuWrap'); if(!w) return;
+  SR.Audio.unlock(); SR.Audio.sfx('tap');
+  w.classList.remove('hidden');
+  updateMenuSheetState();
+}
+function updateSoundState(){
+  const on = !!G.sound;
+  const ico = $('sndIco'); if(ico) ico.textContent = on ? '🔊' : '🔇';
+  const bs = $('bSound'); if(bs) bs.classList.toggle('on', !on);
+  const st = $('sndState'); if(st) st.textContent = on ? '켜짐 · 탭해서 끄기' : '꺼짐 · 탭해서 켜기';
+}
+function updateMenuSheetState(){ updateSoundState(); }
+function updateMoveSheetState(){
+  for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb) nb.classList.toggle('on', G.navTarget === id); }
+}
 
 /* ============ HUD ============ */
 const hudEls = {
@@ -698,8 +733,8 @@ function updateHUD(){
   // 콜 카드가 뜬 상태면 네비 칩·버프를 아래로 내려 겹침 방지
   const callOn = !hudEls.call.classList.contains('hidden');
   if(document.body.classList.contains('call-on') !== callOn) document.body.classList.toggle('call-on', callOn);
-  // 바로가기 바: 도시(외부) 화면에서만 표시 + 선택된 네비 목적지 하이라이트
-  const qb = $('quickBar'); if(qb) qb.classList.toggle('hidden', G.mode === 'interior');
+  // v29.1 — 🗺️ 이동 버튼은 도시(외부) 화면에서만 표시 (실내에선 ☰ 메뉴 · 🧘 힐링만) + 선택된 네비 목적지 하이라이트
+  const om = $('openMove'); if(om){ const omHid = G.mode === 'interior'; if(om.classList.contains('hidden') !== omHid) om.classList.toggle('hidden', omHid); }
   const qr = $('qRealty');
   if(qr){ const label = G.homes.length ? '내 집' : '집'; const k = label + G.homes.length;
     if(qr.dataset.k !== k){ qr.dataset.k = k; qr.innerHTML = '<i>🏠</i>' + label; qr.setAttribute('aria-label', G.homes.length ? '내 집 열기' : '한빛부동산 매물 열기'); } }
@@ -2773,7 +2808,7 @@ function enterInteriorCommon(meta){
   W.setBeacon(null);
   SR.Audio.sfx('bell'); // 매장/백화점 입장 벨 "띵!"
   hudEls.modePill.classList.remove('hidden');
-  $('quickBar').classList.add('hidden');
+  closeHudSheets();
   hudEls.modeLabel.textContent = meta.title;
   $('bAccel').classList.add('hidden'); $('bBrake').classList.add('hidden');
   $('bAction').classList.add('hidden');
@@ -2823,7 +2858,6 @@ function exitInterior(){
   hideDock(); closeSheet();
   setFaceView(false); orbit.yaw = 0;
   hudEls.modePill.classList.add('hidden');
-  $('quickBar').classList.remove('hidden');
   $('bShop').classList.add('hidden'); $('bRest').classList.add('hidden'); $('bElev').classList.add('hidden');
   $('bAction').classList.remove('hidden');
   $('bAccel').classList.remove('hidden'); $('bBrake').classList.remove('hidden');
@@ -5548,19 +5582,25 @@ function setupUI(){
     updateHUD();
   });
 
-  // HUD 버튼
+  // HUD 버튼 (v29.1 — 우측 핵심 3버튼: 🗺️ 이동 · ☰ 메뉴 · 🧘 힐링 / 나머지는 시트 안 타일)
   $('radarBtn').addEventListener('click', openNavSheet);
-  $('bStocks').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openStocks(); });
-  if($('bLedger')) $('bLedger').addEventListener('click', ()=>{ SR.Audio.unlock(); openLedger(); });
-  $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openElevator(); });
-  if($('bInv')) $('bInv').addEventListener('click', ()=>{ SR.Audio.unlock(); openInventory(); });
-  if($('bAttend')) $('bAttend').addEventListener('click', ()=>{ SR.Audio.unlock(); openAttendance(); });
+  if($('openMove')) $('openMove').addEventListener('click', ()=>{ closeMenuSheet(); if(moveSheetOpen()) closeMoveSheet(); else openMoveSheet(); });
+  if($('openMenu')) $('openMenu').addEventListener('click', ()=>{ closeMoveSheet(); if(menuSheetOpen()) closeMenuSheet(); else openMenuSheet(); });
+  if($('moveClose')) $('moveClose').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); closeMoveSheet(); });
+  if($('moveBg')) $('moveBg').addEventListener('click', closeMoveSheet);
+  if($('menuClose')) $('menuClose').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); closeMenuSheet(); });
+  if($('menuBg')) $('menuBg').addEventListener('click', closeMenuSheet);
+  $('bStocks').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); closeMenuSheet(); openStocks(); });
+  if($('bLedger')) $('bLedger').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openLedger(); });
+  $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); closeMenuSheet(); openElevator(); });
+  if($('bInv')) $('bInv').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openInventory(); });
+  if($('bAttend')) $('bAttend').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openAttendance(); });
   if($('bGems')) $('bGems').addEventListener('click', ()=>{ SR.Audio.unlock(); openGemShop(); });
-  if($('bHandle')) $('bHandle').addEventListener('click', toggleHandleView);
+  if($('bHandle')) $('bHandle').addEventListener('click', ()=>{ closeMenuSheet(); toggleHandleView(); });
   if($('bHeal')) $('bHeal').addEventListener('click', ()=>{ SR.Audio.unlock(); toggleHealView(); });
   if($('healExit')) $('healExit').addEventListener('click', ()=>{ toggleHealView(false); });
   if($('moodChip')) $('moodChip').addEventListener('click', ()=>{ SR.Audio.unlock(); cycleMood(); });
-  if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); openSettings(); });
+  if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openSettings(); });
   // 📄 개인정보처리방침 · 데이터 삭제 안내 인앱 모달
   if($('privacyClose')) $('privacyClose').addEventListener('click', closePrivacyModal);
   if($('privacyWrap')) $('privacyWrap').addEventListener('click', e=>{ if(e.target === $('privacyWrap')) closePrivacyModal(); });
@@ -5570,25 +5610,28 @@ function setupUI(){
     const ext = $('privacyExt'); const href = (ext && ext.getAttribute('href')) || '';
     scrollPrivacyFrame(href.indexOf('#delete') >= 0 ? 'delete' : 'top');
   });
-  document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){ const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')) closePrivacyModal(); } });
-  if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); openQuests(); });
+  document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){
+    if(moveSheetOpen()){ closeMoveSheet(); return; }
+    if(menuSheetOpen()){ closeMenuSheet(); return; }
+    const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')) closePrivacyModal(); } });
+  if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openQuests(); });
   $('bSound').addEventListener('click', ()=>{
-    G.sound = !G.sound; SR.Audio.setMuted(!G.sound); $('sndIco').textContent = G.sound ? '🔊' : '🔇'; $('bSound').classList.toggle('on', !G.sound);
+    G.sound = !G.sound; if(G.sound) SR.Audio.unlock(); SR.Audio.setMuted(!G.sound); updateSoundState();
     S.set('sound', G.sound);
   });
-  if(!G.sound){ $('sndIco').textContent = '🔇'; $('bSound').classList.add('on'); }
+  updateSoundState();
 
-  // 바로가기 버튼
-  $('qDept').addEventListener('click', ()=>quickEnter('dept'));
-  $('qRealty').addEventListener('click', ()=>quickHome());
-  $('qRest').addEventListener('click', ()=>quickEnter('restaurant'));
-  $('qShow').addEventListener('click', ()=>{ if(G.started && !G.fading) openDealer(); });
-  $('qArcade').addEventListener('click', ()=>quickArcade());
-  // 네비 목적지 선택(📍)
-  $('nDept').addEventListener('click', ()=>toggleNav('dept'));
-  $('nRealty').addEventListener('click', ()=>toggleNav('realty'));
-  $('nRest').addEventListener('click', ()=>toggleNav('restaurant'));
-  $('nShow').addEventListener('click', ()=>toggleNav('showroom'));
+  // 바로가기 버튼 (v29.1 — 🗺️ 이동 시트 안 52px 큰 카드 행: 누르면 시트가 닫히고 이동/안내 실행)
+  $('qDept').addEventListener('click', ()=>{ closeMoveSheet(); quickEnter('dept'); });
+  $('qRealty').addEventListener('click', ()=>{ closeMoveSheet(); if(G.mode === 'interior'){ toast('🏠 건물 밖으로 나가면 바로 열 수 있어요', null, 1700); return; } quickHome(); });
+  $('qRest').addEventListener('click', ()=>{ closeMoveSheet(); quickEnter('restaurant'); });
+  $('qShow').addEventListener('click', ()=>{ closeMoveSheet(); if(G.started && !G.fading) openDealer(); });
+  $('qArcade').addEventListener('click', ()=>{ closeMoveSheet(); quickArcade(); });
+  // 네비 목적지 선택(📍 안내)
+  $('nDept').addEventListener('click', ()=>{ closeMoveSheet(); toggleNav('dept'); });
+  $('nRealty').addEventListener('click', ()=>{ closeMoveSheet(); toggleNav('realty'); });
+  $('nRest').addEventListener('click', ()=>{ closeMoveSheet(); toggleNav('restaurant'); });
+  $('nShow').addEventListener('click', ()=>{ closeMoveSheet(); toggleNav('showroom'); });
   // 👕 피팅 배너 버튼
   $('tryonBuy').addEventListener('click', ()=>{ if(G.tryon && G.tryon.last) buyOutfit(G.tryon.last); });
   $('tryonRevert').addEventListener('click', ()=>{ clearTryOn(); if(G.sheetId === 'tryon') refreshShopSheet(); });
@@ -6220,10 +6263,15 @@ function closePrivacyModal(){
 /* ============ 📱 핸들 뷰 토글 · 구역 배지/배너 · 빠른 이동 · 거치대 폰 네비 ============ */
 function setHandleBtn(on){
   const b = $('bHandle'); if(!b) return;
-  const show = !!on && G.mode === 'drive' && G.started;
-  const k = show ? '1' : '0';
-  if(b.dataset.k !== k){ b.dataset.k = k; b.classList.toggle('hidden', !show); }
-  if(b.classList.contains('on') !== !!G.handleView) b.classList.toggle('on', !!G.handleView);
+  const usable = !!on && G.mode === 'drive' && G.started;
+  // v29.1 — 📱 배달콜 타일은 메뉴 시트 안에 항상 보이고, 사용 가능 상태를 서브텍스트로 안내
+  const k = (usable ? '1' : '0') + '|' + (G.handleView ? '1' : '0');
+  if(b.dataset.k !== k){
+    b.dataset.k = k;
+    if(b.classList.contains('on') !== !!G.handleView) b.classList.toggle('on', !!G.handleView);
+    const sub = $('handleSub');
+    if(sub) sub.textContent = G.handleView ? '1인칭 ON · 탭해서 끄기' : (usable ? '핸들 폰 네비 · 1인칭' : '스쿠터·바이크 주행 중');
+  }
 }
 function toggleHandleView(){
   const vid = activeVehId(), vkind = vehKind(vid);
@@ -6265,6 +6313,7 @@ function toggleHealView(force){
   if(G.healView === on) return;
   G.healView = on;
   document.body.classList.toggle('heal', on);
+  if(on) closeHudSheets();          // v29.1 — 힐링 뷰 진입 시 이동/메뉴 시트도 닫아 완전히 클린 화면
   if(on && G.call) dismissCall();   // v14.1 — 힐링 뷰 중에는 콜 카드가 클린 화면을 가리지 않도록
   if(on && G.sheetId === 'event') closeSheet();   // 🎭 v19 힐링 뷰 중에는 이벤트 카드도 숨긴다 (updateEvents도 정지)
   const bh = $('bHeal'); if(bh) bh.classList.toggle('on', on);
@@ -6676,7 +6725,7 @@ function boot(){
     openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
     zoneAt:D.zoneAt, phoneNavi:()=>SR.Phone, updatePhoneNavi:updatePhoneNavi, setHandleBtn:setHandleBtn,
     openAttendance:openAttendance, claimAttendance:claimAttendance, attendNextDay:attendNextDay, attendClaimedToday:attendClaimedToday, updateAttendBadge:updateAttendBadge,
-    updateSpeedo:updateSpeedo,
+    updateSpeedo:updateSpeedo, openMoveSheet:openMoveSheet, closeMoveSheet:closeMoveSheet, openMenuSheet:openMenuSheet, closeMenuSheet:closeMenuSheet, closeHudSheets:closeHudSheets, moveSheetOpen:moveSheetOpen, menuSheetOpen:menuSheetOpen, updateSoundState:updateSoundState,
     buyGemStore:buyGemStore, claimDailyAdGem:claimDailyAdGem, dailyAdClaimed:dailyAdClaimed, claimReceiptAdDouble:claimReceiptAdDouble, claimTrialAdExt:claimTrialAdExt, renderTrialBar:renderTrialBar, hideReceipt:hideReceipt, maybeDeliveryInterstitial:maybeDeliveryInterstitial, updateHUD:updateHUD,
     openMinigame(id){ if(SR.MG) SR.MG.open(id); }};
 }
