@@ -48,7 +48,7 @@ jobs:
           java-version: "21"
 
       - name: Android SDK 설정
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Android SDK 패키지 설치 (targetSdk 37)
         run: |
