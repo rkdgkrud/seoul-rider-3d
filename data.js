@@ -488,6 +488,18 @@ const D = SR.DATA = {
     goal: { amt: 300000, mental: 3 }   // 🛟 비상금 30만 원 달성 1회 보상 (멘탈 +3)
   },
 
+  /* ---- v24 신용점수 · 마이너스 통장 (비상금이 있으면 버티고, 없으면 빚진다) ---- */
+  credit: {
+    v: 1,
+    startScore: 680,                       // 신용점수 시작값 (범위 0~1000)
+    minScore: 0, maxScore: 1000,
+    recoverCap: 850,                       // 무연체·무마통 정산 하루 +2 자연 회복 상한
+    insTier: 700, insDiscount: 0.05,       // 신용 700↑ → 보험료 5% 추가 할인
+    loanTier: 500, loanAdd: 0.01,          // 신용 500↓ → 주택 대출금리 +1.0%p (loanRateNow 한 곳에서만 가산)
+    overdraft: { limit: 500000, apr: 0.12 },   // 한도 50만 원 · 연 12% 일할 이자 = round(잔액 × 0.12 ÷ 365)
+    delta: { use: -10, fullRepay: 15, delinquent: -15, cleanDay: 2 }   // 마통 사용 1회 −10 · 전액 상환 +15 · 연체 −15 · 무연체·무마통 정산 +2
+  },
+
   /* ---- v19 현실 세태 랜덤 이벤트 · 멘탈/평판 ---- */
   life: {
     v: 1,

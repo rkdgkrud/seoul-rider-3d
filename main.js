@@ -34,7 +34,7 @@ const G = SR.G = {
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null, life:null, event:null,
-  savings:null, stocksTab:'stocks', savingsArm:false,
+  savings:null, stocksTab:'stocks', savingsArm:false, credit:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -190,6 +190,18 @@ function loadState(){
     if(!G.homeId || !G.housing[G.homeId]) G.homeId = Object.keys(G.housing)[0] || null;
     try { const nw0 = netWorth(); if(nw0 > G.housingMeta.peak) G.housingMeta.peak = nw0; } catch(e){}
   }
+  // 💳 v24 신용점수 · 마이너스 통장 (sr3d.credit v1)
+  {
+    const cd = S.get('credit', null);
+    const CR = creditDefaults();
+    if(cd && typeof cd === 'object'){
+      if(typeof cd.score === 'number' && isFinite(cd.score)) CR.score = clamp(Math.round(cd.score), D.credit.minScore, D.credit.maxScore);
+      if(typeof cd.overdraft === 'number' && isFinite(cd.overdraft)) CR.overdraft = Math.max(0, Math.round(cd.overdraft));
+      if(typeof cd.odAccrued === 'number' && isFinite(cd.odAccrued)) CR.odAccrued = Math.max(0, Math.round(cd.odAccrued));
+      if(typeof cd.delinquencies === 'number' && isFinite(cd.delinquencies)) CR.delinquencies = Math.max(0, Math.floor(cd.delinquencies));
+    }
+    G.credit = CR;
+  }
   // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
   {
     const sv = S.get('savings', null);
@@ -286,6 +298,11 @@ function saveProfile(){
     const SV = G.savings, T = SV.term || {};
     S.set('savings', {v:1, parkingBal:Math.round(SV.parkingBal || 0), parkingAccrued:Math.round(SV.parkingAccrued || 0), goal300k:!!SV.goal300k,
       term:{active:!!T.active, monthly:T.monthly || 0, monthsPaid:T.monthsPaid || 0, totalPaid:T.totalPaid || 0, startDay:T.startDay || 0, skipped:T.skipped || 0}});
+  }
+  // 💳 v24 신용점수 · 마이너스 통장 저장 (sr3d.credit v1)
+  if(G.credit){
+    S.set('credit', {v:1, score:Math.round(G.credit.score), overdraft:Math.round(G.credit.overdraft || 0),
+      odAccrued:Math.round(G.credit.odAccrued || 0), delinquencies:G.credit.delinquencies || 0});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -1026,6 +1043,7 @@ function openOrderSheet(tableIdx){
 function loanRateNow(){
   let add = 0;
   try { if(typeof newsFx === 'function') add = (newsFx().loanRateAdd || 0); } catch(e){}
+  add += creditLoanAdd();                    // 💳 v24 — 신용 500↓ 주택 대출금리 +1.0%p (가산은 이 한 곳에서만)
   return D.housing2.loanRate + add;
 }
 function homeStageCost(homeId, stage){
@@ -1085,7 +1103,7 @@ function refreshHousingSheet(){
   else if(G.sheetId === 'myhome') openMyHome();
   else if(G.sheetId === 'inventory') openInventory();
 }
-function netWorthParts(){                        // 현금 + 주식 평가금 + 예적금 + 보증금 + 자가(대출 차감) = 순자산
+function netWorthParts(){                        // 현금 + 주식 평가금 + 예적금 + 보증금 + 자가(대출 차감) − 대출 − 마이너스 통장 = 순자산
   let cash = Math.round(G.cash), stocks = 0, savings = 0, deposits = 0, homeEquity = 0, loan = 0;
   for(const d of D.stocks){ const s = G.stocks[d.id]; if(s) stocks += Math.round((s.q || 0) * s.p); }
   savings = savingsNetWorth();                   // 🏦 v23 파킹통장 잔고 + 적금 납입 원금
@@ -1097,8 +1115,9 @@ function netWorthParts(){                        // 현금 + 주식 평가금 + 
       loan += (r.loan ? r.loan.p : 0);
     }
   }
-  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan,
-          total: cash + stocks + savings + deposits + homeEquity - loan};
+  const overdraft = Math.round((G.credit && G.credit.overdraft) || 0);   // 💳 v24 마이너스 통장 잔액은 빚 — 순자산에서 차감
+  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, overdraft:overdraft,
+          total: cash + stocks + savings + deposits + homeEquity - loan - overdraft};
 }
 function netWorth(){ return netWorthParts().total; }
 function checkMilestones(){
@@ -1424,6 +1443,93 @@ function savingsHtml(){
       + '</div>';
   }
   h += '<div class="note" style="padding:8px 2px 0">🏦 파킹통장은 언제든 자유 입출금(한도 ' + won(P.cap) + ') · 적금은 6개월 만기까지 묶이는 대신 금리가 더 높아요. 예적금 잔고는 <b>순자산</b>에도 그대로 합산돼요.</div>';
+  h += creditHtml();                               // 💳 v24 신용점수 & 마이너스 통장 (예적금 탭 하단)
+  return h;
+}
+
+/* ============ 💳 v24 신용점수 · 마이너스 통장 (비상금이 있으면 버티고, 없으면 빚진다) ============ */
+function creditDefaults(){
+  return {v:1, score:D.credit.startScore, overdraft:0, odAccrued:0, delinquencies:0};
+}
+function creditAddScore(delta){                  // 신용점수 변동 — 0~1000 클램프, 실제 반영분 반환
+  const CR = G.credit; if(!CR || !delta) return 0;
+  const before = CR.score;
+  CR.score = clamp(Math.round(before + delta), D.credit.minScore, D.credit.maxScore);
+  return CR.score - before;
+}
+function creditScore(){ return (G.credit && typeof G.credit.score === 'number') ? G.credit.score : D.credit.startScore; }
+function creditHasInsDiscount(sc){ return (sc == null ? creditScore() : sc) >= D.credit.insTier; }    // 700↑ → 보험료 5% 추가 할인
+function creditHasLoanPenalty(sc){ return (sc == null ? creditScore() : sc) < D.credit.loanTier; }     // 500↓ → 주택 대출금리 +1.0%p
+function creditInsDiscount(){ return creditHasInsDiscount() ? D.credit.insDiscount : 0; }
+function creditLoanAdd(){ return creditHasLoanPenalty() ? D.credit.loanAdd : 0; }
+function creditGrade(sc){
+  sc = (sc == null ? creditScore() : sc);
+  if(sc >= 850) return {name:'최상위', tone:'best'};
+  if(sc >= D.credit.insTier) return {name:'양호', tone:'good'};
+  if(sc >= D.credit.loanTier) return {name:'보통', tone:'mid'};
+  return {name:'주의', tone:'low'};
+}
+function creditHint(){
+  const sc = creditScore();
+  if(sc >= D.credit.insTier) return '신용 양호 — 보험료 5% 추가 할인 적용 중 · 주택 대출금리 정상';
+  if(sc < D.credit.loanTier) return '신용 주의 — 주택 대출금리 +1.0%p 적용 중 · 마통 사용·연체 시 추가 하락';
+  return '무연체·무마통 정산 하루 +2 (최대 850) · 700↑ 보험료 5% 할인 · 500↓ 주택 대출금리 +1.0%p';
+}
+function overdraftDailyInterest(bal){             // 연 12% 일할 = round(잔액 × 0.12 ÷ 365)
+  bal = Number(bal) || 0; if(bal <= 0) return 0;
+  return Math.round(bal * D.credit.overdraft.apr / 365);
+}
+function overdraftRoom(){ return Math.max(0, D.credit.overdraft.limit - ((G.credit && G.credit.overdraft) || 0)); }
+function overdraftRepay(amt){                     // 마통 상환 — 1만 / 10만 / 전액 · 0원 복귀 시 신용 +15
+  const CR = G.credit; if(!CR) return 0;
+  const od0 = CR.overdraft || 0;
+  if(od0 <= 0){ toast('💳 상환할 마이너스 통장 잔액이 없어요', null, 1800); return 0; }
+  if(amt === 'all') amt = Math.min(G.cash, od0);
+  amt = Math.floor(Number(amt) || 0);
+  if(amt <= 0){ toast('💸 상환할 현금이 없어요', 'warn', 2200); SR.Audio.sfx('err'); return 0; }
+  if(amt > od0) amt = od0;                        // 남은 잔액까지만
+  if(amt > G.cash){ toast('💸 현금이 부족해요 · ' + U.won(amt - G.cash) + ' 부족', 'warn', 2400); SR.Audio.sfx('err'); return 0; }
+  G.cash -= amt; CR.overdraft = od0 - amt;
+  if(CR.overdraft === 0){
+    const d = creditAddScore(D.credit.delta.fullRepay);   // 0원 복귀 → +15
+    toast('💳 마이너스 통장 전액 상환! <small>' + U.won(amt) + ' 상환 · 💳 신용 ' + (d > 0 ? '+' : '') + d + ' → ' + CR.score + '점</small>', 'gold', 3400);
+    SR.Audio.sfx('complete'); haptic(25);
+  } else {
+    toast('💳 마이너스 통장 상환 ' + U.won(amt) + ' <small>남은 잔액 ' + U.won(CR.overdraft) + ' / 한도 ' + U.won(D.credit.overdraft.limit) + '</small>', 'good', 2600);
+    SR.Audio.sfx('cash'); haptic(15);
+  }
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  try { checkMilestones(); } catch(e){}
+  return amt;
+}
+function creditHtml(){
+  const CR = G.credit || creditDefaults(), C = D.credit, won = U.won;
+  const sc = CR.score, od = CR.overdraft || 0, limit = C.overdraft.limit, room = Math.max(0, limit - od);
+  const g = creditGrade(sc), intToday = overdraftDailyInterest(od);
+  const pct = clamp(Math.round(sc / C.maxScore * 100), 0, 100);
+  let h = '<div class="sec-title">💳 신용점수 & 마이너스 통장</div>';
+  h += '<div class="cr-hero ' + g.tone + '">'
+    + '<div class="cr-top"><span class="cr-ic">💳</span><b>신용점수 ' + sc + '점</b><em>' + g.name + '</em></div>'
+    + '<div class="cr-bar"><i style="width:' + pct + '%"></i></div>'
+    + '<div class="cr-sub">' + creditHint() + '</div>'
+    + '<div class="cr-tiers">'
+      + '<span class="' + (creditHasInsDiscount(sc) ? 'on' : '') + '">🛡️ 700↑ 보험료 5% 할인' + (creditHasInsDiscount(sc) ? ' ✓' : '') + '</span>'
+      + '<span class="' + (creditHasLoanPenalty(sc) ? 'on bad' : '') + '">🏠 500↓ 대출금리 +1.0%p' + (creditHasLoanPenalty(sc) ? ' 적용 중' : '') + '</span>'
+    + '</div></div>';
+  h += '<div class="cr-od">'
+    + '<div class="cr-od-top"><b>📉 마이너스 통장</b><em>연 ' + Math.round(C.overdraft.apr * 100) + '% 일할</em></div>'
+    + '<div class="cr-od-bal"><b>' + won(od) + '</b><small>/ 한도 ' + won(limit) + ' · 여유 ' + won(room) + '</small></div>'
+    + '<div class="cr-od-sub">' + (od > 0
+        ? '오늘 예상 이자 +' + won(intToday) + ' (정산 때 잔액 가산) · 누적 이자 ' + won(CR.odAccrued || 0) + (CR.delinquencies ? ' · 연체 ' + CR.delinquencies + '회' : '')
+        : '사용 없음 — 이자 0 · 무연체·무마통 정산 하루 신용 +' + C.delta.cleanDay + ' (최대 ' + C.recoverCap + ')') + '</div>'
+    + '<div class="cr-od-btns">';
+  const pay1 = Math.min(10000, od), pay10 = Math.min(100000, od), allAmt = Math.min(Math.max(0, G.cash), od);
+  h += '<button class="cr-repay" type="button" data-cr-repay="10000"' + ((od <= 0 || pay1 <= 0 || G.cash < pay1) ? ' disabled' : '') + '>1만 상환</button>'
+    + '<button class="cr-repay" type="button" data-cr-repay="100000"' + ((od <= 0 || pay10 <= 0 || G.cash < pay10) ? ' disabled' : '') + '>10만 상환</button>'
+    + '<button class="cr-repay all" type="button" data-cr-repay="all"' + ((od <= 0 || allAmt <= 0) ? ' disabled' : '') + '>전액 상환' + (allAmt > 0 && allAmt < od ? ' <small>' + won(allAmt) + '</small>' : '') + '</button>';
+  h += '</div>'
+    + '<div class="cr-od-note">마통 사용 1회 신용 −' + Math.abs(C.delta.use) + ' · 전액 상환 +' + C.delta.fullRepay + ' · 정산 연체 −' + Math.abs(C.delta.delinquent) + ' — 현금이 모자란 이벤트는 ① 비상금 → ② 마통 순서로 막아요.</div>'
+    + '</div>';
   return h;
 }
 
@@ -2735,7 +2841,7 @@ function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
-    kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0,
+    kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
     fuelPaid:0, repairPaid:0, insurance:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
@@ -2784,18 +2890,19 @@ function ledgerTotals(t){
   const eventPay = Math.round(t.eventPay || 0);     // 🎭 v19 현실 이벤트 지출 (선택 시 이미 현금 결제)
   const eventGain = Math.round(t.eventGain || 0);   // 🎭 v19 현실 이벤트 수입 (중고 거래·환불 등)
   const interest = Math.round(t.interest || 0);     // 🏦 v23 예적금 이자 수입 (파킹 일할 + 적금)
+  const odInterest = Math.round(t.odInterest || 0); // 💳 v24 마이너스 통장 일할 이자 (정산 때 잔액에 가산 — 현금 차감 없음)
   // v20 — 주유·정비·보험 + 선불(이미 현금에서 빠진 돈) 통합: 정산 때 다시 차감하지 않는다
-  const insurance = policyDaily();                                   // 🛡️ 보험료 일할 (무사고 등급 할인)
+  const insurance = policyDaily();                                   // 🛡️ 보험료 일할 (무사고 등급 할인 + 신용 700↑ 5%)
   const fuelPaid = Math.round(t.fuelPaid || 0);                     // ⛽ 주유 선불 (호출 수수료 제외한 기름값)
   const repairPaid = Math.round(t.repairPaid || 0);                 // 🔧 정비 선불
   const foodPaid = Math.min(foodActual, Math.max(0, Math.round(t.foodPaid || 0)));   // 🍚 식사 실제 결제분 (v19 이중 차감 버그 수정)
   const prepaid = eventPay + fuelPaid + repairPaid + foodPaid;      // 선불 합계 = eventPay + 주유 + 정비 + 식사
-  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance;
+  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest;
   const gross = (t.gross || 0) + eventGain + interest;
-  const cashDue = Math.max(0, cost - prepaid);
+  const cashDue = Math.max(0, cost - prepaid - odInterest);          // 💳 마통 이자는 잔액 가산이라 현금 차감 제외
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
-    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, interest: interest,
+    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, interest: interest, odInterest: odInterest,
     insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid,
     prepaid: prepaid, cashDue: cashDue,
     cost: cost, gross: gross, net: gross - cost };
@@ -2805,24 +2912,44 @@ function settleLedgerDay(newDay){
   const L = G.ledger; if(!L) return null;
   if(L.day === newDay) return null;              // 멱등: 같은 날 두 번 정산하지 않음
   const t = L.today;
+  // 💳 v24 마이너스 통장 일할 이자 — 잔액 > 0이면 잔액에 가산(복리)하고 오늘 비용(today.odInterest)에 기록. 현금 차감 없음(이중 차감 금지)
+  const CR = G.credit || (G.credit = creditDefaults());
+  const odInt = CR.overdraft > 0 ? overdraftDailyInterest(CR.overdraft) : 0;
+  if(odInt > 0){
+    t.odInterest = (t.odInterest || 0) + odInt;
+    CR.overdraft += odInt; CR.odAccrued = (CR.odAccrued || 0) + odInt;
+  }
   const tot = ledgerTotals(t);
   const line = ledgerLine(tot, t);
   const prepaid = tot.prepaid || 0;              // 🎭 v19 이벤트 + v20 주유·정비·식사 선불은 이미 현금에서 빠졌다 — 정산 때 다시 차감 금지
-  const cashDue = Math.max(0, tot.cost - prepaid);
+  const cashDue = Math.max(0, tot.cost - prepaid - (tot.odInterest || 0));   // 💳 마통 이자는 잔액 가산이라 현금 차감 제외
   const paid = Math.min(Math.max(0, G.cash), cashDue);
   G.cash -= paid;
-  const shortfall = cashDue - paid;              // 현금 부족분은 미납(이월 없음, 통장 마이너스 없음)
+  const shortfall = cashDue - paid;              // 현금 부족분은 미납(이월 없음) → 💳 v24 연체로 신용점수 하락
   G.stats.spent = (G.stats.spent || 0) + paid;
   G.stats.net = (G.stats.earned || 0) - (G.stats.spent || 0);
+  // 💳 v24 신용점수 정산 — 현금 부족 연체 −15 · 무연체·무마통 정상 정산 +2 (상한 850)
+  let creditDelta = 0, creditWhy = '';
+  if(shortfall > 0){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta = creditAddScore(D.credit.delta.delinquent);
+    creditWhy = 'delinquent';
+  } else if(CR.overdraft === 0){
+    if(CR.score < D.credit.recoverCap){
+      creditDelta = creditAddScore(Math.min(D.credit.delta.cleanDay, D.credit.recoverCap - CR.score));
+      if(creditDelta) creditWhy = 'clean';
+    }
+  }
   const rec = { day:L.day, gross:tot.gross,
     base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay, zonePay:t.zonePay || 0,
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
-    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest,
+    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest, odInterest:tot.odInterest,
     insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid,
     prepaid:prepaid, cashDue:cashDue,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
+    creditDelta:creditDelta, creditScore:CR.score, creditWhy:creditWhy, overdraft:CR.overdraft || 0,
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -2854,6 +2981,9 @@ function settleLedgerDay(newDay){
 function ledgerSettleToast(rec){
   let s = '🧾 하루 정산 · 매출 ' + U.won(rec.gross) + ' − 현실 비용 ' + U.won(rec.cost) + ' = 순수익 ' + wonS(rec.net);
   if(rec.shortfall > 0) s += '<br><small>현금이 부족해 ' + U.won(rec.shortfall) + '은 미납이에요</small>';
+  if(rec.odInterest > 0) s += '<br><small>💳 마통 이자 ' + U.won(rec.odInterest) + ' 잔액 가산 (연 12% 일할 · 잔액 ' + U.won(rec.overdraft || 0) + ')</small>';
+  if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
+    + (rec.creditWhy === 'delinquent' ? ' · 현금 부족 연체' : ' · 무연체·무마통 정상 정산') + '</small>';
   return s;
 }
 /* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
@@ -2956,7 +3086,10 @@ function openLedger(){
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
     + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div>'
     + '<div class="lh-sub lg-life"><span>🧠 멘탈 <b>' + Math.round(LV.mental) + '</b></span><span>⭐ 평판 <b>' + Math.round(LV.rep) + '</b></span></div>'
-    + '<div class="lg-life-hint">' + lifeHint(LV) + '</div></div>';
+    + '<div class="lh-sub lg-life lg-credit"><span>💳 신용 <b>' + creditScore() + '점</b> <small>' + creditGrade().name + '</small></span>'
+      + '<span>📉 마통 ' + (((G.credit && G.credit.overdraft) || 0) > 0 ? '<b>−' + U.won(G.credit.overdraft) + '</b>' : '<b>0원</b>') + '</span></div>'
+    + '<div class="lg-life-hint">' + lifeHint(LV) + '</div>'
+    + '<div class="lg-life-hint lg-credit-hint">' + creditHint() + '</div></div>';
   // ── ⛽🔧🛡️ v20 유지비 상태 카드 — 주유 · 호출 주유 · 정비 (새 HUD 버튼 없이 이 시트에서만)
   h += '<div class="lg-status"><span class="lg-st-line">⛽ 연료 <b>' + (kind === 'heli' ? '—' : Math.round(fuelPct(kind)) + '%') + '</b>' + (kind === 'heli' ? ' <small>(헬기 제외)</small>' : '')
     + ' · 🔧 정비 <b>' + Math.round(LV.cond) + '%</b> · 🛡️ 무사고 <b>' + LV.ins.streak + '/' + D.insurance.streakDays + '일</b> · Lv.' + LV.ins.level + '</span>'
@@ -2991,7 +3124,9 @@ function openLedger(){
   if(tot.investFee > 0) h += row('📈 주식 매매 수수료 (0.25%)', U.won(tot.investFee), 'sub');
   if(tot.tax > 0) h += row('📈 증권거래세 (0.18%)', U.won(tot.tax), 'sub');
   if(tot.eventPay > 0) h += row('🎭 현실 이벤트 지출 (이미 결제)', U.won(tot.eventPay), 'sub');
-  h += row('🛡️ 보험료 (무사고 Lv.' + LV.ins.level + (LV.ins.level ? ' · ' + Math.round(LV.ins.level * D.insurance.discountPerLvl * 100) + '% 할인' : '') + ')', U.won(tot.insurance), 'sub');
+  if(tot.odInterest > 0) h += row('💳 마통 이자 (잔액 가산 · 연 12% 일할)', U.won(tot.odInterest), 'sub');
+  else if(((G.credit && G.credit.overdraft) || 0) > 0) h += row('💳 마통 이자 (오늘 예상 · 정산 때 잔액 가산)', '+' + U.won(overdraftDailyInterest(G.credit.overdraft)), 'sub');
+  h += row('🛡️ 보험료 (무사고 Lv.' + LV.ins.level + (LV.ins.level ? ' · ' + Math.round(LV.ins.level * D.insurance.discountPerLvl * 100) + '% 할인' : '') + (creditInsDiscount() ? ' · 신용 5% 할인' : '') + ')', U.won(tot.insurance), 'sub');
   // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0)
   if(tot.prepaid > 0){
     const pp = [];
@@ -3049,7 +3184,7 @@ function openLedger(){
     h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
     h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
-      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + '</div>';
+      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
       const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
@@ -3076,6 +3211,8 @@ function openLedger(){
       + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
       + ((last.eventGain || 0) > 0 ? row('🎭 현실 이벤트 수입', U.won(last.eventGain), 'sub') : '')
       + ((last.interest || 0) > 0 ? row('🏦 예적금 이자', '+' + U.won(last.interest), 'sub') : '')
+      + ((last.odInterest || 0) > 0 ? row('💳 마통 이자 (잔액 가산)', U.won(last.odInterest), 'sub') : '')
+      + ((last.creditDelta || last.creditWhy === 'delinquent') ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy === 'delinquent' ? ' (연체)' : ''), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
@@ -3084,7 +3221,7 @@ function openLedger(){
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 다음 날로 넘기지 않아요.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -3140,13 +3277,49 @@ function updateEvents(dt){
   const L = lifeOf();
   if(gameAbsMin() >= (L.nextMin || 0)) tryTriggerEvent();
 }
+/* 💳 v24 이벤트 결제 자금 계획 — 현금이 모자랄 때 ① 파킹통장 비상금(부족분만 자동 출금) → ② 마이너스 통장(한도 50만·연 12%) */
+function eventFundPlan(c){
+  const need = (c && c.fx && c.fx.cash < 0) ? -c.fx.cash : 0;
+  const short = Math.max(0, need - Math.max(0, G.cash));
+  const park = (G.savings && G.savings.parkingBal) || 0;
+  const CR = G.credit || creditDefaults();
+  const limit = D.credit.overdraft.limit;
+  const fromPark = Math.min(park, short);
+  const rest = short - fromPark;                    // 현금 + 파킹통장을 다 곳고도 남는 부족분 → 마통
+  const room = Math.max(0, limit - (CR.overdraft || 0));
+  return {need:need, short:short, park:park, fromPark:fromPark, rest:rest, room:room,
+    canPark: short > 0 && park >= short,
+    parkShort: short > 0 && park < short,
+    canOd: short > 0 && park < short && rest <= room,
+    overLimit: short > 0 && park < short && rest > room};
+}
 function eventCardHtml(ev){
   let h = '<div class="ev-hero"><div class="ev-ic">' + ev.icon + '</div><div class="ev-tx"><b>' + ev.title + '</b><i>' + ev.text + '</i></div></div><div class="ev-choices">';
   ev.c.forEach((c, i) => {
-    const poor = (c.fx && c.fx.cash < 0 && G.cash + c.fx.cash < 0);
-    h += '<button class="btn ev-btn' + (poor ? ' ghost' : (i === 0 ? ' cyan' : ' ghost')) + '" data-evt-choice="' + i + '"' + (poor ? ' disabled' : '') + '>' + c.t + (poor ? ' <small>현금 부족</small>' : '') + '</button>';
+    const p = eventFundPlan(c);
+    if(!p.short){
+      h += '<button class="btn ev-btn' + (i === 0 ? ' cyan' : ' ghost') + '" data-evt-choice="' + i + '">' + c.t + '</button>';
+      return;
+    }
+    // 현금 부족 — 선택지 잠금 + 자금원 버튼 (① 비상금 → ② 마이너스 통장)
+    h += '<button class="btn ev-btn ghost" data-evt-choice="' + i + '" disabled>' + c.t + ' <small>현금 ' + U.won(p.short) + ' 부족</small></button><div class="ev-fund">';
+    if(p.park > 0){
+      h += '<button class="ev-fbtn park" type="button" data-evt-fund="parking" data-evt-idx="' + i + '"' + (p.canPark ? '' : ' disabled') + '>'
+        + '🏦 비상금에서 부족분 빼기 <small>' + (p.canPark
+            ? '파킹통장에서 ' + U.won(p.short) + ' 자동 출금 · 잔고 ' + U.won(p.park) + ' → ' + U.won(p.park - p.short)
+            : '파킹통장 잔고 ' + U.won(p.park) + ' 부족 — 부족분 ' + U.won(p.short)) + '</small></button>';
+    } else {
+      h += '<button class="ev-fbtn park" type="button" data-evt-fund="parking" data-evt-idx="' + i + '" disabled>🏦 비상금에서 부족분 빼기 <small>파킹통장 잔고 0원</small></button>';
+    }
+    if(p.parkShort){
+      h += '<button class="ev-fbtn od" type="button" data-evt-fund="overdraft" data-evt-idx="' + i + '"' + (p.canOd ? '' : ' disabled') + '>'
+        + '📉 마이너스 통장으로 긁기 <small>' + (p.canOd
+            ? U.won(p.rest) + ' · 연 12% 일할 · 신용 ' + D.credit.delta.use + ' · 한도 여유 ' + U.won(p.room)
+            : '한도 초과 — 필요 ' + U.won(p.rest) + ' / 여유 ' + U.won(p.room)) + '</small></button>';
+    }
+    h += '</div>';
   });
-  h += '</div><div class="note">선택에 따라 현금 · 기력 · 멘탈 · 평판이 바뀌어요.</div>';
+  h += '</div><div class="note">선택에 따라 현금 · 기력 · 멘탈 · 평판이 바뀌어요. 현금이 모자란 지출은 ① 파킹통장 비상금(부족분만 자동 출금) → ② 마이너스 통장(한도 50만 · 연 12% 일할 · 신용 하락) 순서로 막아요.</div>';
   return h;
 }
 function tryTriggerEvent(forceId){
@@ -3195,20 +3368,57 @@ function applyEventFx(fx){
   if(fx.cond) L.cond = clamp(L.cond + fx.cond, 0, 100);
   if(fx.rest) G.buffs.rest = (G.buffs.rest || 0) + fx.rest;
 }
-function applyEventChoice(i){
-  const ev = G.event; if(!ev) return;
-  const c = ev.c[i]; if(!c) return;
+function applyEventChoice(i, fund){
+  const ev = G.event; if(!ev) return false;
+  const c = ev.c[i]; if(!c) return false;
+  const p = eventFundPlan(c);
+  let funding = null;
+  if(p.short > 0){
+    const CR = G.credit || (G.credit = creditDefaults());
+    if(fund === 'parking'){
+      if(!p.canPark){ toast('🏦 파킹통장 비상금이 부족해요 · 잔고 ' + U.won(p.park), 'warn', 2400); SR.Audio.sfx('err'); return false; }
+      G.savings.parkingBal -= p.short; G.cash += p.short;            // 부족분만 자동 출금
+      funding = {type:'parking', park:p.short, bal:G.savings.parkingBal};
+      toast('🏦 비상금 자동 출금 −' + U.won(p.short) + ' <small>파킹통장 잔고 ' + U.won(G.savings.parkingBal) + '</small>', 'gold', 3200);
+      SR.Audio.sfx('cash');
+    } else if(fund === 'overdraft'){
+      if(!p.canOd){ toast('📉 마이너스 통장 한도 초과 · 여유 ' + U.won(p.room) + ' / 필요 ' + U.won(p.rest), 'warn', 2600); SR.Audio.sfx('err'); return false; }
+      let parkUse = 0;
+      if(p.park > 0){ parkUse = p.park; G.savings.parkingBal = 0; G.cash += parkUse; }   // 비상금을 다 곳고도 모자라면 마통으로
+      G.cash += p.rest;
+      CR.overdraft = (CR.overdraft || 0) + p.rest;
+      const d = creditAddScore(D.credit.delta.use);                  // 마통 사용 1회 −10
+      funding = {type:'overdraft', park:parkUse, od:p.rest, delta:d, score:CR.score, bal:CR.overdraft};
+      toast('📉 마이너스 통장 ' + U.won(p.rest) + ' 사용 <small>잔액 ' + U.won(CR.overdraft) + ' / 한도 ' + U.won(D.credit.overdraft.limit) + ' · 💳 신용 ' + (d < 0 ? '−' : '+') + Math.abs(d) + ' → ' + CR.score + '점</small>', 'warn', 3800);
+      SR.Audio.sfx('err');
+    } else {
+      toast('💸 현금이 부족해요 — ① 비상금 출금 또는 ② 마이너스 통장으로 결제해 주세요', 'warn', 2400);
+      SR.Audio.sfx('err'); return false;
+    }
+  }
   applyEventFx(c.fx);
   const L = lifeOf();
   L.log.push({day:G.day, id:ev.id, choice:i}); if(L.log.length > D.life.logMax) L.log.shift();
   L.nextMin = Math.round(gameAbsMin() + U.rand(D.life.gap[0], D.life.gap[1]));   // 다음 이벤트 24~42게임분(≈70~125초)
   G.event = null; saveProfile(); updateHUD();
   SR.Audio.sfx(c.fx && c.fx.cash > 0 ? 'cash' : 'ok');
-  const t = '<div class="ev-result"><div class="ev-ic">' + ev.icon + '</div><div class="ev-tx"><b>' + c.r + '</b></div></div><div class="ev-fx">' + fxChips(c.fx) + '</div>'
-    + '<div class="note">🧠 멘탈 ' + Math.round(L.mental) + ' · ⭐ 평판 ' + Math.round(L.rep) + ' — 가계부(🧾) 헤더에서 계속 볼 수 있어요.</div>';
+  let fundChips = '';
+  if(funding && funding.type === 'parking'){
+    fundChips = '<span class="fx-chip down">🏦 비상금 자동 출금 −' + U.won(funding.park) + '</span><span class="fx-chip down">파킹통장 잔고 ' + U.won(funding.bal) + '</span>';
+  } else if(funding && funding.type === 'overdraft'){
+    if(funding.park > 0) fundChips += '<span class="fx-chip down">🏦 비상금 소진 −' + U.won(funding.park) + '</span>';
+    fundChips += '<span class="fx-chip down">📉 마통 사용 +' + U.won(funding.od) + ' (잔액 ' + U.won(funding.bal) + ')</span>'
+      + '<span class="fx-chip down">💳 신용 ' + (funding.delta < 0 ? '−' : '+') + Math.abs(funding.delta) + ' → ' + funding.score + '점</span>';
+  }
+  const t = '<div class="ev-result"><div class="ev-ic">' + ev.icon + '</div><div class="ev-tx"><b>' + c.r + '</b></div></div><div class="ev-fx">' + fxChips(c.fx) + fundChips + '</div>'
+    + (funding ? '<div class="ev-fundline">' + (funding.type === 'parking'
+        ? '🏦 <b>비상금 자동 출금</b> · 파킹통장에서 부족분 ' + U.won(funding.park) + ' 출금 · 잔고 ' + U.won(funding.bal)
+        : '📉 <b>마이너스 통장</b>' + (funding.park > 0 ? ' · 비상금 ' + U.won(funding.park) + ' 소진 후' : '') + ' 부족분 ' + U.won(funding.od) + ' 사용 · 잔액 ' + U.won(funding.bal) + ' / 한도 ' + U.won(D.credit.overdraft.limit) + ' · 💳 신용 ' + funding.score + '점') + '</div>' : '')
+    + '<div class="note">🧠 멘탈 ' + Math.round(L.mental) + ' · ⭐ 평판 ' + Math.round(L.rep) + ' · 💳 신용 ' + creditScore() + '점 — 가계부(🧾) 헤더에서 계속 볼 수 있어요.</div>';
   openSheet(ev.title, t, 'event');                    // 결과 카드 — #sheetClose(44px)로 닫기
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
   updateHUD();
+  return true;
 }
 
 /* ============ ⛽ v20 주유 · 🔧 정비 · 🛡️ 보험 유지비 ============ */
@@ -3247,7 +3457,8 @@ function repairVehicle(){
   saveProfile(); updateHUD(); SR.Audio.sfx('buy');
   toast('🔧 정비 완료 · ' + U.won(cost) + ' <small>정비 상태 100%</small>', 'gold', 2400);
 }
-function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.life.ins : {level:0}; return r100(I.monthly * (1 - I.discountPerLvl * L.level) / 30); }
+function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.life.ins : {level:0};
+  return r100(I.monthly * (1 - I.discountPerLvl * L.level) * (1 - creditInsDiscount()) / 30); }   // 💳 v24 신용 700↑ 보험료 5% 추가 할인
 function onAccident(){
   const I = D.insurance, L = lifeOf(); if(!L) return;
   L.ins.cleanToday = false;
@@ -4161,7 +4372,10 @@ function setupUI(){
       else { G.savingsArm = false; savingsCancel(); renderStocks(); }
       return;
     }
-    // 🎭 v19 현실 세태 이벤트 선택지
+    // 💳 v24 마이너스 통장 상환 (1만 / 10만 / 전액)
+    const crp = t.closest('[data-cr-repay]'); if(crp){ overdraftRepay(crp.dataset.crRepay === 'all' ? 'all' : parseInt(crp.dataset.crRepay, 10)); return; }
+    // 🎭 v19 현실 세태 이벤트 선택지 · 💳 v24 현금 부족 자금원(비상금/마통)
+    const evf = t.closest('[data-evt-fund]'); if(evf){ applyEventChoice(parseInt(evf.dataset.evtIdx, 10), evf.dataset.evtFund); return; }
     const evb = t.closest('[data-evt-choice]'); if(evb){ applyEventChoice(parseInt(evb.dataset.evtChoice, 10)); return; }
     // ⛽🔧 v20 가계부 유지비 버튼 (주유 · 호출 주유 · 정비)
     const rf = t.closest('[data-refuel]'); if(rf){ refuel(rf.dataset.refuel === 'call'); openLedger(); return; }
@@ -5151,6 +5365,7 @@ function boot(){
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
+    creditDefaults:creditDefaults, creditAddScore:creditAddScore, creditScore:creditScore, creditGrade:creditGrade, creditHint:creditHint, creditHtml:creditHtml, creditInsDiscount:creditInsDiscount, creditLoanAdd:creditLoanAdd, overdraftDailyInterest:overdraftDailyInterest, overdraftRoom:overdraftRoom, overdraftRepay:overdraftRepay, eventFundPlan:eventFundPlan,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,
