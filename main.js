@@ -282,6 +282,30 @@ function loadState(){
     if(!(CL.nextTaxDay > G.day)) CL.nextTaxDay = G.day + D.carLife.taxCycleDays;
     G.carLife = CL;
   }
+  // 🧾 v28 프리랜서 세금 · 건강보험 (sr3d.taxlife v1) — 구세이브(sr3d.taxlife 없음)는 현재 day 기준 첫 납부일(소급 0)
+  {
+    const tl = S.get('taxlife', null);
+    const TL = taxLifeDefaults();
+    if(tl && typeof tl === 'object'){
+      TL.withheldYtd = Math.max(0, Math.round(Number(tl.withheldYtd) || 0));
+      TL.grossYtd = Math.max(0, Math.round(Number(tl.grossYtd) || 0));
+      TL.monthGross = Math.max(0, Math.round(Number(tl.monthGross) || 0));
+      TL.unpaidNhi = Math.max(0, Math.round(Number(tl.unpaidNhi) || 0));
+      TL.unpaidTax = Math.max(0, Math.round(Number(tl.unpaidTax) || 0));
+      TL.totalRefunded = Math.max(0, Math.round(Number(tl.totalRefunded) || 0));
+      TL.totalTaxPaid = Math.max(0, Math.round(Number(tl.totalTaxPaid) || 0));
+      if(tl.nextNhiDay != null && isFinite(Number(tl.nextNhiDay)) && Number(tl.nextNhiDay) > 0) TL.nextNhiDay = Math.round(Number(tl.nextNhiDay));
+      if(tl.nextTaxDay != null && isFinite(Number(tl.nextTaxDay)) && Number(tl.nextTaxDay) > 0) TL.nextTaxDay = Math.round(Number(tl.nextTaxDay));
+    }
+    if(TL.monthGross > TL.grossYtd) TL.monthGross = TL.grossYtd;                 // 이번 달 소득은 연 누적 소득을 넘을 수 없다
+    if(TL.withheldYtd > TL.grossYtd) TL.withheldYtd = TL.grossYtd;               // 기납부 3.3%는 연 누적 수수료를 넘을 수 없다
+    // 과거 납부일은 미래로 보정(소급 청구 없음) — 구세이브·날짜 점프로 지난 납부일이 남아 있으면 다음 주기로 넘긴다
+    if(!(TL.nextNhiDay > 0)) TL.nextNhiDay = G.day + D.taxLife.nhi.cycleDays;
+    while(TL.nextNhiDay <= G.day) TL.nextNhiDay += D.taxLife.nhi.cycleDays;
+    if(!(TL.nextTaxDay > 0)) TL.nextTaxDay = G.day + D.taxLife.incomeTax.cycleDays;
+    while(TL.nextTaxDay <= G.day) TL.nextTaxDay += D.taxLife.incomeTax.cycleDays;
+    G.taxLife = TL;
+  }
   // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
   {
     const sv = S.get('savings', null);
@@ -405,6 +429,13 @@ function saveProfile(){
     const CL = G.carLife;
     S.set('carlife', {v:1, acquiredDay:Object.assign({}, CL.acquiredDay || {}), nextTaxDay:Math.round(CL.nextTaxDay || 0),
       lastTaxPaid:Math.round(CL.lastTaxPaid || 0), totalSold:Math.round(CL.totalSold || 0)});
+  }
+  // 🧾 v28 프리랜서 세금 · 건강보험 저장 (sr3d.taxlife v1)
+  if(G.taxLife){
+    const TL = G.taxLife;
+    S.set('taxlife', {v:1, withheldYtd:Math.round(TL.withheldYtd || 0), grossYtd:Math.round(TL.grossYtd || 0), monthGross:Math.round(TL.monthGross || 0),
+      nextNhiDay:Math.round(TL.nextNhiDay || 0), nextTaxDay:Math.round(TL.nextTaxDay || 0), unpaidNhi:Math.round(TL.unpaidNhi || 0), unpaidTax:Math.round(TL.unpaidTax || 0),
+      totalRefunded:Math.round(TL.totalRefunded || 0), totalTaxPaid:Math.round(TL.totalTaxPaid || 0)});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -1222,8 +1253,9 @@ function netWorthParts(){                        // 현금 + 주식 평가금 + 
   const cardDebt = (typeof cardDebtAmt === 'function') ? cardDebtAmt() : 0;   // 💳 v25 신용카드 부채 = 일시불 + 미납 이월 + 남은 할부 원금 — 순자산에서 차감
   const autoLoan = Math.round((G.autoloan && G.autoloan.active ? (G.autoloan.remaining || 0) : 0) || 0);   // 🚗 v26 차량 할부 남은 원금 — 순자산에서 차감
   const vehicleVal = vehicleValue();             // 🚗 v27 보유 중인 bike·super·heli의 현재 중고 시세 합 — 자산으로 합산해 autoLoan과 상계
-  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, overdraft:overdraft, cardDebt:cardDebt, autoLoan:autoLoan, vehicleValue:vehicleVal,
-          total: cash + stocks + savings + deposits + homeEquity + vehicleVal - loan - overdraft - cardDebt - autoLoan};
+  const unpaidTax = (typeof unpaidTaxDebt === 'function') ? unpaidTaxDebt() : 0;   // 🧾 v28 미납 건강보험료 + 미납 종합소득세 — 빚으로 차감
+  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, overdraft:overdraft, cardDebt:cardDebt, autoLoan:autoLoan, vehicleValue:vehicleVal, unpaidTaxDebt:unpaidTax,
+          total: cash + stocks + savings + deposits + homeEquity + vehicleVal - loan - overdraft - cardDebt - autoLoan - unpaidTax};
 }
 function netWorth(){ return netWorthParts().total; }
 function checkMilestones(){
@@ -1552,6 +1584,7 @@ function savingsHtml(){
   h += creditHtml();                               // 💳 v24 신용점수 & 마이너스 통장 (예적금 탭 하단)
   h += cardHtml();                                 // 💳 v25 신용카드 & 할부 (신용·마통 아래)
   h += autoLoanHtml();                             // 🚗 v26 차량 할부 현황 (신용카드 아래 · 중도 완납)
+  h += taxLifeHtml();                              // 🧾 v28 세금·건강보험 현황 (차량 할부 아래)
   return h;
 }
 
@@ -2088,6 +2121,153 @@ function sellVehicle(vehId){
   else if(G.sheetId === 'stocks' && G.stocksTab === 'savings') renderStocks();
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
   return true;
+}
+
+/* ============ 🧾 v28 프리랜서 배달 라이더 세금 · 건강보험 ============
+   "벌 때는 3.3% 떼이고, 한 달 뒤 지역건보 날아오고, 5월엔 종합소득세 고지서 날아온다" */
+function taxLifeDefaults(){
+  const day = (typeof G.day === 'number' && isFinite(G.day)) ? G.day : 0;
+  return {v:1, withheldYtd:0, grossYtd:0, monthGross:0,
+    nextNhiDay:day + D.taxLife.nhi.cycleDays, nextTaxDay:day + D.taxLife.incomeTax.cycleDays,
+    unpaidNhi:0, unpaidTax:0, totalRefunded:0, totalTaxPaid:0};
+}
+function taxOf(){ return G.taxLife || (G.taxLife = taxLifeDefaults()); }
+function taxWithhold(basePay){ return r100(Math.max(0, Number(basePay) || 0) * D.taxLife.withholdRate); }   // 3.3% · round100
+function taxNetAssets(){ const n = netWorthParts(); return Math.max(0, Math.round((n.deposits || 0) + (n.homeEquity || 0) + (n.vehicleValue || 0))); }
+function nhiAmount(monthlyIncome, netAssets){     // 지역가입자 건강보험료 = round100(clamp(min, max, base + 월소득×3.5% + 재산×0.05%))
+  const N = D.taxLife.nhi;
+  monthlyIncome = Math.max(0, Number(monthlyIncome) || 0);
+  netAssets = Math.max(0, Number(netAssets) || 0);
+  return r100(clamp(N.base + monthlyIncome * N.incomeRate + netAssets * N.assetRate, N.min, N.max));
+}
+function nhiPreview(){ const TL = taxOf(), na = taxNetAssets(); return {amount:nhiAmount(TL.monthGross, na), monthGross:TL.monthGross || 0, netAssets:na, dueDay:TL.nextNhiDay, dLeft:Math.max(0, (TL.nextNhiDay || 0) - G.day)}; }
+function incomeTaxGross(ytdIncome){               // 간이 누진세율 — 과세표준 = 연 수수료 × 50%(경비율 50%) · 6% / 15% 누진
+  const T = D.taxLife.incomeTax;
+  const taxable = Math.max(0, Number(ytdIncome) || 0) * T.expenseRate;
+  if(taxable <= 0) return 0;
+  const low = T.bracket * T.rateLow;              // 14,000,000 × 6% = ₩840,000
+  return r100(taxable <= T.bracket ? taxable * T.rateLow : low + (taxable - T.bracket) * T.rateHigh);
+}
+function incomeTaxPreview(){                      // 예상 종합소득세 정산 = 산출세액 − 기납부 원천징수(3.3%) → −면 환급 · +면 추가 납부
+  const TL = taxOf(), T = D.taxLife.incomeTax;
+  const taxable = Math.round((TL.grossYtd || 0) * T.expenseRate);
+  const gross = incomeTaxGross(TL.grossYtd || 0), withheld = Math.round(TL.withheldYtd || 0);
+  const settle = gross - withheld;
+  return {taxable:taxable, gross:gross, withheld:withheld, settle:settle, refund:Math.max(0, -settle), due:Math.max(0, settle),
+    dueDay:TL.nextTaxDay, dLeft:Math.max(0, (TL.nextTaxDay || 0) - G.day)};
+}
+function unpaidTaxDebt(){ const TL = G.taxLife; return TL ? Math.round((TL.unpaidNhi || 0) + (TL.unpaidTax || 0)) : 0; }
+/* 배달 완료 3.3% 원천징수 — 팁 제외 배달 수수료에서 떼서 기납부 세액으로 누적 (YTD · 이번 달 · 오늘 영수증 today.withheld) */
+function taxWithholdDelivery(feePay){
+  const TL = taxOf();
+  feePay = Math.max(0, Math.round(feePay || 0));
+  const w = taxWithhold(feePay);
+  TL.grossYtd = Math.round((TL.grossYtd || 0) + feePay);
+  TL.monthGross = Math.round((TL.monthGross || 0) + feePay);
+  TL.withheldYtd = Math.round((TL.withheldYtd || 0) + w);
+  const L = G.ledger; if(L && L.today) L.today.withheld = (L.today.withheld || 0) + w;
+  return w;
+}
+/* 🏥 지역 건강보험료 정산 — settleLedgerDay ② 순서(생활비 → 지역건보 → 카드 → 차 할부 → 종소세).
+   newDay >= nextNhiDay → 30일 주기로 1회 부과 · 이번 달 소득(monthGross) 확정 후 0으로 리셋 · 미납 이월분 합산 · 부족분 unpaidNhi 이월 */
+function nhiSettle(newDay){
+  const TL = taxOf(), N = D.taxLife.nhi;
+  if(!(newDay >= TL.nextNhiDay)) return null;
+  const amt = nhiAmount(TL.monthGross, taxNetAssets());
+  const carryFrom = Math.round(TL.unpaidNhi || 0);
+  const due = amt + carryFrom;
+  const paid = Math.min(Math.max(0, Math.floor(G.cash)), due);
+  G.cash -= paid;
+  TL.unpaidNhi = due - paid;
+  const missed = TL.unpaidNhi > 0;
+  TL.monthGross = 0;                               // 이번 달 소득 확정 → 다음 달은 0부터 다시 누적
+  while(TL.nextNhiDay <= newDay) TL.nextNhiDay += N.cycleDays;   // 큰 날짜 점프에도 1회만 부과(소급 다회 없음)
+  return {amount:amt, carryFrom:carryFrom, due:due, paid:paid, unpaid:TL.unpaidNhi, missed:missed, nextNhiDay:TL.nextNhiDay};
+}
+/* 🧾 종합소득세 정산 — 365일(연 1회) 주기 · 산출세액 − 기납부 3.3% 원천징수 = 정산액
+   < 0 → 환급 즉시 입금(+골드 토스트) / > 0 → 추가 납부(현금 출금 · 부족 시 unpaidTax 이월) · 정산 후 과세 연도 초기화 */
+function incomeTaxSettle(newDay){
+  const TL = taxOf(), T = D.taxLife.incomeTax;
+  if(!(newDay >= TL.nextTaxDay)) return null;
+  const gross = incomeTaxGross(TL.grossYtd || 0), withheld = Math.round(TL.withheldYtd || 0);
+  const settle = gross - withheld;
+  const out = {day:newDay, gross:gross, withheld:withheld, settle:settle, paid:0, refund:0, unpaid:0, missed:false, nextTaxDay:TL.nextTaxDay};
+  if(settle < 0){
+    out.refund = -settle;
+    G.cash += out.refund;
+    TL.totalRefunded = Math.round((TL.totalRefunded || 0) + out.refund);
+    if(G.started) toast('💰 <b>종합소득세 환급</b> +' + U.won(out.refund) + '<br><small>산출세액 ' + U.won(gross) + ' − 기납부 원천징수 ' + U.won(withheld) + ' = 환급 · 5월 종합소득세 신고 완료</small>', 'gold', 4400);
+    if(G.started){ SR.Audio.sfx('complete'); haptic(30); }
+  } else if(settle > 0){
+    const due = settle + Math.round(TL.unpaidTax || 0);
+    const paid = Math.min(Math.max(0, Math.floor(G.cash)), due);
+    G.cash -= paid;
+    TL.totalTaxPaid = Math.round((TL.totalTaxPaid || 0) + paid);
+    TL.unpaidTax = due - paid;
+    out.paid = paid; out.unpaid = TL.unpaidTax; out.missed = TL.unpaidTax > 0;
+    if(G.started){
+      if(out.missed) toast('🧾 <b>종합소득세 ' + U.won(due) + '</b> 납부 · 현금 부족으로 ' + U.won(TL.unpaidTax) + ' 미납 이월 (신용 −' + T.penalty + ')', 'warn', 4200);
+      else { toast('🧾 <b>종합소득세 ' + U.won(paid) + ' 납부 완료</b><br><small>산출세액 ' + U.won(gross) + ' − 기납부 원천징수 ' + U.won(withheld) + ' = 추가 납부 ' + U.won(settle) + '</small>', 'gold', 4000); SR.Audio.sfx('cash'); }
+    }
+  } else if(G.started && gross > 0){
+    toast('🧾 종합소득세 정산 완료 — 산출세액 = 기납부 원천징수 ' + U.won(withheld) + ' · 추가 납부·환급 없음', null, 3000);
+  }
+  while(TL.nextTaxDay <= newDay) TL.nextTaxDay += T.cycleDays;
+  TL.grossYtd = 0; TL.withheldYtd = 0;             // 과세 연도 초기화 (기납부는 이번 정산에서 모두 공제됐다)
+  out.nextTaxDay = TL.nextTaxDay;
+  return out;
+}
+/* 🧾 미납금 납부 — 미납 건강보험 먼저 → 미납 종합소득세 (현금 가능한 만큼 · 순자산 불변: 현금↓ 빚↓) */
+function payUnpaidTax(){
+  const TL = G.taxLife; if(!TL) return 0;
+  const debt = unpaidTaxDebt();
+  if(debt <= 0){ toast('🧾 납부할 미납 세금·건보가 없어요', null, 1800); return 0; }
+  const amt = Math.min(Math.max(0, Math.floor(G.cash)), debt);
+  if(amt <= 0){ toast('💸 납부할 현금이 없어요', 'warn', 2200); SR.Audio.sfx('err'); return 0; }
+  G.cash -= amt;
+  let left = amt;
+  const pay = v => { const t = Math.min(v, left); left -= t; return t; };
+  const paidNhi = pay(TL.unpaidNhi || 0); TL.unpaidNhi = (TL.unpaidNhi || 0) - paidNhi;
+  const paidTax = pay(TL.unpaidTax || 0); TL.unpaidTax = (TL.unpaidTax || 0) - paidTax;
+  const remains = unpaidTaxDebt();
+  toast('🧾 미납금 납부 ' + U.won(amt) + ' <small>건보 ' + U.won(paidNhi) + ' · 종소세 ' + U.won(paidTax) + (remains > 0 ? ' · 남은 미납 ' + U.won(remains) : ' 완납') + '</small>', 'good', 2800);
+  SR.Audio.sfx('cash'); haptic(15);
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  return amt;
+}
+/* 🧾 세금 · 건강보험 현황 — 예적금 탭 하단(차량 할부 아래) */
+function taxLifeHtml(){
+  const TL = G.taxLife || taxLifeDefaults(), T = D.taxLife, won = U.won;
+  const pv = incomeTaxPreview(), nv = nhiPreview();
+  const unpaid = unpaidTaxDebt();
+  const nightNhi = (G.day + 1 >= TL.nextNhiDay), nightTax = (G.day + 1 >= TL.nextTaxDay);
+  let h = '<div class="sec-title">🧾 세금 · 건강보험 현황</div>';
+  h += '<div class="tx-card' + (unpaid > 0 ? ' warn' : '') + '">'
+    + '<div class="tx-top"><span class="tx-ic">🧾</span><b>프리랜서 3.3% · 지역건보 · 종합소득세</b></div>'
+    + '<div class="tx-lines">'
+      + '<span>기납부 3.3%<b>' + won(TL.withheldYtd || 0) + '</b></span>'
+      + '<span>연 누적 수수료<b>' + won(TL.grossYtd || 0) + '</b></span>'
+      + '<span>이번 달 소득<b>' + won(TL.monthGross || 0) + '</b></span>'
+    + '</div>'
+    + '<div class="tx-rows">'
+      + '<div class="tx-row"><span>🏥 지역 건강보험료 (다음 납부)</span><b>' + won(nv.amount) + '</b></div>'
+      + '<div class="tx-sub">납부일 Day ' + TL.nextNhiDay + ' (D-' + nv.dLeft + ') · ' + T.nhi.cycleDays + '일마다(월 1회) · 기본 ' + won(T.nhi.base) + ' + 월소득 3.5% + 재산 0.05% (하한 ' + won(T.nhi.min) + ' · 상한 ' + won(T.nhi.max) + ')</div>'
+      + (nightNhi ? '<div class="tx-warn">⏰ 오늘 자정 정산 때 지역 건강보험료 ' + won(nv.amount) + '도 자동 출금돼요 (생활비 다음 순서 · 카드 청구서 전)</div>' : '')
+      + '<div class="tx-row"><span>🧾 종합소득세 ' + (pv.settle < 0 ? '예상 환급' : pv.settle > 0 ? '예상 추가 납부' : '예상 정산') + '</span><b class="' + (pv.settle < 0 ? 'good' : pv.settle > 0 ? 'bad' : '') + '">' + (pv.settle < 0 ? '+' + won(pv.refund) : won(pv.due)) + '</b></div>'
+      + '<div class="tx-sub">납부일 Day ' + TL.nextTaxDay + ' (D-' + pv.dLeft + ') · ' + T.incomeTax.cycleDays + '일마다(연 1회 · 5월) · 산출세액 ' + won(pv.gross) + ' (과세표준 ' + won(pv.taxable) + ' × 6%/15%) − 기납부 ' + won(pv.withheld) + '</div>'
+      + (nightTax ? '<div class="tx-warn">⏰ 오늘 자정 정산 때 종합소득세 정산이 들어와요 (' + (pv.settle < 0 ? '환급 +' + won(pv.refund) : '추가 납부 ' + won(pv.due)) + ')</div>' : '')
+    + '</div>'
+    + '<div class="tx-unpaid">' + (unpaid > 0
+        ? '<div class="tx-unpaid-top"><span>⚠️ 미납 세금·건보</span><b>' + won(unpaid) + '</b></div>'
+          + '<div class="tx-sub">미납 건강보험 ' + won(TL.unpaidNhi || 0) + ' · 미납 종합소득세 ' + won(TL.unpaidTax || 0) + ' — 다음 고지에 합산되고 순자산에서 빚으로 차감돼요</div>'
+        : '<div class="tx-none">✅ 미납 건강보험·종합소득세 없음</div>')
+    + '<button class="tx-pay" type="button" data-tax-pay="all"' + ((unpaid <= 0 || G.cash <= 0) ? ' disabled' : '') + '>'
+      + (unpaid <= 0 ? '납부할 미납금 없음' : (G.cash > 0 ? '🧾 미납금 납부 · ' + won(Math.min(G.cash, unpaid)) : '🧾 미납금 납부 불가 — 현금 0원')) + '</button>'
+    + '</div>'
+    + '<div class="tx-note">배달 완료 때 <b>팁 제외 배달 수수료의 3.3%</b>가 자동 원천징수돼요(소득세 3.0% + 지방소득세 0.3% · 기납부 세액으로 누적). 30일마다 <b>지역가입자 건강보험료</b>가 나가고(현금 부족 시 미납 이월 + 신용 −' + T.nhi.penalty + '), 365일마다 <b>종합소득세</b>를 정산해요 — 산출세액보다 원천징수가 많으면 <b>환급</b> 입금, 적으면 추가 납부(부족 시 미납 이월 + 신용 −' + T.incomeTax.penalty + ').</div>'
+    + '</div>';
+  return h;
 }
 
 /* ============ 시트: 주식 ============ */
@@ -3421,7 +3601,7 @@ function r100(v){ return Math.round(v / 100) * 100; }
 function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
-    weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
+    weatherPay:0, peakPay:0, tipPay:0, adBonus:0, withheld:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
     fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
@@ -3475,17 +3655,18 @@ function ledgerTotals(t){
   // v20 — 주유·정비·보험 + 선불(이미 현금에서 빠진 돈) 통합: 정산 때 다시 차감하지 않는다
   const insurance = policyDaily();                                   // 🛡️ 보험료 일할 (무사고 등급 할인 + 신용 700↑ 5% + 🚗 v27 차량 등급별 가산)
   const carTax = Math.round(t.carTax || 0);                          // 🚗 v27 자동차세 (180일마다 1회 · 생활비와 동일하게 현금 차감)
+  const withheld = Math.round(t.withheld || 0);                      // 🧾 v28 원천징수 3.3% — 배달 완료 때 이미 떼었다(선불 처리 · 비용에는 포함·정산 때 이중 차감 금지)
   const fuelPaid = Math.round(t.fuelPaid || 0);                     // ⛽ 주유 선불 (호출 수수료 제외한 기름값)
   const repairPaid = Math.round(t.repairPaid || 0);                 // 🔧 정비 선불
   const foodPaid = Math.min(foodActual, Math.max(0, Math.round(t.foodPaid || 0)));   // 🍚 식사 실제 결제분 (v19 이중 차감 버그 수정)
-  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid;      // 선불 합계 = eventPay + 주유 + 정비 + 식사
-  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest + carTax;
+  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid + withheld;      // 선불 합계 = eventPay + 주유 + 정비 + 식사 + 원천징수
+  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest + carTax + withheld;
   const gross = (t.gross || 0) + eventGain + interest;
   const cashDue = Math.max(0, cost - prepaid - odInterest);          // 💳 마통 이자는 잔액 가산이라 현금 차감 제외
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
     repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, interest: interest, odInterest: odInterest,
-    insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid, carTax: carTax,
+    insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid, carTax: carTax, withheld: withheld,
     prepaid: prepaid, cashDue: cashDue,
     cost: cost, gross: gross, net: gross - cost };
 }
@@ -3521,6 +3702,10 @@ function settleLedgerDay(newDay){
   const shortfall = cashDue - paid;              // 현금 부족분은 미납(이월 없음) → 💳 v24 연체로 신용점수 하락
   G.stats.spent = (G.stats.spent || 0) + paid;
   G.stats.net = (G.stats.earned || 0) - (G.stats.spent || 0);
+  // 🏥 v28 지역가입자 건강보험료 — ② 순서(① 생활비 → ② 지역건보 → ③ 카드 청구서 → ④ 차 할부 → ⑤ 종합소득세): 30게임일 주기 · 생활비 낸 뒤 남은 현금에서 출금 · 부족 시 미납 이월
+  const TL = G.taxLife || (G.taxLife = taxLifeDefaults());
+  const nhiRes = (newDay >= TL.nextNhiDay) ? nhiSettle(newDay) : null;
+  const nhiMiss = !!(nhiRes && nhiRes.missed);
   // 💳 v25 카드 결제일 청구 — newDay >= nextBillDay면 이번 달 청구액을 '생활비를 내고 남은 현금'에서 자동 출금(현금 → 카드 부채 상환 · cost 아님). 부족분은 unpaid 이월.
   const CD = G.card || (G.card = cardDefaults());
   let cardBill = null;
@@ -3533,7 +3718,10 @@ function settleLedgerDay(newDay){
   const autoMiss = !!(autoRes && autoRes.missed);
   const autoRepo = !!(autoRes && autoRes.repo);
   if(autoRes && autoRes.paid > 0) t.autoLoanPaid = (t.autoLoanPaid || 0) + autoRes.paid;   // 오늘 차 할부 납입액 기록(비용 아님 — 현금 → 부채 상환)
-  // 💳 v24/v25/v26 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 무연체·무마통 정상 정산 +2 (상한 850)
+  // 🧾 v28 종합소득세 — ⑤ 순서(차 할부 다음 · 365게임일 주기 · 환급은 즉시 입금 · 추가 납부 부족 시 unpaidTax 이월)
+  const incomeRes = incomeTaxSettle(newDay);
+  const taxMiss = !!(incomeRes && incomeRes.missed);
+  // 💳 v24/v25/v26/v28 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 건강보험 미납 −10 · 종합소득세 미납 −15 · 무연체·무마통 정상 정산 +2 (상한 850)
   let creditDelta = 0; const why = [];
   if(shortfall > 0){
     CR.delinquencies = (CR.delinquencies || 0) + 1;
@@ -3550,7 +3738,17 @@ function settleLedgerDay(newDay){
     creditDelta += creditAddScore(-D.vehicleLoan.penalty);
     why.push('autoDelinq');
   }
-  if(shortfall === 0 && !cardDelinq && !autoMiss && CR.overdraft === 0){
+  if(nhiMiss){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta += creditAddScore(-D.taxLife.nhi.penalty);
+    why.push('nhiDelinq');
+  }
+  if(taxMiss){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta += creditAddScore(-D.taxLife.incomeTax.penalty);
+    why.push('taxDelinq');
+  }
+  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && CR.overdraft === 0){
     if(CR.score < D.credit.recoverCap){
       const d = creditAddScore(Math.min(D.credit.delta.cleanDay, D.credit.recoverCap - CR.score));
       creditDelta += d;
@@ -3559,7 +3757,7 @@ function settleLedgerDay(newDay){
   }
   // 💳 v25 무연체 신용 회복 루틴 — newDay에 연체가 없으면 cleanStreakDays++, 30일 달성 시 0으로 리셋 + 신용 +10 (상한 850 · 절대 클램프 1000)
   let cardCleanBonus = 0;
-  if(shortfall > 0 || cardDelinq || autoMiss){
+  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss){
     CD.cleanStreakDays = 0;
   } else {
     CD.cleanStreakDays = (CD.cleanStreakDays || 0) + 1;
@@ -3580,9 +3778,12 @@ function settleLedgerDay(newDay){
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
     investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest, odInterest:tot.odInterest,
-    insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax,
+    insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax, taxWithheld:tot.withheld,
     prepaid:prepaid, cashDue:cashDue,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
+    nhiDue:(nhiRes ? nhiRes.due : 0), nhiAmt:(nhiRes ? nhiRes.amount : 0), nhiPaid:(nhiRes ? nhiRes.paid : 0), nhiUnpaid:(nhiRes ? nhiRes.unpaid : 0), nhiMiss:nhiMiss,
+    incomeTaxGross:(incomeRes ? incomeRes.gross : 0), incomeTaxWithheld:(incomeRes ? incomeRes.withheld : 0), incomeTaxSettle:(incomeRes ? incomeRes.settle : 0),
+    incomeTaxPaid:(incomeRes ? incomeRes.paid : 0), incomeTaxRefund:(incomeRes ? incomeRes.refund : 0), incomeTaxUnpaid:(incomeRes ? incomeRes.unpaid : 0), incomeTaxMiss:taxMiss,
     creditDelta:creditDelta, creditScore:CR.score, creditWhy:creditWhy, overdraft:CR.overdraft || 0,
     cardBill:(cardBill ? cardBill.bill : 0), cardPaid:(cardBill ? cardBill.paid : 0), cardUnpaid:(cardBill ? cardBill.unpaid : 0), cardInstSum:(cardBill ? cardBill.instSum : 0),
     cardDelinq:cardDelinq, cardDebt:cardDebtAmt(), cardCleanBonus:cardCleanBonus, cardStreak:CD.cleanStreakDays || 0,
@@ -3626,8 +3827,11 @@ function ledgerSettleToast(rec){
   if((rec.cardBill || 0) > 0) s += '<br><small>💳 카드 청구서 ' + U.won(rec.cardBill) + ' → 자동 출금 ' + U.won(rec.cardPaid || 0) + ((rec.cardUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.cardUnpaid) + ' 이월 · 신용 −' + D.card.penalty : ' 완납') + '</small>';
   if((rec.autoLoanDue || 0) > 0) s += '<br><small>🚗 차 할부 ' + U.won(rec.autoLoanDue) + ' → 자동 출금 ' + U.won(rec.autoLoanPaid || 0) + (rec.autoLoanMiss ? ' · 연체 ' + (rec.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss + ' (신용 −' + D.vehicleLoan.penalty + ')' : ((rec.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(rec.autoLoanLeft) : ' 완납')) + '</small>';
   if(rec.autoLoanRepo) s += '<br><small>🚗💥 차 할부 ' + D.vehicleLoan.repoMiss + '회 연체 — 차량 압류·회수 · 스쿠터로 복귀</small>';
+  if((rec.nhiDue || 0) > 0) s += '<br><small>🏥 지역 건강보험료 ' + U.won(rec.nhiAmt) + ' → 자동 출금 ' + U.won(rec.nhiPaid || 0) + ((rec.nhiUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.nhiUnpaid) + ' 이월 · 신용 −' + D.taxLife.nhi.penalty : ' 완납') + '</small>';
+  if((rec.incomeTaxRefund || 0) > 0) s += '<br><small>💰 종합소득세 환급 +' + U.won(rec.incomeTaxRefund) + ' (산출세액 ' + U.won(rec.incomeTaxGross) + ' − 기납부 ' + U.won(rec.incomeTaxWithheld) + ')</small>';
+  else if((rec.incomeTaxSettle || 0) > 0) s += '<br><small>🧾 종합소득세 ' + U.won(rec.incomeTaxSettle) + ' → 자동 출금 ' + U.won(rec.incomeTaxPaid || 0) + ((rec.incomeTaxUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.incomeTaxUnpaid) + ' 이월 · 신용 −' + D.taxLife.incomeTax.penalty : ' 완납') + '</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
-    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체'}[k] || k)).join(' · ') : '') + '</small>';
+    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
 }
 /* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
@@ -3776,6 +3980,7 @@ function openLedger(){
   h += row('🛡️ 보험료 (무사고 Lv.' + LV.ins.level + (LV.ins.level ? ' · ' + Math.round(LV.ins.level * D.insurance.discountPerLvl * 100) + '% 할인' : '') + (creditInsDiscount() ? ' · 신용 5% 할인' : '') + (vInsD ? ' · 차량 ' + U.won(vInsD) + '/일' : '') + ')', U.won(tot.insurance), 'sub');
   if(vInsD) h += '<div class="lg-hnote">🚗 차량 등급 보험 — 소유 최고 등급 ' + (vInsV ? vInsV.icon + ' ' + vInsV.name : '') + ' +' + U.won(vInsD) + '/일 (최고 등급 1대만 적용 · 무사고·신용 할인은 기본 보험료에 적용)</div>';
   if(tot.carTax > 0) h += row('🚗 자동차세 (180일마다 연 2회)', U.won(tot.carTax), 'sub');
+  if(tot.withheld > 0) h += row('💰 원천징수 3.3% (기납부 세액 · 이미 차감)', U.won(tot.withheld), 'sub');
   // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0)
   if(tot.prepaid > 0){
     const pp = [];
@@ -3783,6 +3988,7 @@ function openLedger(){
     if(tot.fuelPaid > 0) pp.push('⛽ 주유 ' + U.won(tot.fuelPaid));
     if(tot.repairPaid > 0) pp.push('🔧 정비 ' + U.won(tot.repairPaid));
     if(tot.eventPay > 0) pp.push('🎭 이벤트 ' + U.won(tot.eventPay));
+    if(tot.withheld > 0) pp.push('💰 원천징수 ' + U.won(tot.withheld));
     h += '<div class="lg-prepaid"><div class="lg-pp-top"><span>이미 결제한 선불 (정산 때 다시 차감 안 함)</span><b>−' + U.won(tot.prepaid) + '</b></div>'
       + '<div class="lg-pp-parts">' + pp.join(' · ') + '</div></div>';
   }
@@ -3824,6 +4030,20 @@ function openLedger(){
         + (ctTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 자동차세 ' + U.won(tdue) + '도 함께 부과돼요 (생활비 정산과 같은 단계 · 현금에서 차감)</div>' : '')
         + '</div>';
     }
+  }
+  // 🧾 v28 지역 건강보험 D-N · 종합소득세 D-N (원천징수 3.3% 기납부 현황)
+  {
+    const TLl = G.taxLife || taxLifeDefaults(), nv = nhiPreview(), pvT = incomeTaxPreview();
+    const dN = nv.dLeft, dT = pvT.dLeft, nTonight = (G.day + 1 >= TLl.nextNhiDay), tTonight = (G.day + 1 >= TLl.nextTaxDay);
+    h += '<div class="lg-tx"><div class="lg-ct-top"><span>🏥 지역 건강보험료</span><b>' + U.won(nv.amount) + '</b></div>'
+      + '<div class="lg-ct-sub">납부일 Day ' + TLl.nextNhiDay + ' (D-' + dN + ') · ' + D.taxLife.nhi.cycleDays + '일마다 · 기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% (하한 ' + U.won(D.taxLife.nhi.min) + ' · 상한 ' + U.won(D.taxLife.nhi.max) + ')</div>'
+      + (nTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 지역 건강보험료 ' + U.won(nv.amount) + '도 자동 출금 (생활비 다음 → 카드 청구서 전)</div>' : '')
+      + '</div>';
+    h += '<div class="lg-tx"><div class="lg-ct-top"><span>🧾 종합소득세 (' + (pvT.settle < 0 ? '예상 환급' : pvT.settle > 0 ? '예상 추가 납부' : '예상 정산') + ')</span><b class="' + (pvT.settle < 0 ? 'good' : '') + '">' + (pvT.settle < 0 ? '+' : '') + U.won(Math.abs(pvT.settle)) + '</b></div>'
+      + '<div class="lg-ct-sub">납부일 Day ' + TLl.nextTaxDay + ' (D-' + dT + ') · ' + D.taxLife.incomeTax.cycleDays + '일마다(연 1회) · 산출세액 ' + U.won(pvT.gross) + ' (과세표준 ' + U.won(pvT.taxable) + ' × 6%/15%) − 기납부 원천징수 3.3% ' + U.won(pvT.withheld) + '</div>'
+      + (tTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 종합소득세 정산 (' + (pvT.settle < 0 ? '환급 +' + U.won(pvT.refund) : '추가 납부 ' + U.won(pvT.due)) + ') 들어와요</div>' : '')
+      + '</div>';
+    if(unpaidTaxDebt() > 0) h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>⚠️ 미납 세금·건보</span><b>' + U.won(unpaidTaxDebt()) + '</b></div><div class="lg-ct-sub">미납 건강보험 ' + U.won(TLl.unpaidNhi || 0) + ' · 미납 종합소득세 ' + U.won(TLl.unpaidTax || 0) + ' — 예적금 탭 세금·건강보험 현황에서 납부</div></div>';
   }
   h += '<div class="lg-cashdue"><span>정산 때 현금으로 나갈 돈</span><b>' + U.won(tot.cashDue) + '</b></div>';
   h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
@@ -3871,7 +4091,7 @@ function openLedger(){
     h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
     h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
-      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
+      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
       const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
@@ -3902,17 +4122,20 @@ function openLedger(){
       + ((last.cardBill || 0) > 0 ? row('💳 카드 청구서 (자동 출금)', U.won(last.cardPaid || 0) + ((last.cardUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.cardUnpaid) : ' 완납'), 'sub') : '')
       + ((last.autoLoanDue || 0) > 0 ? row('🚗 차 할부 (자동 출금)', U.won(last.autoLoanPaid || 0) + (last.autoLoanMiss ? ' · 연체 ' + (last.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss : ((last.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.autoLoanLeft) : ' 완납')), 'sub') : '')
       + (last.autoLoanRepo ? row('🚗 차 할부 차량 압류·회수', '연체 ' + D.vehicleLoan.repoMiss + '회 · 스쿠터 복귀', 'minus sub') : '')
-      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
+      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.carTax || 0) > 0 ? row('🚗 자동차세', U.won(last.carTax), 'sub') : '')
+      + ((last.taxWithheld || 0) > 0 ? row('💰 원천징수 3.3% (기납부)', U.won(last.taxWithheld), 'sub') : '')
+      + ((last.nhiDue || 0) > 0 ? row('🏥 지역 건강보험료 (자동 출금)', U.won(last.nhiPaid || 0) + ((last.nhiUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.nhiUnpaid) : ' 완납'), 'sub') : '')
+      + ((last.incomeTaxRefund || 0) > 0 ? row('💰 종합소득세 환급', '+' + U.won(last.incomeTaxRefund), 'sub') : ((last.incomeTaxSettle || 0) > 0 ? row('🧾 종합소득세 (자동 출금)', U.won(last.incomeTaxPaid || 0) + ((last.incomeTaxUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.incomeTaxUnpaid) : ' 완납'), 'sub') : ''))
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -4299,8 +4522,11 @@ function completeDelivery(){
   const boxPay = Math.round(preTotal * (boxMul - 1) / 100) * 100;
   const tip = rollTip(d, sigOk, pay.rain);          // 🙏 팁은 배달통 배수 밖 · 마지막에 가산
   const total = preTotal + boxPay + tip;
+  const feePay = total - tip;                        // 🧾 v28 원천징수 대상 = 팁 제외 배달 수수료(기본+거리+할증+보너스·배달통)
+  const withhold = taxWithholdDelivery(feePay);      // 3.3% 원천징수 · withheldYtd/grossYtd/monthGross 누적 · today.withheld
+  const netPay = total - withhold;                   // 실제 입금액 (세후)
   const stars = reviewStars(d);
-  G.cash += total;
+  G.cash += netPay;
   G.stats.deliveries++; G.stats.earned += total; if(d.cake && !d.late) G.stats.cake++;
   ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total);
   questEvent('delivery'); if(d.store && d.store.spot) questEvent('hotplace');
@@ -4321,8 +4547,9 @@ function completeDelivery(){
     + (pay.weatherPay > 0 ? '<div class="row"><span>🌧️ 폭우 할증 (+35%)</span><b>+' + U.won(pay.weatherPay) + '</b></div>' : '')
     + (pay.peakPay > 0 ? '<div class="row"><span>⏰ 피크타임 할증 (+15%)</span><b>+' + U.won(pay.peakPay) + '</b></div>' : '')
     + (tip > 0 ? '<div class="row plus"><span>🙏 고객 팁</span><b>+' + U.won(tip) + '</b></div>' : '')
+    + '<div class="row neg"><span>💰 원천징수 3.3% (소득세 3.0% + 지방소득세 0.3%)</span><b>−' + U.won(withhold) + '</b></div>'
     + '<div class="row"><span>⭐ 고객 리뷰' + (d.violations > 0 ? ' (신호위반 ' + d.violations + '회)' : '') + (d.late ? ' (지연)' : '') + '</span><b>★' + stars.toFixed(1) + '</b></div>';
-  $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(total);
+  $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(netPay);
   hudEls.receipt.classList.remove('hidden');
   G.receiptTimer = 8;
   // 📺 보상형 광고 ①: 영수증 [광고 보고 보상 2배] (배달 1건당 1회)
@@ -4333,7 +4560,7 @@ function completeDelivery(){
   G.delivery = null; G.callTimer = 11;
   W.setBeacon(null);
   SR.Audio.sfx('complete'); SR.Audio.sfx('cash');
-  toast('🧾 배달 완료! <b>' + U.won(total) + '</b> 입금' + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : ''), 'gold');
+  toast('🧾 배달 완료! <b>' + U.won(netPay) + '</b> 입금' + (withhold > 0 ? ' · 원천징수 3.3% −' + U.won(withhold) : '') + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : ''), 'gold');
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
 }
 function updateDelivery(dt, t){
@@ -5113,6 +5340,8 @@ function setupUI(){
     const crdp = t.closest('[data-card-pay]'); if(crdp){ cardPrepay(crdp.dataset.cardPay === 'all' ? 'all' : parseInt(crdp.dataset.cardPay, 10)); return; }
     // 🚗 v26 차 할부 중도 완납 · 전시장 할부 구매
     const alp = t.closest('[data-al-pay]'); if(alp){ autoLoanPrepayAll(); return; }
+    // 🧾 v28 미납 세금·건보 납부
+    const txp = t.closest('[data-tax-pay]'); if(txp){ payUnpaidTax(); return; }
     const vln = t.closest('[data-veh-loan]'); if(vln){ const lp = String(vln.dataset.vehLoan).split(':'); buyVehicleLoan(lp[0], parseInt(lp[1], 10)); return; }
     // 🔁 v27 중고차 매각 (2단계 인라인 확인 — 첫 탭: 확인 표시, 두 번째 탭: 매각 실행)
     const vsl = t.closest('[data-veh-sell]'); if(vsl){
@@ -6115,6 +6344,7 @@ function boot(){
     cardDefaults:cardDefaults, cardLimit:cardLimit, cardDebtAmt:cardDebtAmt, cardRoomAmt:cardRoomAmt, cardInstRemain:cardInstRemain, cardInstallmentMonthly:cardInstallmentMonthly, cardInstDue:cardInstDue, cardBillPreview:cardBillPreview, cardBillSettle:cardBillSettle, cardPrepay:cardPrepay, cardHtml:cardHtml,
     autoLoanDefaults:autoLoanDefaults, autoLoanEligible:autoLoanEligible, autoLoanApr:autoLoanApr, autoLoanMonthly:autoLoanMonthly, autoLoanSchedule:autoLoanSchedule, autoLoanQuote:autoLoanQuote, autoLoanDueParts:autoLoanDueParts, autoLoanNextDue:autoLoanNextDue, autoLoanRemainingInterest:autoLoanRemainingInterest, autoLoanInfo:autoLoanInfo, buyVehicleLoan:buyVehicleLoan, autoLoanSettle:autoLoanSettle, autoLoanRepossess:autoLoanRepossess, autoLoanPrepayAll:autoLoanPrepayAll, autoLoanHtml:autoLoanHtml,
     carLifeDefaults:carLifeDefaults, carEligible:carEligible, carOwnedEligible:carOwnedEligible, carMonthsOwned:carMonthsOwned, carValueOn:carValueOn, carValue:carValue, carDepPct:carDepPct, vehicleValue:vehicleValue, carTaxDue:carTaxDue, vehicleInsTopId:vehicleInsTopId, vehicleInsDaily:vehicleInsDaily, carAcquire:carAcquire, carRelease:carRelease, resaleQuote:resaleQuote, resaleHtml:resaleHtml, sellVehicle:sellVehicle,
+    taxLifeDefaults:taxLifeDefaults, taxOf:taxOf, taxWithhold:taxWithhold, taxNetAssets:taxNetAssets, nhiAmount:nhiAmount, nhiPreview:nhiPreview, incomeTaxGross:incomeTaxGross, incomeTaxPreview:incomeTaxPreview, unpaidTaxDebt:unpaidTaxDebt, taxWithholdDelivery:taxWithholdDelivery, nhiSettle:nhiSettle, incomeTaxSettle:incomeTaxSettle, payUnpaidTax:payUnpaidTax, taxLifeHtml:taxLifeHtml,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,
