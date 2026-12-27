@@ -172,6 +172,11 @@ function loadState(){
           tax: Math.max(0, Math.round(Number(r.tax) || 0)),
           sinceDay: (Number.isFinite(Number(r.sinceDay)) ? Math.round(Number(r.sinceDay)) : G.day)
         };
+        // 🏠 v30 취득가 — 구세이브(v18~v29: boughtPrice 없음)는 stages.own.price로 안전 마이그레이션(index 1.00 · 소급 변동 0)
+        if(stage === 'own'){
+          const bp = Number(r.boughtPrice);
+          entries[id].boughtPrice = (isFinite(bp) && bp > 0) ? Math.round(bp) : stg.price;
+        }
         // 🏠 v29 주택담보대출 — 구세이브(v18~v28: loan.p > 0인데 mortgage 없음)는 원금=loan.p · day+30 · 240개월 · 소급 청구 0
         if(stage === 'own' && loan.p > 0){
           const mg = mortgageMigrate(r.mortgage, loan.p, G.day, sc0);
@@ -190,7 +195,7 @@ function loadState(){
     if(!hs){                                   // 구세이브: 기존에 구매한 집은 그대로 자가로 인정
       for(const id of (Array.isArray(G.homes) ? G.homes : [])){
         const hm = D.homes.find(x => x.id === id); if(!hm || !hm.stages || !hm.stages.own) continue;
-        entries[id] = {stage:'own', deposit:0, loan:{p:0, rate:D.housing2.loanRate}, tax:0, sinceDay:G.day};
+        entries[id] = {stage:'own', deposit:0, loan:{p:0, rate:D.housing2.loanRate}, tax:0, sinceDay:G.day, boughtPrice:hm.stages.own.price};
       }
     }
     G.housing = entries;
@@ -198,6 +203,31 @@ function loadState(){
     syncHomes();
     if(!G.homeId || !G.housing[G.homeId]) G.homeId = Object.keys(G.housing)[0] || null;
     try { const nw0 = netWorth(); if(nw0 > G.housingMeta.peak) G.housingMeta.peak = nw0; } catch(e){}
+  }
+  // 🏠 v30 주택 시세 변동 (sr3d.homeMarket v1) — 구세이브 없음: index 1.00 · 첫 갱신 = 현재 day + 30 (소급 변동 0)
+  {
+    const hmk = S.get('homeMarket', null);
+    const HM = homeMarketDefaults();
+    if(hmk && typeof hmk === 'object'){
+      if(hmk.indices && typeof hmk.indices === 'object'){
+        for(const id of homeMarketEligible()){
+          const v = Number(hmk.indices[id]);
+          if(isFinite(v) && v > 0) HM.indices[id] = clamp(Math.round(v * 10000) / 10000, D.homeMarket.minIndex, D.homeMarket.maxIndex);
+        }
+      }
+      if(hmk.lastDelta && typeof hmk.lastDelta === 'object'){
+        for(const id of homeMarketEligible()){
+          const v = Number(hmk.lastDelta[id]);
+          if(isFinite(v)) HM.lastDelta[id] = Math.round(v * 10000) / 10000;
+        }
+      }
+      const nd = Number(hmk.nextCycleDay);
+      if(isFinite(nd) && nd > 0) HM.nextCycleDay = Math.max(0, Math.round(nd));
+    }
+    for(const id of homeMarketEligible()) if(!(HM.indices[id] > 0)) HM.indices[id] = D.homeMarket.startIndex;
+    while(HM.nextCycleDay <= G.day) HM.nextCycleDay += D.homeMarket.cycleDays;   // 과거 갱신일은 미래로 보정(소급 변동 없음)
+    G.homeMarket = HM;
+    try { const nw1 = netWorth(); if(G.housingMeta && nw1 > G.housingMeta.peak) G.housingMeta.peak = nw1; } catch(e){}
   }
   // 💳 v24 신용점수 · 마이너스 통장 (sr3d.credit v1)
   {
@@ -402,9 +432,14 @@ function saveProfile(){
       today:Object.assign({}, t, {kmRaw:Math.round((t.kmRaw||0)*10)/10, fuelRaw:Math.round((t.fuelRaw||0)*10)/10}),
       history:G.ledger.history});
   }
-  // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1) · v29 주담대 mortgage(entries 안) · 상환 기간 term
+  // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1) · v29 주담대 mortgage(entries 안) · v30 취득가 boughtPrice · 상환 기간 term
   if(G.housing){
     S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}, term: mortgageTerm()});
+  }
+  // 🏠 v30 주택 시세 변동 저장 (sr3d.homeMarket v1) — nextCycleDay · indices · lastDelta
+  if(G.homeMarket){
+    const HM = G.homeMarket;
+    S.set('homeMarket', {v:1, nextCycleDay:Math.round(HM.nextCycleDay || 0), indices:Object.assign({}, HM.indices || {}), lastDelta:Object.assign({}, HM.lastDelta || {})});
   }
   // 🏦 v23 파킹통장·적금 저장 (sr3d.savings v1)
   if(G.savings){
@@ -1223,34 +1258,144 @@ function loanRateNow(){
   try { if(typeof newsFx === 'function') add = (newsFx().loanRateAdd || 0); } catch(e){}
   return mortgageApr() + add;                // 🏠 v29 — 신용 연동 700↑ 3.9% / 500~699 4.2% / 500↓ 5.2% + 금리 속보(rate_hike)
 }
+/* ---- 🏠 v30 주택 시세 변동 · 시세 차익 · 양도소득세 1단계 ----
+   "집값은 고정이 아니다 — 30게임일마다 오르내리고, 팔 때 차익과 양도세가 생긴다"
+   index 초기 1.00 · 범위 0.75~1.65 · 매 30일 delta −4%~+6% (+ 금리 속보 편향) · sr3d.homeMarket v1
+   매도 정산 = 현재 시세 − 중개수수료 2% − 양도세(1세대 1주택 180일↑ 비과세 / 그 외 차익 22%) − 주담대 잔액. */
+function homeMarketDefaults(){
+  const day = (typeof G.day === 'number' && isFinite(G.day)) ? G.day : 0;
+  return {v:1, nextCycleDay: day + D.homeMarket.cycleDays, indices:{}, lastDelta:{}};
+}
+function homeMarketEligible(){ return D.homes.filter(hm => hm.stages && hm.stages.own).map(hm => hm.id); }
+function homeMarketIndex(id){                       // 시세 지수 (0.75 ~ 1.65 · 기본 1.00)
+  const H = D.homeMarket, HM = G.homeMarket;
+  const v = HM && HM.indices ? Number(HM.indices[id]) : NaN;
+  if(!isFinite(v) || v <= 0) return H.startIndex;
+  return clamp(v, H.minIndex, H.maxIndex);
+}
+function homeMarketValue(id){                      // 현재 시세 = round100(매매가 × index)
+  const hm = D.homes.find(x => x.id === id), st = hm && hm.stages && hm.stages.own;
+  if(!st) return 0;
+  return r100(st.price * homeMarketIndex(id));
+}
+function homeBoughtPrice(id){                      // 취득가 (구세이브 → stages.own.price 안전 마이그레이션)
+  const rec = G.housing && G.housing[id];
+  if(rec && rec.stage === 'own' && typeof rec.boughtPrice === 'number' && isFinite(rec.boughtPrice) && rec.boughtPrice > 0) return Math.round(rec.boughtPrice);
+  const hm = D.homes.find(x => x.id === id), st = hm && hm.stages && hm.stages.own;
+  return st ? st.price : 0;
+}
+function homeMarketDelta(id){ const HM = G.homeMarket; const v = HM && HM.lastDelta ? Number(HM.lastDelta[id]) : NaN; return isFinite(v) ? v : 0; }
+function homeMarketBias(){                         // 금리 속보 연동: 인상(rate_hike) → 하방 · 동결·호황 → 상방
+  const H = D.homeMarket; let bias = 0;
+  let add = 0; try { add = (newsFx().loanRateAdd || 0); } catch(e){}
+  if(add > 0) bias += H.hikeBias;
+  else {
+    const act = (G.market && G.market.active) || [];
+    if(act.some(a => a.id === 'rate_hold')) bias += H.goodBias;
+    if(act.some(a => a.id === 'tourist' || a.id === 'seongsu_popup')) bias += H.goodBias / 2;
+  }
+  return bias;
+}
+function homeMarketTick(newDay, opts){             // 30게임일마다 시세 갱신 (멱등: nextCycleDay 기준 · 하루 정산에서 1회)
+  if(!G.homeMarket) G.homeMarket = homeMarketDefaults();
+  const H = D.homeMarket, HM = G.homeMarket;
+  if(newDay == null) newDay = G.day;
+  if(!(newDay >= HM.nextCycleDay)) return false;
+  let cycles = 0;
+  while(newDay >= HM.nextCycleDay && cycles < 24){
+    const bias = homeMarketBias();
+    const lo = H.minDelta + Math.min(0, bias), hi = H.maxDelta + Math.max(0, bias);
+    for(const id of homeMarketEligible()){
+      let d = clamp(U.rand(H.minDelta, H.maxDelta) + bias, lo, hi);
+      d = Math.round(d * 10000) / 10000;
+      const prev = homeMarketIndex(id);
+      HM.indices[id] = clamp(Math.round(prev * (1 + d) * 10000) / 10000, H.minIndex, H.maxIndex);
+      HM.lastDelta[id] = d;
+    }
+    HM.nextCycleDay += H.cycleDays; cycles++;
+  }
+  if(HM.nextCycleDay <= newDay) HM.nextCycleDay = newDay + H.cycleDays;
+  saveProfile();
+  if(G.started && !(opts && opts.silent)){
+    const parts = [];
+    for(const id of homeMarketEligible()){
+      const rec = G.housing && G.housing[id];
+      if(!rec || rec.stage !== 'own') continue;
+      const hm = D.homes.find(x => x.id === id), d = homeMarketDelta(id);
+      parts.push((hm ? hm.name : id) + ' ' + (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d * 100).toFixed(1) + '% ' + (d > 0 ? '▲' : d < 0 ? '▼' : '·'));
+    }
+    if(parts.length) toast('🏠 주택 시세 갱신 · <b>' + parts.join(' · ') + '</b><br><small>' + H.cycleDays + '일마다 시세 등락 · 현재 시세가 순자산에 반영돼요</small>', 'gold', 3800);
+  }
+  return true;
+}
+function homeSaleQuote(homeId){                    // 매도 정산 견적 — 시세 − 중개수수료 2% − 양도세(1세대 1주택 180일↑ 비과세 · 그 외 차익 22%) − 주담대 잔액
+  const rec = G.housing && G.housing[homeId], hm = D.homes.find(x => x.id === homeId);
+  if(!rec || rec.stage !== 'own' || !hm || !hm.stages || !hm.stages.own) return null;
+  const H = D.homeMarket;
+  const value = homeMarketValue(homeId), bought = homeBoughtPrice(homeId), gain = value - bought;
+  const holdDays = Math.max(0, Math.round(G.day - (Number.isFinite(Number(rec.sinceDay)) ? Number(rec.sinceDay) : G.day)));
+  const ownCount = Object.keys(G.housing || {}).filter(id => G.housing[id] && G.housing[id].stage === 'own').length;
+  const exempt = ownCount <= 1 && holdDays >= H.exemptHoldDays;   // 1세대 1주택 + 보유 180게임일 이상 → 비과세
+  const fee = r100(value * D.housing2.sellFee);
+  const tax = (exempt || gain <= 0) ? 0 : r100(gain * H.capitalTaxRate);   // 손실 매도 → 양도세 0
+  const loanRem = Math.round((rec.loan && rec.loan.p) || 0);
+  const net = value - fee - tax - loanRem;
+  const reason = exempt ? 'exempt' : (gain <= 0 ? 'loss' : (ownCount > 1 ? 'multi' : 'short'));
+  return {id:homeId, value:value, bought:bought, gain:gain, gainPct: bought > 0 ? gain / bought * 100 : 0,
+    holdDays:holdDays, ownCount:ownCount, exempt:exempt, reason:reason, fee:fee, tax:tax, loanRem:loanRem, net:net,
+    exemptLeft: Math.max(0, H.exemptHoldDays - holdDays)};
+}
 function homeStageCost(homeId, stage){
   const hm = D.homes.find(x => x.id === homeId), st = hm && hm.stages && hm.stages[stage];
   if(!st) return null;
   if(stage === 'monthly') return {stage:stage, due: st.deposit, deposit: st.deposit, loan: 0, tax: 0, rent: st.rent, mgmt: st.mgmt};
   if(stage === 'jeonse')  return {stage:stage, due: st.deposit, deposit: st.deposit, loan: 0, tax: 0, rent: 0, mgmt: st.mgmt};
-  const loan = Math.floor(st.price * D.housing2.ltv);
-  const tax = r100(st.price * D.housing2.acqTax);
-  return {stage:stage, due: st.price - loan + tax, deposit: 0, loan: loan, tax: tax, rent: 0, mgmt: st.mgmt, price: st.price};
+  const price = homeMarketValue(homeId);            // 🏠 v30 — 매수는 고정 매매가가 아니라 현재 시세로
+  const loan = Math.floor(price * D.housing2.ltv);
+  const tax = r100(price * D.housing2.acqTax);
+  return {stage:stage, due: price - loan + tax, deposit: 0, loan: loan, tax: tax, rent: 0, mgmt: st.mgmt, price: price};
 }
 function syncHomes(){ G.homes = Object.keys(G.housing || {}); }
-function housingRefundAmount(homeId){             // 해지/매도 시 돌려받는 금액 (보증금 또는 매도차익)
+function housingRefundAmount(homeId){             // 해지/매도 시 돌려받는 금액 (보증금 또는 매도 정산액)
   const rec = G.housing && G.housing[homeId]; if(!rec) return 0;
   const hm = D.homes.find(x => x.id === homeId);
   if(rec.stage === 'own' && hm && hm.stages && hm.stages.own){
-    return Math.max(0, r100(hm.stages.own.price * (1 - D.housing2.sellFee)) - (rec.loan ? rec.loan.p : 0));
+    const q = homeSaleQuote(homeId);
+    return q ? Math.max(0, q.net) : 0;
   }
   return rec.deposit || 0;
 }
-function housingRefund(homeId, silent){          // 계약 해지/매도 — 보증금 환급 · 자가 매도차익
+function housingRefund(homeId, silent){          // 계약 해지/매도 — 보증금 환급 · 자가 매도(시세 − 중개수수료 2% − 양도세 − 주담대 잔액)
   const rec = G.housing[homeId]; if(!rec) return 0;
   const hm = D.homes.find(x => x.id === homeId);
-  const back = housingRefundAmount(homeId);
+  let back = 0, quote = null, short = 0;
+  if(rec.stage === 'own' && hm && hm.stages && hm.stages.own){
+    quote = homeSaleQuote(homeId); if(!quote) return 0;
+    if(quote.net < 0){                            // 역마진(정산액 < 0) — 현금 부족 시 매도 차단 · 충분 시 부족분 차감 완납
+      short = -quote.net;
+      if(G.cash < short){
+        if(!silent){
+          toast('⚠️ 매도 불가 · 역마진 ' + U.won(short) + ' 부족<br><small>시세 ' + U.won(quote.value) + ' − 중개수수료 2% ' + U.won(quote.fee) + ' − 양도세 ' + U.won(quote.tax) + ' − 주담대 ' + U.won(quote.loanRem) + ' = ' + wonS(quote.net) + ' · 보유 현금 ' + U.won(G.cash) + '</small>', 'warn', 4000);
+          SR.Audio.sfx('err');
+        }
+        return 0;
+      }
+      G.cash -= short; back = 0;
+    } else back = quote.net;
+  } else back = rec.deposit || 0;
+  if(quote && quote.tax > 0 && G.ledger && G.ledger.today) G.ledger.today.capTax = Math.round((G.ledger.today.capTax || 0) + quote.tax);   // 🏠 v30 양도세 → 오늘 가계부 영수증
   delete G.housing[homeId];
   G.cash += back;
+  if(G.refundArm === homeId) G.refundArm = null;
   if(G.homeId === homeId){ G.homeId = Object.keys(G.housing)[0] || null; }
   syncHomes(); saveProfile(); updateHUD();
   if(!silent){
-    toast('🏠 계약 정리 · <b>' + hm.name + '</b> · 환급 ' + U.won(back), 'gold', 2600);
+    if(quote){
+      const gTxt = quote.gain > 0 ? ' · 차익 +' + U.won(quote.gain) : quote.gain < 0 ? ' · 손실 −' + U.won(-quote.gain) : ' · 차익 0';
+      const taxTxt = quote.exempt ? '🏠 1세대 1주택 비과세 (보유 ' + quote.holdDays + '일)' : (quote.tax > 0 ? (quote.reason === 'multi' ? '다주택 과세 · ' : quote.reason === 'short' ? '보유 ' + quote.holdDays + '일(<' + D.homeMarket.exemptHoldDays + ') · ' : '') + '양도세 22% ' + U.won(quote.tax) : '손실 매도 · 양도세 0');
+      if(short > 0) toast('🏠 매도 완료 · <b>' + hm.name + '</b> · 역마진 ' + U.won(short) + ' 현금 차감 완납<br><small>시세 ' + U.won(quote.value) + gTxt + ' · ' + taxTxt + ' · 중개수수료 2% ' + U.won(quote.fee) + ' · 주담대 상환 ' + U.won(quote.loanRem) + '</small>', 'warn', 4400);
+      else toast('🏠 매도 완료 · <b>' + hm.name + '</b> · 정산 ' + U.won(back) + '<br><small>시세 ' + U.won(quote.value) + gTxt + ' · ' + taxTxt + ' · 중개수수료 2% ' + U.won(quote.fee) + (quote.loanRem > 0 ? ' · 주담대 상환 ' + U.won(quote.loanRem) : '') + '</small>', 'gold', 4400);
+    } else toast('🏠 계약 정리 · <b>' + hm.name + '</b> · 환급 ' + U.won(back), 'gold', 2600);
     SR.Audio.sfx('cash'); haptic(20);
     try { checkMilestones(); } catch(e){}
   }
@@ -1267,6 +1412,7 @@ function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전
   if(prev) housingRefund(homeId, true);                  // 이전 계약 먼저 정리
   G.cash -= due;
   const rec = {stage:stage, deposit: cost.deposit, loan:{p:loan, rate:D.housing2.loanRate}, tax: cost.tax, sinceDay: G.day};
+  if(stage === 'own') rec.boughtPrice = cost.price;      // 🏠 v30 취득가 = 매수 시점 현재 시세 (평가손익 0에서 출발)
   let mq = null;
   if(stage === 'own' && loan > 0){                       // 🏠 v29 주택담보대출 — 30일 주기 원리금 균등 상환
     const months = (opt && D.mortgage.monthOptions.indexOf(Number(opt.months)) >= 0) ? Number(opt.months) : mortgageTerm();
@@ -1297,7 +1443,7 @@ function netWorthParts(){                        // 현금 + 주식 평가금 + 
     const r = G.housing[id], hm = D.homes.find(x => x.id === id);
     deposits += r.deposit || 0;
     if(r.stage === 'own' && hm && hm.stages && hm.stages.own){
-      homeEquity += hm.stages.own.price;
+      homeEquity += homeMarketValue(id);          // 🏠 v30 — 고정 매매가 → 현재 시세 (index 반영)
       loan += (r.loan ? r.loan.p : 0);
     }
   }
@@ -1326,6 +1472,29 @@ function checkMilestones(){
   }
   if(changed) saveProfile();
 }
+function homeMarketChgText(d){ d = Number(d) || 0; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d * 100).toFixed(1) + '% ' + (d > 0 ? '▲' : d < 0 ? '▼' : '·'); }
+function homeMarketChgHtml(d){
+  d = Number(d) || 0;
+  return '<em class="hm-chg' + (d > 0 ? ' up' : d < 0 ? ' down' : '') + '">' + homeMarketChgText(d) + '</em>';
+}
+function homeTaxBadgeHtml(q){                      // 매도 예상 양도세 / 1세대 1주택 비과세 뱃지
+  if(!q) return '';
+  if(q.exempt) return '<span class="hm-exempt">🏠 1세대 1주택 비과세</span>';
+  if(q.reason === 'loss') return '<b class="hm-tax zero">₩0</b><small>손실 매도 · 양도세 없음</small>';
+  const why = q.reason === 'multi' ? '다주택' : ('보유 ' + q.holdDays + '일 · 비과세까지 D-' + q.exemptLeft);
+  return '<b class="hm-tax">' + U.won(q.tax) + ' (22%)</b><small>' + why + '</small>';
+}
+function homeCardMarketHtml(hm){                  // 한빛부동산 · 내 집 카드 — v30 현재 시세 · 등락률 · 평가손익 · 양도세/비과세
+  const q = homeSaleQuote(hm.id); if(!q) return '';
+  const gainCls = q.gain > 0 ? ' up' : q.gain < 0 ? ' down' : '';
+  const gainTxt = (q.gain > 0 ? '+' : q.gain < 0 ? '−' : '') + U.won(Math.abs(q.gain));
+  const pctTxt = (q.gainPct > 0 ? '+' : q.gainPct < 0 ? '−' : '') + Math.abs(q.gainPct).toFixed(1) + '%';
+  return '<div class="hm-box">'
+    + '<div class="hm-row"><span>📈 현재 시세</span><b>' + U.won(q.value) + '</b>' + homeMarketChgHtml(homeMarketDelta(hm.id)) + '</div>'
+    + '<div class="hm-row"><span>취득가 ' + U.won(q.bought) + '</span><b class="hm-gain' + gainCls + '">평가손익 ' + gainTxt + ' (' + pctTxt + ')</b></div>'
+    + '<div class="hm-row"><span>매도 양도세</span>' + homeTaxBadgeHtml(q) + '</div>'
+    + '</div>';
+}
 function homeStageRow(hm, key, label, stg){
   const cur = G.housing[hm.id] || null;
   const on = !!cur && cur.stage === key;
@@ -1336,9 +1505,11 @@ function homeStageRow(hm, key, label, stg){
   const daily = r100(((key === 'monthly' ? stg.rent : 0) + stg.mgmt) / 30);   // 🏠 v29 — 자가는 관리비만 일할, 주담대 원리금은 30일마다 상환
   const equity = c.due - (c.tax || 0);
   const mq = key === 'own' && c.loan > 0 ? mortgageSchedule(c.loan, rate, mortgageTerm()) : null;
+  const mktD = key === 'own' ? homeMarketDelta(hm.id) : 0;
+  const mktTxt = key === 'own' && mktD ? ' · 시세 ' + homeMarketChgText(mktD) : '';
   const desc = key === 'monthly' ? ('보증금 ' + U.won(stg.deposit) + ' · 월 ' + U.won(stg.rent) + ' + 관리비 ' + U.won(stg.mgmt))
              : key === 'jeonse' ? ('보증금 ' + U.won(stg.deposit) + ' · 관리비 ' + U.won(stg.mgmt) + '/월')
-             : ('매매 ' + U.won(stg.price) + ' · 대출 60% ' + U.won(c.loan) + ' · 자기자본 ' + U.won(equity) + ' + 취득세 ' + U.won(c.tax));
+             : ('매매 ' + U.won(c.price) + mktTxt + ' · 대출 60% ' + U.won(c.loan) + ' · 자기자본 ' + U.won(equity) + ' + 취득세 ' + U.won(c.tax));
   const poor = G.cash + (cur ? housingRefundAmount(hm.id) : 0) < c.due;
   return '<div class="hs-row' + (on ? ' on' : '') + '"><span class="hs-k">' + label + '</span><span class="hs-s"><b>' + desc + '</b>'
     + '<i>일 ' + U.won(daily) + (mq ? ' · 주담대 월 원리금 ' + U.won(mq.monthly) + ' × ' + mortgageTerm() + '회 (연 ' + (rate * 100).toFixed(1) + '% · 총 이자 ' + U.won(mq.totalInterest) + ')' : '') + '</i></span>'
@@ -1360,7 +1531,11 @@ function homeCard(hm){
     btns += '<button class="btn ' + (here ? 'gold' : 'mint') + '" data-home-enter="' + hm.id + '">🚪 내 집 들어가기</button>';
     if(!here) btns += '<button class="btn ghost" data-home-set="' + hm.id + '">🏠 거주지로 설정</button>';
     const armed = cur.stage === 'own' && G.refundArm === hm.id;
-    btns += '<button class="btn ghost refund' + (armed ? ' armed' : '') + '" data-home-refund="' + hm.id + '">' + (armed ? '⚠️ 정말 매도할까요?' : (cur.stage === 'own' ? '↩ 매도 · 환급 ' : '↩ 해지 · 환급 ') + U.won(housingRefundAmount(hm.id))) + '</button>';
+    if(cur.stage === 'own'){
+      const q = homeSaleQuote(hm.id);
+      if(q && q.net < 0) btns += '<button class="btn ghost refund' + (armed ? ' armed' : '') + '" data-home-refund="' + hm.id + '">' + (armed ? '⚠️ 정말 매도할까요? · 역마진 ' + U.won(-q.net) : '↩ 매도 · 역마진 ' + U.won(-q.net)) + '</button>';
+      else btns += '<button class="btn ghost refund' + (armed ? ' armed' : '') + '" data-home-refund="' + hm.id + '">' + (armed ? '⚠️ 정말 매도할까요? · 정산 ' + U.won(housingRefundAmount(hm.id)) : '↩ 매도 · 환급 ' + U.won(housingRefundAmount(hm.id))) + '</button>';
+    } else btns += '<button class="btn ghost refund' + (armed ? ' armed' : '') + '" data-home-refund="' + hm.id + '">↩ 해지 · 환급 ' + U.won(housingRefundAmount(hm.id)) + '</button>';
   } else {
     btns += '<button class="btn ghost" data-home-preview="' + hm.id + '">🏠 모델하우스 보기</button>';
   }
@@ -1373,6 +1548,7 @@ function homeCard(hm){
     + '<div class="h-chips"><span class="hchip">' + hm.view + '</span><span class="hchip">🛏 ' + hm.buff + '</span>' + restChip
     + (hm.tags||[]).map(t=>'<span class="htag">#' + t + '</span>').join('') + '</div>'
     + '<div class="hs-list">' + homeStageRow(hm, 'monthly', '① 월세', hm.stages && hm.stages.monthly) + homeStageRow(hm, 'jeonse', '② 전세', hm.stages && hm.stages.jeonse) + homeStageRow(hm, 'own', '③ 자가', hm.stages && hm.stages.own) + '</div>'
+    + (cur && cur.stage === 'own' ? homeCardMarketHtml(hm) : '')
     + '<div class="h-btns">' + btns + '</div></div>';
 }
 function openHomes(){
@@ -1382,8 +1558,38 @@ function openHomes(){
   h += '<div class="mt-term-row"><span>🏠 주담대 상환 기간</span>' + D.mortgage.monthOptions.map(m => '<button class="mt-term' + (mortgageTerm() === m ? ' on' : '') + '" type="button" data-mterm="' + m + '">' + (m / 12) + '년<small>' + m + '회</small></button>').join('') + '</div>';
   h += '<div class="sec-title">매물 5곳 — 고시원부터 성수 트리마제까지</div>';
   for(const hm of D.homes) h += homeCard(hm);
-  h += '<div class="note">🏠 같은 집에서 월세 → 전세 → 자가로 갈아탈 때는 이전 보증금이 환급되어 새 계약에 보태져요. 전세·자가는 월세 0 — 관리비만 일할로 나가고, <b>자가 주택담보대출(매매가 60%)</b>은 30일마다 <b>원리금 균등 상환</b>(신용 연동 연 ' + (D.mortgage.goodApr * 100).toFixed(1) + '~' + (D.mortgage.badApr * 100).toFixed(1) + '% · ' + D.mortgage.monthOptions.join('/') + '개월 · 기본 ' + D.mortgage.months + '개월)으로 원금이 진짜 줄어요. 연체 1회 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매(시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 중도상환수수료 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%. 보유 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 차고, 집 등급·계약 단계마다 <b>수면 속도 버프</b>가 길어져요.</div>';
+  h += '<div class="note">🏠 같은 집에서 월세 → 전세 → 자가로 갈아탈 때는 이전 보증금이 환급되어 새 계약에 보태져요. 전세·자가는 월세 0 — 관리비만 일할로 나가고, <b>자가 주택담보대출(매매가 60%)</b>은 30일마다 <b>원리금 균등 상환</b>(신용 연동 연 ' + (D.mortgage.goodApr * 100).toFixed(1) + '~' + (D.mortgage.badApr * 100).toFixed(1) + '% · ' + D.mortgage.monthOptions.join('/') + '개월 · 기본 ' + D.mortgage.months + '개월)으로 원금이 진짜 줄어요. ' + D.homeMarket.cycleDays + '일마다 <b>주택 시세</b>가 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(지수 ' + D.homeMarket.minIndex + '~' + D.homeMarket.maxIndex + ' · 금리 속보 연동)하고, 팔 때 시세 − 중개수수료 2% − <b>양도세</b>(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 22%) − 주담대 잔액으로 정산해요. 연체 1회 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매(시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 중도상환수수료 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%. 보유 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 차고, 집 등급·계약 단계마다 <b>수면 속도 버프</b>가 길어져요.</div>';
   openSheet('🏢 한빛부동산', h, 'homes');
+}
+/* 🏠 v30 보유 부동산 평가 — 예적금 탭 · 가계부 공용 (시세 합계·평가손익·다음 시세 갱신 D-N·양도세/비과세) */
+function homeMarketHtml(secCls){
+  const H = D.homeMarket, HM = G.homeMarket || homeMarketDefaults(), won = U.won;
+  const ids = Object.keys(G.housing || {}).filter(id => G.housing[id] && G.housing[id].stage === 'own');
+  const dLeft = Math.max(0, (HM.nextCycleDay || 0) - G.day);
+  let h = '<div class="' + (secCls || 'sec-title') + '">🏠 보유 부동산 평가</div>';
+  if(!ids.length){
+    return h + '<div class="hm-card off"><div class="hm-off-tx">보유 중인 자가 없음</div><div class="hm-note">한빛부동산에서 자가 매수(매매가 60% 대출) → 자가 시세가 ' + H.cycleDays + '게임일마다 −' + Math.round(-H.minDelta * 100) + '%~+' + Math.round(H.maxDelta * 100) + '% 변동해요 · 다음 시세 갱신 Day ' + HM.nextCycleDay + ' (D-' + dLeft + ')</div></div>';
+  }
+  let valSum = 0, boughtSum = 0, rows = '';
+  for(const id of ids){
+    const q = homeSaleQuote(id), hm = D.homes.find(x => x.id === id);
+    if(!q) continue;
+    valSum += q.value; boughtSum += q.bought;
+    const gainCls = q.gain > 0 ? 'up' : q.gain < 0 ? 'down' : '';
+    const gainTxt = (q.gain > 0 ? '+' : q.gain < 0 ? '−' : '') + won(Math.abs(q.gain));
+    const pctTxt = (q.gainPct > 0 ? '+' : q.gainPct < 0 ? '−' : '') + Math.abs(q.gainPct).toFixed(1) + '%';
+    rows += '<div class="hm-item"><div class="hm-item-top"><span>' + (hm ? hm.ic + ' ' + hm.name : id) + '</span><b>' + won(q.value) + '</b>' + homeMarketChgHtml(homeMarketDelta(id)) + '</div>'
+      + '<div class="hm-item-sub">취득가 ' + won(q.bought) + ' · 평가손익 <b class="' + gainCls + '">' + gainTxt + ' (' + pctTxt + ')</b> · 보유 ' + q.holdDays + '일</div>'
+      + '<div class="hm-item-tax">매도 예상 양도세 ' + homeTaxBadgeHtml(q) + ' · 정산 예상 ' + wonS(q.net) + '</div></div>';
+  }
+  const gainSum = valSum - boughtSum, sumPct = boughtSum > 0 ? gainSum / boughtSum * 100 : 0;
+  const sumCls = gainSum > 0 ? 'up' : gainSum < 0 ? 'down' : '';
+  const sumTxt = (gainSum > 0 ? '+' : gainSum < 0 ? '−' : '') + won(Math.abs(gainSum)) + ' (' + (sumPct > 0 ? '+' : sumPct < 0 ? '−' : '') + Math.abs(sumPct).toFixed(1) + '%)';
+  h += '<div class="hm-card"><div class="hm-top"><span class="hm-ic">🏠</span><b>보유 자가 ' + ids.length + '채</b><em>다음 시세 갱신 Day ' + HM.nextCycleDay + ' (D-' + dLeft + ') · ' + H.cycleDays + '일마다</em></div>'
+    + '<div class="hm-total"><b>' + won(valSum) + '</b><small>현재 시세 합계 · 평가손익 <b class="' + sumCls + '">' + sumTxt + '</b></small></div>'
+    + rows
+    + '<div class="hm-note">' + H.cycleDays + '게임일마다 시세가 −' + Math.round(-H.minDelta * 100) + '%~+' + Math.round(H.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑). 매도 정산 = 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + H.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(H.capitalTaxRate * 100) + '%) − 주담대 잔액. 현재 시세가 순자산의 <b>자가 시세</b>에 반영돼요.</div></div>';
+  return h;
 }
 function openMyHome(){
   const cur = G.homes.includes(G.homeId) ? G.homeId : G.homes[0];
@@ -1610,7 +1816,7 @@ function mortgageSettle(newDay){
 function mortgageAuction(id, out, hm){
   const rec = G.housing[id]; if(!rec) return out;
   hm = hm || D.homes.find(x => x.id === id);
-  const price = (hm && hm.stages && hm.stages.own) ? hm.stages.own.price : 0;
+  const price = (hm && hm.stages && hm.stages.own) ? homeMarketValue(id) : 0;   // 🏠 v30 — 경매가도 현재 시세 기준
   const auctionAmt = r100(price * D.mortgage.auctionRate);
   const loanRem = Math.round(rec.loan ? rec.loan.p : 0);
   const cashBack = Math.max(0, auctionAmt - loanRem), short = Math.max(0, loanRem - auctionAmt);
@@ -1891,6 +2097,7 @@ function savingsHtml(){
   h += autoLoanHtml();                             // 🚗 v26 차량 할부 현황 (신용카드 아래 · 중도 완납)
   h += taxLifeHtml();                              // 🧾 v28 세금·건강보험 현황 (차량 할부 아래)
   h += mortgageHtml();                             // 🏠 v29 주택담보대출 현황 (세금·건강보험 아래)
+  h += homeMarketHtml();                           // 🏠 v30 보유 부동산 평가 (시세 변동·평가손익·양도세)
   return h;
 }
 
@@ -3626,7 +3833,7 @@ function invHomeHtml(){
   if(un.length){
     h += '<div class="sec-title">🛒 아직 계약 전인 집 · 미보유</div><div class="inv-grid">';
     for(const hm of un){
-      const ownP = hm.stages && hm.stages.own ? hm.stages.own.price : null;
+      const ownP = hm.stages && hm.stages.own ? homeMarketValue(hm.id) : null;   // 🏠 v30 현재 시세
       const fromP = ownP || (hm.stages && hm.stages.jeonse ? hm.stages.jeonse.deposit : (hm.stages && hm.stages.monthly ? hm.stages.monthly.deposit : 0));
       h += '<div class="inv-card"><div class="ic-card-top"><span class="ic-emoji">' + hm.ic + '</span><span class="ic-name">' + hm.name + '</span></div>'
         + '<div class="ic-sub">' + hm.pyeong + ' · ' + hm.view + '</div><div class="ic-row"><b class="ic-price">' + (ownP ? '매매 ' + U.won(ownP) : '보증금 ' + U.won(fromP)) + '</b><button class="btn sm cyan" data-inv-goto="homes">🏢 부동산 가기</button></div></div>';
@@ -3908,7 +4115,7 @@ function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0, withheld:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
-    fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0,
+    fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0, capTax:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
@@ -3972,17 +4179,18 @@ function ledgerTotals(t){
   const insurance = policyDaily();                                   // 🛡️ 보험료 일할 (무사고 등급 할인 + 신용 700↑ 5% + 🚗 v27 차량 등급별 가산)
   const carTax = Math.round(t.carTax || 0);                          // 🚗 v27 자동차세 (180일마다 1회 · 생활비와 동일하게 현금 차감)
   const withheld = Math.round(t.withheld || 0);                      // 🧾 v28 원천징수 3.3% — 배달 완료 때 이미 떼었다(선불 처리 · 비용에는 포함·정산 때 이중 차감 금지)
+  const capTax = Math.round(t.capTax || 0);                          // 🏠 v30 양도소득세 — 매도 정산에서 이미 차감(선불 처리 · 비용에는 포함·정산 때 이중 차감 금지)
   const fuelPaid = Math.round(t.fuelPaid || 0);                     // ⛽ 주유 선불 (호출 수수료 제외한 기름값)
   const repairPaid = Math.round(t.repairPaid || 0);                 // 🔧 정비 선불
   const foodPaid = Math.min(foodActual, Math.max(0, Math.round(t.foodPaid || 0)));   // 🍚 식사 실제 결제분 (v19 이중 차감 버그 수정)
-  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid + withheld;      // 선불 합계 = eventPay + 주유 + 정비 + 식사 + 원천징수
-  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest + carTax + withheld;
+  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid + withheld + capTax;      // 선불 합계 = eventPay + 주유 + 정비 + 식사 + 원천징수 + 양도세
+  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest + carTax + withheld + capTax;
   const gross = (t.gross || 0) + eventGain + interest;
   const cashDue = Math.max(0, cost - prepaid - odInterest);          // 💳 마통 이자는 잔액 가산이라 현금 차감 제외
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
     repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, interest: interest, odInterest: odInterest,
-    insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid, carTax: carTax, withheld: withheld,
+    insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid, carTax: carTax, withheld: withheld, capTax: capTax,
     prepaid: prepaid, cashDue: cashDue,
     cost: cost, gross: gross, net: gross - cost };
 }
@@ -3991,6 +4199,8 @@ function settleLedgerDay(newDay){
   const L = G.ledger; if(!L) return null;
   if(L.day === newDay) return null;              // 멱등: 같은 날 두 번 정산하지 않음
   const t = L.today;
+  // 🏠 v30 주택 시세 — 30게임일마다 시세 갱신 (멱등: nextCycleDay · 하루 정산에서 1회만)
+  try { homeMarketTick(newDay); } catch(e){}
   // 💳 v24 마이너스 통장 일할 이자 — 잔액 > 0이면 잔액에 가산(복리)하고 오늘 비용(today.odInterest)에 기록. 현금 차감 없음(이중 차감 금지)
   const CR = G.credit || (G.credit = creditDefaults());
   const odInt = CR.overdraft > 0 ? overdraftDailyInterest(CR.overdraft) : 0;
@@ -4106,7 +4316,7 @@ function settleLedgerDay(newDay){
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
     investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest, odInterest:tot.odInterest,
-    insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax, taxWithheld:tot.withheld,
+    insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax, taxWithheld:tot.withheld, capTax:tot.capTax,
     prepaid:prepaid, cashDue:cashDue,
     cost:recCost, net:recNet, shortfall:shortfall,
     nhiDue:(nhiRes ? nhiRes.due : 0), nhiAmt:(nhiRes ? nhiRes.amount : 0), nhiPaid:(nhiRes ? nhiRes.paid : 0), nhiUnpaid:(nhiRes ? nhiRes.unpaid : 0), nhiMiss:nhiMiss,
@@ -4165,6 +4375,7 @@ function ledgerSettleToast(rec){
   else if((rec.incomeTaxSettle || 0) > 0) s += '<br><small>🧾 종합소득세 ' + U.won(rec.incomeTaxSettle) + ' → 자동 출금 ' + U.won(rec.incomeTaxPaid || 0) + ((rec.incomeTaxUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.incomeTaxUnpaid) + ' 이월 · 신용 −' + D.taxLife.incomeTax.penalty : ' 완납') + '</small>';
   if((rec.mortgageDue || 0) > 0) s += '<br><small>🏠 주담대 원리금 ' + U.won(rec.mortgageDue) + ' → 자동 출금 ' + U.won(rec.mortgagePaid || 0) + ' (원금 ' + U.won(rec.mortgagePrincipal || 0) + ' + 이자 ' + U.won(rec.mortgageInterest || 0) + ')' + (rec.mortgageMiss ? ' · 연체 ' + (rec.mortgageMissCount || 0) + '/' + D.mortgage.auctionMiss + ' (신용 −' + D.mortgage.penalty + ')' : ((rec.mortgageLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(rec.mortgageLeft) : ' 완납')) + '</small>';
   if(rec.mortgageAuction) s += '<br><small>🏠🔨 주담대 ' + D.mortgage.auctionMiss + '회 연체 — 경매 ' + U.won(rec.mortgageAuctionAmt || 0) + ' (시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 대출 상환 후 차액 ' + U.won(rec.mortgageAuctionCash || 0) + ' 지급 · ' + (rec.mortgageAuctionHome || '') + ' 상실</small>';
+  if((rec.capTax || 0) > 0) s += '<br><small>🏠 양도소득세 ' + U.won(rec.capTax) + ' (매도 정산에서 차감 · 간이 22%)</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
     + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
@@ -4316,6 +4527,7 @@ function openLedger(){
   if(vInsD) h += '<div class="lg-hnote">🚗 차량 등급 보험 — 소유 최고 등급 ' + (vInsV ? vInsV.icon + ' ' + vInsV.name : '') + ' +' + U.won(vInsD) + '/일 (최고 등급 1대만 적용 · 무사고·신용 할인은 기본 보험료에 적용)</div>';
   if(tot.carTax > 0) h += row('🚗 자동차세 (180일마다 연 2회)', U.won(tot.carTax), 'sub');
   if(tot.withheld > 0) h += row('💰 원천징수 3.3% (기납부 세액 · 이미 차감)', U.won(tot.withheld), 'sub');
+  if(tot.capTax > 0) h += row('🏠 양도소득세 (매도 정산 차감 · 간이 22%)', U.won(tot.capTax), 'sub');
   // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0)
   if(tot.prepaid > 0){
     const pp = [];
@@ -4324,6 +4536,7 @@ function openLedger(){
     if(tot.repairPaid > 0) pp.push('🔧 정비 ' + U.won(tot.repairPaid));
     if(tot.eventPay > 0) pp.push('🎭 이벤트 ' + U.won(tot.eventPay));
     if(tot.withheld > 0) pp.push('💰 원천징수 ' + U.won(tot.withheld));
+    if(tot.capTax > 0) pp.push('🏠 양도소득세 ' + U.won(tot.capTax));
     h += '<div class="lg-prepaid"><div class="lg-pp-top"><span>이미 결제한 선불 (정산 때 다시 차감 안 함)</span><b>−' + U.won(tot.prepaid) + '</b></div>'
       + '<div class="lg-pp-parts">' + pp.join(' · ') + '</div></div>';
   }
@@ -4441,7 +4654,7 @@ function openLedger(){
     h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
     h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
-      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
+      + ' · 자가 시세 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
       const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
@@ -4457,6 +4670,8 @@ function openLedger(){
     }
     h += '</div>';
   }
+  // ── 🏠 v30 보유 부동산 평가 — 현재 시세 · 평가손익 · 다음 시세 갱신 D-N · 양도세/비과세
+  h += homeMarketHtml('lg-sec');
   // ── 최근 정산 영수증 (history 마지막 1건)
   const last = L.history[L.history.length - 1];
   if(last){
@@ -4476,6 +4691,7 @@ function openLedger(){
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.carTax || 0) > 0 ? row('🚗 자동차세', U.won(last.carTax), 'sub') : '')
+      + ((last.capTax || 0) > 0 ? row('🏠 양도소득세 (매도 정산)', U.won(last.capTax), 'sub') : '')
       + ((last.taxWithheld || 0) > 0 ? row('💰 원천징수 3.3% (기납부)', U.won(last.taxWithheld), 'sub') : '')
       + ((last.nhiDue || 0) > 0 ? row('🏥 지역 건강보험료 (자동 출금)', U.won(last.nhiPaid || 0) + ((last.nhiUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.nhiUnpaid) : ' 완납'), 'sub') : '')
       + ((last.incomeTaxRefund || 0) > 0 ? row('💰 종합소득세 환급', '+' + U.won(last.incomeTaxRefund), 'sub') : ((last.incomeTaxSettle || 0) > 0 ? row('🧾 종합소득세 (자동 출금)', U.won(last.incomeTaxPaid || 0) + ((last.incomeTaxUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.incomeTaxUnpaid) : ' 완납'), 'sub') : ''))
@@ -4488,7 +4704,7 @@ function openLedger(){
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -6717,6 +6933,7 @@ function boot(){
     carLifeDefaults:carLifeDefaults, carEligible:carEligible, carOwnedEligible:carOwnedEligible, carMonthsOwned:carMonthsOwned, carValueOn:carValueOn, carValue:carValue, carDepPct:carDepPct, vehicleValue:vehicleValue, carTaxDue:carTaxDue, vehicleInsTopId:vehicleInsTopId, vehicleInsDaily:vehicleInsDaily, carAcquire:carAcquire, carRelease:carRelease, resaleQuote:resaleQuote, resaleHtml:resaleHtml, sellVehicle:sellVehicle,
     taxLifeDefaults:taxLifeDefaults, taxOf:taxOf, taxWithhold:taxWithhold, taxNetAssets:taxNetAssets, nhiAmount:nhiAmount, nhiPreview:nhiPreview, incomeTaxGross:incomeTaxGross, incomeTaxPreview:incomeTaxPreview, unpaidTaxDebt:unpaidTaxDebt, taxWithholdDelivery:taxWithholdDelivery, nhiSettle:nhiSettle, incomeTaxSettle:incomeTaxSettle, payUnpaidTax:payUnpaidTax, taxLifeHtml:taxLifeHtml,
     mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
+    homeMarketDefaults:homeMarketDefaults, homeMarketEligible:homeMarketEligible, homeMarketIndex:homeMarketIndex, homeMarketValue:homeMarketValue, homeBoughtPrice:homeBoughtPrice, homeMarketDelta:homeMarketDelta, homeMarketBias:homeMarketBias, homeMarketTick:homeMarketTick, homeSaleQuote:homeSaleQuote, homeMarketHtml:homeMarketHtml, homeCardMarketHtml:homeCardMarketHtml, homeMarketChgText:homeMarketChgText,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,
