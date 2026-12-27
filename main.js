@@ -291,6 +291,9 @@ function updateSpeedo(){
   // v13.1 — 주행 중(속도 > 1.2 m/s)에만 표시: 정지 시 속도계가 바로가기 바(🍜 식당 등)를 덮지 않도록
   const show = G.started && G.mode === 'drive' && !G.fading && Math.abs(G.speed) > 1.2;
   if(el.classList.contains('hidden') === show) el.classList.toggle('hidden', !show);
+  // v14.1 — 주행 중에는 바로가기 바를 접어 시야 확보 · 정지하면 다시 나타남 (early return보다 먼저 처리해야 정지 시에도 풀림)
+  const qb = $('quickBar');
+  if(qb){ const driving = !!(show && G.mode === 'drive' && Math.abs(G.speed) > 1.2); if(qb.classList.contains('driving') !== driving) qb.classList.toggle('driving', driving); }
   if(!show) return;
   const vid = activeVehId(), V = vehById(vid) || D.vehicles[0];
   const maxS = (V.kind === 'scooter' ? D.scooterLevels[Math.max(0, (G.scooterLv||1)-1)].max : V.max) || 14;
@@ -299,9 +302,6 @@ function updateSpeedo(){
   const ratio = clamp(Math.abs(G.speed) / maxS, 0, 1);
   if(Math.abs(ratio - _spRatio) > 0.008){ _spRatio = ratio; if(hudEls.spFill) hudEls.spFill.style.width = Math.round(ratio * 100) + '%'; }
   el.classList.toggle('fast', ratio > 0.85);
-  // v13 — 주행 중에는 바로가기 바를 접어 시야를 확보 (정지하면 다시 나타남)
-  const qb = $('quickBar');
-  if(qb){ const driving = G.mode === 'drive' && Math.abs(G.speed) > 1.2; if(qb.classList.contains('driving') !== driving) qb.classList.toggle('driving', driving); }
 }
 function updateHUD(){
   const tm = Math.floor(G.timeMin) % 1440;
@@ -3517,6 +3517,7 @@ function toggleHealView(force){
   if(G.healView === on) return;
   G.healView = on;
   document.body.classList.toggle('heal', on);
+  if(on && G.call) dismissCall();   // v14.1 — 힐링 뷰 중에는 콜 카드가 클린 화면을 가리지 않도록
   const bh = $('bHeal'); if(bh) bh.classList.toggle('on', on);
   S.set('healView', on);
   SR.Audio.sfx('tap');
@@ -3750,7 +3751,7 @@ function frame(ms){
       if(!sheetOpen()) G.call.t += dt;
       $('callTimer').style.transform = 'scaleX(' + clamp(1 - G.call.t / G.call.life, 0, 1) + ')';
       if(G.call.t >= G.call.life) dismissCall();
-    } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen()){
+    } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen() && !G.healView){
       G.callTimer -= dt;
       if(G.callTimer <= 0) makeCall();
     }

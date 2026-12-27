@@ -988,7 +988,7 @@ body.filming .zone-badge, body.filming .zone-banner, body.filming .hud-sub-row{o
    ============================================================ */
 .hud-top, .hud-right, #zoneBadge, #routeChip, #buffs, #speedo, .mode-pill, #chatFab, #chatTicker { transition:opacity .38s ease; }
 body.heal .hud-top, body.heal .hud-right, body.heal #zoneBadge, body.heal #moodChip, body.heal #routeChip, body.heal #buffs,
-body.heal #speedo, body.heal .mode-pill, body.heal #chatFab, body.heal #chatTicker { opacity:0 !important; pointer-events:none !important; }
+body.heal #speedo, body.heal .mode-pill, body.heal #chatFab, body.heal #chatTicker, body.heal #callCard { opacity:0 !important; pointer-events:none !important; }
 body.heal .hud-top *, body.heal .hud-right *, body.heal #moodChip { pointer-events:none !important; }
 body.heal #vignette{background:radial-gradient(ellipse at 50% 46%, transparent 56%, rgba(2,4,12,.58) 100%);}
 .heal-exit{display:none; pointer-events:auto; position:absolute; top:calc(var(--safe-t) + 10px); right:10px; align-items:center; gap:5px; height:36px; padding:0 12px 0 10px; border-radius:999px;

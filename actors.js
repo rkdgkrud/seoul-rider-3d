@@ -782,9 +782,10 @@ SR.Actors.skinMat = skinMat;
 
 /* ---------- NPC 자동차 (v13 세단/SUV 리얼리즘 바디) ---------- */
 const CAR_GLASS_MAT = new THREE.MeshStandardMaterial({color:0x0c1728, roughness:0.08, metalness:0.9, envMapIntensity:1.7, emissive:0x0b1630, emissiveIntensity:0.6});
-const CAR_HUB_MAT = new THREE.MeshStandardMaterial({color:0xb9c2d4, roughness:0.3, metalness:0.85, envMapIntensity:1.4});
+const CAR_HUB_MAT = new THREE.MeshStandardMaterial({color:0x8e97a8, roughness:0.34, metalness:0.8, envMapIntensity:1.1});
+const CAR_HUBCAP_MAT = new THREE.MeshLambertMaterial({color:0x14161d});
 const CAR_TIRE_MAT = new THREE.MeshLambertMaterial({color:0x0b0c11});
-let CAR_CABIN_GEO = null, CAR_WHEEL_GEO = null, CAR_PLATES = null, _carIdx = 0;
+let CAR_CABIN_GEO = null, CAR_WHEEL_GEO = null, CAR_RIM_GEO = null, CAR_HUBCAP_GEO = null, CAR_PLATES = null, _carIdx = 0;
 function carPlateTex(i){
   if(!CAR_PLATES){
     CAR_PLATES = [
@@ -810,11 +811,17 @@ SR.Actors.buildCar = function(color, taxi){
   // bumpers
   const bumpF = new THREE.Mesh(G.box, dark); bumpF.scale.set(1.88, 0.2, 0.2); bumpF.position.set(0, 0.44, 2.2); g.add(bumpF);
   const bumpR = new THREE.Mesh(G.box, dark); bumpR.scale.set(1.88, 0.2, 0.2); bumpR.position.set(0, 0.44, -2.2); g.add(bumpR);
-  // wheels (tire + rim via material groups)
+  // wheels — v14.1: 검은 타이어 림(사이드월 포함) + 그 안쪽 작은 알로이 림 + 다크 허브캡 (예전엔 캡 전체가 회색 허브라 옆에서 평평한 흰 원처럼 보였음)
   if(!CAR_WHEEL_GEO){ CAR_WHEEL_GEO = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 16); CAR_WHEEL_GEO.rotateZ(Math.PI/2); }
+  if(!CAR_RIM_GEO){ CAR_RIM_GEO = new THREE.CylinderGeometry(0.195, 0.195, 0.234, 12); CAR_RIM_GEO.rotateZ(Math.PI/2); }
+  if(!CAR_HUBCAP_GEO){ CAR_HUBCAP_GEO = new THREE.CylinderGeometry(0.062, 0.062, 0.242, 8); CAR_HUBCAP_GEO.rotateZ(Math.PI/2); }
   for(const sz of [-1.32, 1.34]) for(const sx of [-0.9, 0.9]){
-    const w = new THREE.Mesh(CAR_WHEEL_GEO, [CAR_TIRE_MAT, CAR_HUB_MAT, CAR_HUB_MAT]);
+    const w = new THREE.Mesh(CAR_WHEEL_GEO, CAR_TIRE_MAT);
     w.position.set(sx, 0.33, sz); g.add(w);
+    const rim = new THREE.Mesh(CAR_RIM_GEO, CAR_HUB_MAT);
+    rim.position.set(sx, 0.33, sz); g.add(rim);
+    const cap = new THREE.Mesh(CAR_HUBCAP_GEO, CAR_HUBCAP_MAT);
+    cap.position.set(sx, 0.33, sz); g.add(cap);
   }
   // headlights: white LED strip + glow + road pool
   const hlMat = new THREE.MeshBasicMaterial({color:0xfff7e2, fog:false, toneMapped:false});
