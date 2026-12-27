@@ -34,7 +34,7 @@ const G = SR.G = {
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null, life:null, event:null,
-  savings:null, stocksTab:'stocks', savingsArm:false, credit:null,
+  savings:null, stocksTab:'stocks', savingsArm:false, credit:null, autoloan:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -230,6 +230,34 @@ function loadState(){
     while(CD.nextBillDay <= G.day) CD.nextBillDay += D.card.cycleDays;
     G.card = CD;
   }
+  // 🚗 v26 차량 할부 (sr3d.autoloan v1)
+  {
+    const ad = S.get('autoloan', null);
+    const AL = autoLoanDefaults();
+    if(ad && typeof ad === 'object' && ad.active === true){
+      const v = vehById(String(ad.vehId || ''));
+      if(v && autoLoanEligible(v)){
+        const principal = Math.max(0, Math.round(Number(ad.principal) || Math.round(v.price * (1 - D.vehicleLoan.downRate))));
+        const remaining = Math.min(principal, Math.max(0, Math.round(Number(ad.remaining) || 0)));
+        const mt = clamp(Math.floor(Number(ad.monthsTotal) || D.vehicleLoan.months), 1, 60);
+        const ml = clamp(Math.floor(Number(ad.monthsLeft) || 0), 0, mt);
+        if(principal > 0 && remaining > 0 && ml > 0){
+          AL.active = true; AL.vehId = v.id; AL.label = v.name;
+          AL.principal = principal; AL.remaining = remaining;
+          AL.monthly = Math.max(100, Math.round((Number(ad.monthly) || Math.round(principal / mt)) / 100) * 100);
+          AL.apr = (Number(ad.apr) > 0 && isFinite(ad.apr)) ? Number(ad.apr) : autoLoanApr();
+          AL.monthsTotal = mt; AL.monthsLeft = ml;
+          AL.nextBillDay = Math.max(0, Math.round(Number(ad.nextBillDay) || (G.day + D.vehicleLoan.cycleDays)));
+          AL.missCount = clamp(Math.floor(Number(ad.missCount) || 0), 0, D.vehicleLoan.repoMiss);
+          AL.totalPaid = Math.max(0, Math.round(Number(ad.totalPaid) || 0));
+          // 결제일은 항상 미래로 — 날짜 점프로 지난 결제일이 남아 있으면 다음 주기로 넘긴다(소급 청구 없음)
+          while(AL.nextBillDay <= G.day) AL.nextBillDay += D.vehicleLoan.cycleDays;
+          if(G.vehicles.indexOf(v.id) < 0) G.vehicles.push(v.id);   // 할부 차량은 소유 차량
+        }
+      }
+    }
+    G.autoloan = AL;
+  }
   // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
   {
     const sv = S.get('savings', null);
@@ -339,6 +367,14 @@ function saveProfile(){
       cleanStreakDays:CD.cleanStreakDays || 0,
       installments:CD.installments.map(it=>({id:it.id, label:it.label, total:it.total, remaining:it.remaining, monthly:it.monthly, monthsLeft:it.monthsLeft})),
       history:CD.history.slice(-D.card.historyMax)});
+  }
+  // 🚗 v26 차량 할부 저장 (sr3d.autoloan v1)
+  if(G.autoloan){
+    const AL = G.autoloan;
+    S.set('autoloan', {v:1, active:!!AL.active, vehId:AL.vehId || null, label:AL.label || '',
+      principal:Math.round(AL.principal || 0), remaining:Math.round(AL.remaining || 0), monthly:Math.round(AL.monthly || 0),
+      apr:AL.apr || 0, monthsTotal:AL.monthsTotal || 0, monthsLeft:AL.monthsLeft || 0,
+      nextBillDay:Math.round(AL.nextBillDay || 0), missCount:AL.missCount || 0, totalPaid:Math.round(AL.totalPaid || 0)});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -1153,8 +1189,9 @@ function netWorthParts(){                        // 현금 + 주식 평가금 + 
   }
   const overdraft = Math.round((G.credit && G.credit.overdraft) || 0);   // 💳 v24 마이너스 통장 잔액은 빚 — 순자산에서 차감
   const cardDebt = (typeof cardDebtAmt === 'function') ? cardDebtAmt() : 0;   // 💳 v25 신용카드 부채 = 일시불 + 미납 이월 + 남은 할부 원금 — 순자산에서 차감
-  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, overdraft:overdraft, cardDebt:cardDebt,
-          total: cash + stocks + savings + deposits + homeEquity - loan - overdraft - cardDebt};
+  const autoLoan = Math.round((G.autoloan && G.autoloan.active ? (G.autoloan.remaining || 0) : 0) || 0);   // 🚗 v26 차량 할부 남은 원금 — 순자산에서 차감
+  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, overdraft:overdraft, cardDebt:cardDebt, autoLoan:autoLoan,
+          total: cash + stocks + savings + deposits + homeEquity - loan - overdraft - cardDebt - autoLoan};
 }
 function netWorth(){ return netWorthParts().total; }
 function checkMilestones(){
@@ -1482,6 +1519,7 @@ function savingsHtml(){
   h += '<div class="note" style="padding:8px 2px 0">🏦 파킹통장은 언제든 자유 입출금(한도 ' + won(P.cap) + ') · 적금은 6개월 만기까지 묶이는 대신 금리가 더 높아요. 예적금 잔고는 <b>순자산</b>에도 그대로 합산돼요.</div>';
   h += creditHtml();                               // 💳 v24 신용점수 & 마이너스 통장 (예적금 탭 하단)
   h += cardHtml();                                 // 💳 v25 신용카드 & 할부 (신용·마통 아래)
+  h += autoLoanHtml();                             // 🚗 v26 차량 할부 현황 (신용카드 아래 · 중도 완납)
   return h;
 }
 
@@ -1687,6 +1725,221 @@ function cardHtml(){
   h += '<div class="cd-ops"><button class="cd-pay" type="button" data-card-pay="10000"' + ((debt <= 0 || p10 <= 0 || G.cash < p10) ? ' disabled' : '') + '>선결제 1만</button>'
     + '<button class="cd-pay all" type="button" data-card-pay="all"' + ((debt <= 0 || pall <= 0) ? ' disabled' : '') + '>' + (debt <= 0 ? '선결제할 카드 대금 없음' : '전액 선결제' + (pall > 0 && pall < debt ? ' <small>' + won(pall) + '</small>' : '')) + '</button></div>'
     + '<div class="cd-note">선결제는 ① 미납 이월 → ② 일시불 → ③ 할부 남은 원금 순서로 갚아요. 카드 사용액은 순자산에서 빚으로 차감돼요.</div>'
+    + '</div>';
+  return h;
+}
+
+/* ============ 🚗 v26 차량 할부 · 자동차 구매 현실화 1단계 ============ */
+function autoLoanDefaults(){
+  return {v:1, active:false, vehId:null, label:'', principal:0, remaining:0, monthly:0, apr:0, monthsTotal:12, monthsLeft:0, nextBillDay:0, missCount:0, totalPaid:0};
+}
+function autoLoanEligible(v){ return !!v && !v.gemOnly && v.id !== 'scooter' && v.price > 0; }   // 현금 구매 탈것(바이크·슈퍼카·헬기)만 · 다이아 전용/무료 스쿠터 제외
+function autoLoanApr(sc){                          // 신용 연동 금리: 700↑ 4.5% / 500~699 5.0% / 500↓ 9.0%
+  sc = (sc == null ? creditScore() : sc);
+  const L = D.vehicleLoan;
+  if(sc >= L.goodTier) return L.goodApr;
+  if(sc < L.badTier) return L.badApr;
+  return L.baseApr;
+}
+function autoLoanMonthly(principal, apr, months){    // 원리금 균등 상환 · 100원 단위 반올림 (마지막 회차는 잔액 전액 정산 → 합계 불일치 0)
+  principal = Math.max(0, Math.round(Number(principal) || 0));
+  months = Math.max(1, Math.round(Number(months) || D.vehicleLoan.months));
+  if(principal <= 0) return 0;
+  const r = (Number(apr) || 0) / 12;
+  if(r <= 0) return Math.max(100, Math.round((principal / months) / 100) * 100);
+  const f = Math.pow(1 + r, months);
+  return Math.max(100, Math.round((principal * r * f / (f - 1)) / 100) * 100);
+}
+function autoLoanSchedule(principal, apr, months){   // 회차별 상환표 시뮬 — 마지막 회차는 잔액 + 이자 전액 정산(반올림 잔차 0)
+  principal = Math.max(0, Math.round(Number(principal) || 0));
+  months = Math.max(1, Math.round(Number(months) || D.vehicleLoan.months));
+  const monthly = autoLoanMonthly(principal, apr, months), r = (Number(apr) || 0) / 12;
+  let bal = principal, totalPay = 0, totalInterest = 0, lastDue = 0;
+  for(let i = 1; i <= months; i++){
+    const interest = Math.round(bal * r);
+    const due = (i === months) ? (bal + interest) : Math.min(monthly, bal + interest);
+    const pp = Math.max(0, due - interest);
+    bal = Math.max(0, bal - pp);
+    totalPay += due; totalInterest += interest; lastDue = due;
+  }
+  return {monthly:monthly, lastDue:lastDue, totalPay:totalPay, totalInterest:totalInterest, finalBalance:bal};
+}
+function autoLoanQuote(v, months, sc){              // 견적: 선수금 20% · 원금 · 월 납입액 · 금리 · 총 이자 · 마지막 회차
+  if(typeof v === 'string') v = vehById(v);
+  if(!v) return null;
+  const L = D.vehicleLoan;
+  months = (L.monthOptions.indexOf(Number(months)) >= 0) ? Number(months) : L.months;
+  const price = Math.max(0, Math.round(v.price || 0));
+  const down = Math.round(price * L.downRate);
+  const principal = price - down;
+  const apr = autoLoanApr(sc);
+  const sch = autoLoanSchedule(principal, apr, months);
+  return {vehId:v.id, name:v.name, icon:v.icon, price:price, months:months, apr:apr, down:down, principal:principal,
+    monthly:sch.monthly, lastDue:sch.lastDue, totalPay:sch.totalPay, totalInterest:sch.totalInterest};
+}
+function autoLoanDueParts(AL){                      // 이번 회차: 납입액 · 이자 · 원금 상환분 (마지막 회차는 잔액 + 이자 전액)
+  if(!AL || !AL.active) return {due:0, interest:0, principalPart:0};
+  const r = (AL.apr || 0) / 12, bal = Math.max(0, Math.round(AL.remaining || 0));
+  const interest = Math.round(bal * r);
+  if(AL.monthsLeft <= 1) return {due: bal + interest, interest: interest, principalPart: bal};
+  const due = Math.min(Math.round(AL.monthly), bal + interest);
+  return {due: due, interest: interest, principalPart: Math.max(0, Math.min(bal, due - interest))};
+}
+function autoLoanNextDue(AL){ return autoLoanDueParts(AL).due; }
+function autoLoanRemainingInterest(AL){             // 남은 회차 이자 합계(현재 월 납입액 그대로 시뮬)
+  if(!AL || !AL.active) return 0;
+  const r = (AL.apr || 0) / 12; let bal = Math.max(0, AL.remaining || 0), tot = 0;
+  const n = Math.max(1, AL.monthsLeft || 1);
+  for(let i = 1; i <= n; i++){
+    const it = Math.round(bal * r); tot += it;
+    const due = (i === n) ? (bal + it) : Math.min(AL.monthly, bal + it);
+    bal = Math.max(0, bal - Math.max(0, due - it));
+  }
+  return tot;
+}
+function autoLoanInfo(){
+  const AL = G.autoloan || autoLoanDefaults();
+  return {active:!!AL.active, vehId:AL.vehId, label:AL.label || '', remaining:AL.remaining || 0, monthly:AL.monthly || 0,
+    monthsLeft:AL.monthsLeft || 0, missCount:AL.missCount || 0, nextBillDay:AL.nextBillDay || 0};
+}
+/* 할부 구매 — 선수금 20% 즉시 현금 결제 · 동시 진행 1건(maxLoans) · 승인 즉시 내 차고·탑승 */
+function buyVehicleLoan(vehId, months){
+  const v = (typeof vehId === 'string') ? vehById(vehId) : vehId;
+  if(!v || !autoLoanEligible(v)){ toast('🏦 이 탈것은 할부 구매 대상이 아니에요', 'warn', 2200); SR.Audio.sfx('err'); return false; }
+  if(G.vehicles.includes(v.id)){ toast('🚗 이미 보유한 탈것이에요', null, 1800); return false; }
+  const AL = G.autoloan || (G.autoloan = autoLoanDefaults());
+  if(AL.active){
+    toast('🏦 이미 진행 중인 차 할부 1건 — <b>' + AL.label + '</b> 잔액 ' + U.won(AL.remaining) + '<br><small>동시 할부 ' + D.vehicleLoan.maxLoans + '건 제한 · 중도 완납 후 다시 시도하세요</small>', 'warn', 3000);
+    SR.Audio.sfx('err'); return false;
+  }
+  const q = autoLoanQuote(v, months);
+  if(!q) return false;
+  if(G.cash < q.down){
+    toast('💸 선수금이 부족해요 · ' + U.won(q.down - G.cash) + ' 부족<br><small>선수금 20% = ' + U.won(q.down) + ' / 보유 ' + U.won(G.cash) + '</small>', 'warn', 2800);
+    SR.Audio.sfx('err'); return false;
+  }
+  const nextBill = G.day + D.vehicleLoan.cycleDays;
+  G.cash -= q.down;
+  G.autoloan = {v:1, active:true, vehId:v.id, label:v.name, principal:q.principal, remaining:q.principal,
+    monthly:q.monthly, apr:q.apr, monthsTotal:q.months, monthsLeft:q.months, nextBillDay:nextBill, missCount:0, totalPaid:0};
+  G.vehicles.push(v.id); G.vehicle = v.id;
+  if(G.trial && G.trial.id === v.id) G.trial = null;
+  renderTrialBar(); refreshLooks(); syncVehicleVisual(); saveProfile(); updateHUD();
+  SR.Audio.sfx('buy'); SR.Audio.sfx('cash'); haptic(20);
+  toast('🏦🚗 <b>' + v.name + '</b> 할부 구매 완료!<br><small>선수금 ' + U.won(q.down) + ' · 월 ' + U.won(q.monthly) + ' × ' + q.months + '회 · 연 ' + (q.apr * 100).toFixed(1) + '% · 총 이자 ' + U.won(q.totalInterest) + ' · 첫 결제일 Day ' + nextBill + '</small>', 'gold', 4400);
+  if(G.mode === 'drive'){ G.speed = 0; G.alt = 0; G.vSpeed = 0; }
+  if(G.sheetId === 'dealer') openDealer();
+  try { checkMilestones(); } catch(e){}
+  return true;
+}
+/* 차 할부 결제일 정산 — settleLedgerDay의 ① 생활비 → ② 카드 청구서 → ③ 차 할부 순서에서 호출.
+   ■ 단일 회계 규칙(이중 차감 금지): 할부 상환은 '현금 → 할부 부채' 상환(현금 유출)일 뿐 cost/cashDue에 넣지 않는다(선수금도 자산 구매 대금 — cost 아님).
+   현금 충분 → due 전액 출금 · 이자 먼저 · 나머지 원금 차감 · monthsLeft-- · 마지막 회차 잔액 전액 정산.
+   현금 부족 → 가능한 만큼 출금(이자 먼저) · missCount++ · delinquencies++ · 신용 −25 · 경고. missCount >= 3 → 차량 압류/회수(소유 제거 · 스쿠터 복귀 · 대출 종료). */
+function autoLoanSettle(newDay){
+  const AL = G.autoloan; if(!AL || !AL.active) return null;
+  const out = {due:0, paid:0, interest:0, principalPaid:0, missed:false, missCount:AL.missCount || 0, repo:false, completed:false,
+    label:AL.label || '', vehId:AL.vehId || null, left:Math.round(AL.remaining || 0), nextBillDay:AL.nextBillDay || 0, cycles:0};
+  while(newDay >= AL.nextBillDay){
+    const part = autoLoanDueParts(AL);
+    const paid = Math.min(Math.max(0, Math.floor(G.cash)), part.due);
+    G.cash -= paid;
+    const intPaid = Math.min(paid, part.interest);
+    const prinPaid = Math.max(0, Math.min(part.principalPart, paid - intPaid));
+    AL.remaining = Math.max(0, Math.round(AL.remaining - prinPaid));
+    AL.totalPaid = Math.round((AL.totalPaid || 0) + paid);
+    AL.monthsLeft = Math.max(0, AL.monthsLeft - 1);
+    out.due += part.due; out.paid += paid; out.interest += part.interest; out.principalPaid += prinPaid; out.cycles++;
+    if(paid < part.due){ AL.missCount = (AL.missCount || 0) + 1; out.missed = true; }
+    if(AL.remaining > 0 && AL.monthsLeft <= 0) AL.monthsLeft = 1;   // 마지막 회차 미납 잔액은 다음 결제일에 재청구
+    AL.nextBillDay += D.vehicleLoan.cycleDays;
+    if(AL.remaining <= 0){ AL.remaining = 0; out.completed = true; break; }
+    if(AL.missCount >= D.vehicleLoan.repoMiss){ out.repo = true; break; }
+  }
+  out.left = Math.round(AL.remaining || 0);
+  out.missCount = AL.missCount || 0;
+  out.nextBillDay = AL.nextBillDay;
+  if(out.completed){
+    const nm = AL.label, tot = AL.totalPaid;
+    AL.active = false; AL.remaining = 0; AL.monthsLeft = 0; AL.missCount = 0;
+    G.autoloan = autoLoanDefaults();
+    if(G.started){
+      toast('🎉🚗 <b>' + nm + '</b> 차 할부 완납! <small>총 납입 ' + U.won(tot) + ' · 내 차가 완전히 내 것이 됐어요</small>', 'gold', 3600);
+      SR.Audio.sfx('complete'); haptic(25);
+    }
+  } else if(out.repo){
+    autoLoanRepossess(out);
+  }
+  return out;
+}
+/* 3회 연체 → 차량 압류/회수: 소유 회수 · 스쿠터 복귀 · 대출 종료 · 기록(out 반환 → 가계부 rec) */
+function autoLoanRepossess(out){
+  const AL = G.autoloan; if(!AL || !AL.active) return out;
+  const vid = AL.vehId, v = vehById(vid), nm = AL.label || (v ? v.name : '차량');
+  out.repo = true; out.repoVehId = vid; out.repoLabel = nm; out.left = Math.round(AL.remaining || 0);
+  const i = G.vehicles.indexOf(vid);
+  if(i >= 0) G.vehicles.splice(i, 1);
+  if(G.trial && G.trial.id === vid) G.trial = null;
+  if(G.vehicle === vid) G.vehicle = 'scooter';
+  if(G.vehicles.indexOf('scooter') < 0) G.vehicles.unshift('scooter');
+  G.autoloan = autoLoanDefaults();
+  out.afterVeh = G.vehicle; out.afterVehicles = G.vehicles.slice();
+  if(G.mode === 'drive'){ G.speed = 0; G.alt = 0; G.vSpeed = 0; }
+  try { renderTrialBar(); refreshLooks(); syncVehicleVisual(); } catch(e){}
+  if(G.started){
+    toast('🚗💥 <b>' + nm + '</b> 차량 압류!<br><small>차 할부 ' + D.vehicleLoan.repoMiss + '회 연체 — 차량이 회수되고 스쿠터로 복귀했어요 · 남은 잔액 ' + U.won(out.left) + ' 탕감 · 대출 종료</small>', 'warn', 4800);
+    SR.Audio.sfx('err'); haptic(40);
+  }
+  return out;
+}
+function autoLoanPrepayAll(){                       // 중도 완납 — 잔액 전액 상환 · 남은 기간 이자 면제 · 현금 부족 가드
+  const AL = G.autoloan; if(!AL || !AL.active){ toast('🚗 완납할 차 할부가 없어요', null, 1800); return 0; }
+  const amt = Math.round(AL.remaining || 0);
+  if(amt <= 0) return 0;
+  if(G.cash < amt){ toast('💸 중도 완납 현금이 부족해요 · ' + U.won(amt - G.cash) + ' 부족 <small>잔액 ' + U.won(amt) + ' / 보유 ' + U.won(G.cash) + '</small>', 'warn', 2600); SR.Audio.sfx('err'); return 0; }
+  const nm = AL.label || '차량';
+  G.cash -= amt;
+  AL.totalPaid = Math.round((AL.totalPaid || 0) + amt);
+  AL.remaining = 0; AL.monthsLeft = 0; AL.missCount = 0; AL.active = false;
+  G.autoloan = autoLoanDefaults();
+  toast('🚗🏦 <b>' + nm + '</b> 차 할부 중도 완납! <small>' + U.won(amt) + ' 상환 · 남은 기간 이자 면제</small>', 'gold', 3400);
+  SR.Audio.sfx('complete'); haptic(20);
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  try { checkMilestones(); } catch(e){}
+  return amt;
+}
+/* 🚗 차량 할부 현황 — 예적금 탭 하단(신용카드 아래) · 중도 완납 버튼 */
+function autoLoanHtml(){
+  const AL = G.autoloan || autoLoanDefaults(), L = D.vehicleLoan, won = U.won;
+  let h = '<div class="sec-title">🚗 차량 할부 현황</div>';
+  if(!AL.active){
+    h += '<div class="al-card off"><div class="al-off-tx">진행 중인 차 할부 없음</div>'
+      + '<div class="al-sub">Y 모터스 전시장에서 현금 구매 옆 <b>🏦 할부 구매 (선수금 20%)</b> — 신용 연동 연 ' + (L.goodApr * 100).toFixed(1) + '~' + (L.badApr * 100).toFixed(1) + '% · ' + L.monthOptions.join('/') + '개월 원리금 균등 상환 · 동시 ' + L.maxLoans + '건</div></div>';
+    return h;
+  }
+  const v = vehById(AL.vehId), title = AL.label || (v ? v.name : '차량');
+  const pct = AL.principal > 0 ? clamp(Math.round((AL.principal - AL.remaining) / AL.principal * 100), 0, 100) : 0;
+  const dleft = Math.max(0, (AL.nextBillDay || 0) - G.day);
+  const part = autoLoanDueParts(AL);
+  const paidInt = Math.max(0, Math.round((AL.totalPaid || 0) - (AL.principal - AL.remaining)));
+  const restInt = autoLoanRemainingInterest(AL);
+  h += '<div class="al-card' + (AL.missCount ? ' warn' : '') + '">'
+    + '<div class="al-top"><span class="al-ic">' + (v ? v.icon : '🚗') + '</span><b>' + title + '</b><em>연 ' + (AL.apr * 100).toFixed(1) + '% · ' + AL.monthsTotal + '개월</em></div>'
+    + '<div class="al-bal"><b>−' + won(AL.remaining) + '</b><small>/ 원금 ' + won(AL.principal) + ' · ' + AL.monthsLeft + '회 남음</small></div>'
+    + '<div class="al-bar"><i style="width:' + pct + '%"></i></div>'
+    + '<div class="al-grid">'
+      + '<span>다음 결제일 <b>Day ' + AL.nextBillDay + ' (D-' + dleft + ')</b></span>'
+      + '<span>월 납입액 <b>' + won(AL.monthly) + '</b></span>'
+      + '<span>이번 회차 <b>' + won(part.due) + '</b> <small>(이자 ' + won(part.interest) + ')</small></span>'
+      + '<span>지금까지 납입 <b>' + won(AL.totalPaid || 0) + '</b> <small>· 이자 ' + won(paidInt) + '</small></span>'
+      + '<span>남은 이자 <b>' + won(restInt) + '</b></span>'
+      + '<span>연체 <b' + (AL.missCount ? ' class="bad"' : '') + '>' + (AL.missCount || 0) + '/' + L.repoMiss + '회</b></span>'
+    + '</div>'
+    + (AL.missCount ? '<div class="al-warn">⚠️ 연체가 쌓였어요 — ' + L.repoMiss + '회 연체 시 차량 압류·회수(소유 상실 · 스쿠터 복귀) · 연체 1회마다 신용 −' + L.penalty + '</div>'
+                    : '<div class="al-sub">결제일마다 정산 순서 ① 생활비 → ② 카드 청구서 → ③ 차 할부 순서로 자동 출금 · 연체 1회 신용 −' + L.penalty + ' · ' + L.repoMiss + '회 연체 시 차량 압류</div>')
+    + '<div class="al-ops"><button class="al-pay" type="button" data-al-pay="all"' + ((AL.remaining <= 0 || G.cash < AL.remaining) ? ' disabled' : '') + '>'
+      + (G.cash >= AL.remaining ? '🚗 중도 완납 · ' + won(AL.remaining) : '🚗 중도 완납 불가 · ' + won(Math.max(0, G.cash)) + ' / ' + won(AL.remaining) + ' 부족') + '</button></div>'
+    + '<div class="al-note">중도 완납은 남은 원금 전액을 한 번에 갚아요(남은 기간 이자 면제 · 남은 잔액이 현금보다 많으면 버튼 잠금). 할부 상환은 비용이 아니라 빚 갚기라 가계부 비용에 안 잡히고 순자산의 <b>차 할부 −' + won(AL.remaining) + '</b>으로 반영돼요.</div>'
     + '</div>';
   return h;
 }
@@ -2223,12 +2476,15 @@ function openDealer(tab){
     + '<button class="inv-tab gem' + (tb === 'cash' ? ' on' : '') + '" data-dealer-tab="cash" role="tab" aria-selected="' + (tb === 'cash') + '">💎 캐시 전용 <i>' + gemVehs.length + '</i></button>'
     + '</div>';
   if(tb === 'show'){
+    const ALnow = G.autoloan || autoLoanDefaults();
     h += '<div class="sec-title">🚗 내 차고 · 탑승할 탈것</div><div class="veh-list">';
     for(const v of D.vehicles){
       if(!G.vehicles.includes(v.id)) continue;
       const on = (cur === v.id) && !G.trial;
-      h += '<div class="veh-card' + (on ? ' using' : ' owned') + (v.gemOnly ? ' cash' : '') + '"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + (v.gemOnly ? ' <span class="cash-badge">💎 캐시 전용</span>' : '') + (on ? ' <span class="hbadge cur">탑승 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="vc-sub">' + v.sub + '</div></div></div>'
+      const al = (ALnow.active && ALnow.vehId === v.id) ? ALnow : null;
+      h += '<div class="veh-card' + (on ? ' using' : ' owned') + (v.gemOnly ? ' cash' : '') + '"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + (v.gemOnly ? ' <span class="cash-badge">💎 캐시 전용</span>' : '') + (al ? ' <span class="hbadge loan">🏦 할부</span>' : '') + (on ? ' <span class="hbadge cur">탑승 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="vc-sub">' + v.sub + '</div></div></div>'
         + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
+        + (al ? '<div class="vc-loan">🏦 할부 진행 중 · 잔액 ' + U.won(al.remaining) + ' · ' + al.monthsLeft + '/' + al.monthsTotal + '회 남음 · 월 ' + U.won(al.monthly) + ' · 연 ' + (al.apr * 100).toFixed(1) + '% · 다음 결제일 Day ' + al.nextBillDay + '</div>' : '')
         + '<div class="vc-btns">' + (on ? '<button class="btn gold sm" disabled>✓ 지금 탑승 중</button>' : '<button class="btn mint sm" data-veh-ride="' + v.id + '">' + v.icon + ' 탑승하기</button>') + '</div></div>';
     }
     h += '</div>';
@@ -2237,17 +2493,34 @@ function openDealer(tab){
       if(v.id === 'scooter' || v.gemOnly || G.vehicles.includes(v.id)) continue;
       const afford = G.cash >= v.price;
       const trialing = G.trial && G.trial.id === v.id;
+      const q12 = autoLoanQuote(v, 12), q36 = autoLoanQuote(v, 36);
+      const loanLock = ALnow.active ? ('이미 진행 중인 차 할부 1건 — ' + ALnow.label + ' 잔액 ' + U.won(ALnow.remaining) + ' (동시 ' + D.vehicleLoan.maxLoans + '건 제한 · 중도 완납 후 가능)') : '';
+      const downPoor = G.cash < q12.down;
+      const loanOff = !!loanLock || downPoor;
+      const loanWhy = loanLock ? loanLock : (downPoor ? ('선수금 20% ' + U.won(q12.down) + ' 부족 — 보유 ' + U.won(G.cash) + ' (' + U.won(q12.down - G.cash) + ' 부족)') : '');
       h += '<div class="veh-card show"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + '</div><div class="vc-sub">' + v.sub + '</div></div><span class="vc-price">' + U.won(v.price) + '</span></div>'
         + '<div class="vc-desc">' + v.desc + '</div>'
         + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
         + '<div class="vc-btns">'
         + '<button class="btn cyan sm" data-veh-trial="' + v.id + '">' + (trialing ? '🏁 시승 중…' : '🏁 무료 시승 ' + D.vehicleTrialSec + '초') + '</button>'
         + '<button class="btn buy sm" data-veh-buy="' + v.id + '"' + (afford ? '' : ' disabled') + '>' + (afford ? '💳 구매하기' : U.won(v.price - G.cash) + ' 부족') + '</button>'
+        + '</div>'
+        + '<div class="ln-box' + (loanOff ? ' off' : '') + '">'
+          + '<div class="ln-head"><span>🏦 할부 구매 (선수금 20%)</span><em>신용 ' + creditScore() + '점 · 연 ' + (q12.apr * 100).toFixed(1) + '%</em></div>'
+          + '<div class="ln-price">선수금 지금 <b>' + U.won(q12.down) + '</b> · 원금 ' + U.won(q12.principal) + '</div>'
+          + '<div class="ln-line"><span>12개월</span><b>₩' + U.fmt(q12.monthly) + ' × 12회</b> <small>월 납입 · 총 이자 ' + U.won(q12.totalInterest) + ' · 마지막 회차 ' + U.won(q12.lastDue) + '</small></div>'
+          + '<div class="ln-line"><span>36개월</span><b>₩' + U.fmt(q36.monthly) + ' × 36회</b> <small>월 납입 · 총 이자 ' + U.won(q36.totalInterest) + ' · 마지막 회차 ' + U.won(q36.lastDue) + '</small></div>'
+          + '<div class="ln-btns">'
+            + '<button class="btn buy sm ln-btn" data-veh-loan="' + v.id + ':12"' + (loanOff ? ' disabled' : '') + '>🏦 할부 구매 (선수금 20%)</button>'
+            + '<button class="btn ghost sm ln-btn" data-veh-loan="' + v.id + ':36"' + (loanOff ? ' disabled' : '') + '>36개월 할부</button>'
+          + '</div>'
+          + (loanOff ? '<div class="ln-reason">' + loanWhy + '</div>'
+                     : '<div class="ln-reason ok">첫 결제일 Day ' + (G.day + D.vehicleLoan.cycleDays) + ' · 승인 즉시 탑승 · 연체 ' + D.vehicleLoan.repoMiss + '회 시 차량 압류</div>')
         + '</div></div>';
     }
     h += '</div>';
     h += '<div class="gem-strip"><span>💎 캐시 전용 한정판은 <b>오직 다이아로만</b> 구매할 수 있어요!</span><button class="btn sm gold" data-dealer-tab="cash">💎 캐시 전용 보기</button></div>';
-    h += '<div class="note">💡 구매한 탈것은 <b>🎒 내 보관함 · 🚗 내 차고</b>에서 언제든 갈아탈 수 있어요. 시승은 <b>무료 ' + D.vehicleTrialSec + '초</b>이고, 시승 중에는 구매 전이라 ' + D.vehicleTrialSec + '초가 지나면 자동으로 내 탈것으로 돌아가요.<br>🚁 헬리콥터는 <b>▲상승 / ▼하강</b>(또는 Space / Shift)으로 날아 다니고, 착륙한 뒤 하차! 신호등·지상 차량 충돌도 무시해요.</div>';
+    h += '<div class="note">💡 구매한 탈것은 <b>🎒 내 보관함 · 🚗 내 차고</b>에서 언제든 갈아탈 수 있어요. 시승은 <b>무료 ' + D.vehicleTrialSec + '초</b>이고, 시승 중에는 구매 전이라 ' + D.vehicleTrialSec + '초가 지나면 자동으로 내 탈것으로 돌아가요.<br>🚁 헬리콥터는 <b>▲상승 / ▼하강</b>(또는 Space / Shift)으로 날아 다니고, 착륙한 뒤 하차! 신호등·지상 차량 충돌도 무시해요.<br>🏦 <b>할부 구매</b>는 차값의 <b>선수금 20%</b>를 지금 내고 나머지를 <b>12/36개월 원리금 균등 상환</b> — 금리는 신용점수 연동 <b>700↑ 연 ' + (D.vehicleLoan.goodApr * 100).toFixed(1) + '% / 기본 ' + (D.vehicleLoan.baseApr * 100).toFixed(1) + '% / 500↓ 연 ' + (D.vehicleLoan.badApr * 100).toFixed(1) + '%</b> · 동시 1건 · 정산 순서 ① 생활비 → ② 카드 → ③ 차 할부 · 연체 1회 신용 −' + D.vehicleLoan.penalty + ' · <b>' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류</b>.</div>';
     openSheet('🏎️ Y 모터스 탈것 전시장', h, 'dealer');
   } else {
     h += '<div class="gem-notice"><b>💎 캐시 전용 한정판</b> — 일반 현금(₩)으로는 <b>절대 구매할 수 없어요.</b> 오직 <b>💎 다이아</b>로만 구매 가능! 시승은 무료 ' + D.vehicleTrialSec + '초.<br>보유 다이아 <b>💎 ' + U.fmt(G.gems) + '</b> <button class="btn sm gold" data-open-gems="1">💎 다이아 상점</button> <span class="testbadge">테스트 모드 · 실제 결제 없음</span></div>';
@@ -2589,11 +2862,14 @@ function invGarageHtml(){
   for(const v of D.vehicles){
     if(!G.vehicles.includes(v.id)) continue;
     const on = (cur === v.id) && !G.trial;
+    const al = (G.autoloan && G.autoloan.active && G.autoloan.vehId === v.id) ? G.autoloan : null;
     h += '<div class="veh-card' + (on ? ' using' : ' owned') + (v.gemOnly ? ' cash' : '') + '">'
       + '<div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name
       + (v.gemOnly ? ' <span class="cash-badge">💎 캐시 전용</span>' : '')
+      + (al ? ' <span class="hbadge loan">🏦 할부</span>' : '')
       + (on ? ' <span class="hbadge cur">탑승 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="vc-sub">' + v.sub + '</div></div></div>'
       + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
+      + (al ? '<div class="vc-loan">🏦 할부 진행 중 · 잔액 ' + U.won(al.remaining) + ' · ' + al.monthsLeft + '/' + al.monthsTotal + '회 남음 · 월 ' + U.won(al.monthly) + ' · 다음 결제일 Day ' + al.nextBillDay + '</div>' : '')
       + '<div class="vc-btns">' + (on ? '<button class="btn gold sm" disabled>✓ 지금 타고 있어요</button>' : '<button class="btn mint sm" data-inv-ride="' + v.id + '">' + v.icon + ' 타기 · 꺼내기</button>') + '</div></div>';
   }
   h += '</div>';
@@ -3000,7 +3276,7 @@ function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
-    fuelPaid:0, repairPaid:0, insurance:0,
+    fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
@@ -3091,7 +3367,14 @@ function settleLedgerDay(newDay){
   let cardBill = null;
   if(newDay >= CD.nextBillDay) cardBill = cardBillSettle(newDay);
   const cardDelinq = !!(cardBill && cardBill.unpaid > 0);
-  // 💳 v24/v25 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 무연체·무마통 정상 정산 +2 (상한 850)
+  // 🚗 v26 차 할부 결제일 — newDay >= nextBillDay면 '생활비 → 카드 청구서를 내고 남은 현금'에서 월 납입액 자동 출금(현금 → 할부 부채 상환 · cost 아님)
+  const AL = G.autoloan || (G.autoloan = autoLoanDefaults());
+  let autoRes = null;
+  if(AL.active && newDay >= AL.nextBillDay) autoRes = autoLoanSettle(newDay);
+  const autoMiss = !!(autoRes && autoRes.missed);
+  const autoRepo = !!(autoRes && autoRes.repo);
+  if(autoRes && autoRes.paid > 0) t.autoLoanPaid = (t.autoLoanPaid || 0) + autoRes.paid;   // 오늘 차 할부 납입액 기록(비용 아님 — 현금 → 부채 상환)
+  // 💳 v24/v25/v26 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 무연체·무마통 정상 정산 +2 (상한 850)
   let creditDelta = 0; const why = [];
   if(shortfall > 0){
     CR.delinquencies = (CR.delinquencies || 0) + 1;
@@ -3103,7 +3386,12 @@ function settleLedgerDay(newDay){
     creditDelta += creditAddScore(-D.card.penalty);
     why.push('cardDelinquent');
   }
-  if(shortfall === 0 && !cardDelinq && CR.overdraft === 0){
+  if(autoMiss){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta += creditAddScore(-D.vehicleLoan.penalty);
+    why.push('autoDelinq');
+  }
+  if(shortfall === 0 && !cardDelinq && !autoMiss && CR.overdraft === 0){
     if(CR.score < D.credit.recoverCap){
       const d = creditAddScore(Math.min(D.credit.delta.cleanDay, D.credit.recoverCap - CR.score));
       creditDelta += d;
@@ -3112,7 +3400,7 @@ function settleLedgerDay(newDay){
   }
   // 💳 v25 무연체 신용 회복 루틴 — newDay에 연체가 없으면 cleanStreakDays++, 30일 달성 시 0으로 리셋 + 신용 +10 (상한 850 · 절대 클램프 1000)
   let cardCleanBonus = 0;
-  if(shortfall > 0 || cardDelinq){
+  if(shortfall > 0 || cardDelinq || autoMiss){
     CD.cleanStreakDays = 0;
   } else {
     CD.cleanStreakDays = (CD.cleanStreakDays || 0) + 1;
@@ -3139,6 +3427,10 @@ function settleLedgerDay(newDay){
     creditDelta:creditDelta, creditScore:CR.score, creditWhy:creditWhy, overdraft:CR.overdraft || 0,
     cardBill:(cardBill ? cardBill.bill : 0), cardPaid:(cardBill ? cardBill.paid : 0), cardUnpaid:(cardBill ? cardBill.unpaid : 0), cardInstSum:(cardBill ? cardBill.instSum : 0),
     cardDelinq:cardDelinq, cardDebt:cardDebtAmt(), cardCleanBonus:cardCleanBonus, cardStreak:CD.cleanStreakDays || 0,
+    autoLoanDue:(autoRes ? autoRes.due : 0), autoLoanPaid:(autoRes ? autoRes.paid : 0), autoLoanInterest:(autoRes ? autoRes.interest : 0),
+    autoLoanMiss:autoMiss, autoLoanMissCount:(autoRes ? autoRes.missCount : (AL.active ? (AL.missCount || 0) : 0)), autoLoanRepo:autoRepo,
+    autoLoanLeft:(autoRes ? autoRes.left : (AL.active ? Math.round(AL.remaining || 0) : 0)), autoLoanVeh:(autoRes ? (autoRes.label || '') : ''),
+    autoLoanCompleted:!!(autoRes && autoRes.completed),
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -3172,8 +3464,10 @@ function ledgerSettleToast(rec){
   if(rec.shortfall > 0) s += '<br><small>현금이 부족해 ' + U.won(rec.shortfall) + '은 미납이에요</small>';
   if(rec.odInterest > 0) s += '<br><small>💳 마통 이자 ' + U.won(rec.odInterest) + ' 잔액 가산 (연 12% 일할 · 잔액 ' + U.won(rec.overdraft || 0) + ')</small>';
   if((rec.cardBill || 0) > 0) s += '<br><small>💳 카드 청구서 ' + U.won(rec.cardBill) + ' → 자동 출금 ' + U.won(rec.cardPaid || 0) + ((rec.cardUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.cardUnpaid) + ' 이월 · 신용 −' + D.card.penalty : ' 완납') + '</small>';
+  if((rec.autoLoanDue || 0) > 0) s += '<br><small>🚗 차 할부 ' + U.won(rec.autoLoanDue) + ' → 자동 출금 ' + U.won(rec.autoLoanPaid || 0) + (rec.autoLoanMiss ? ' · 연체 ' + (rec.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss + ' (신용 −' + D.vehicleLoan.penalty + ')' : ((rec.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(rec.autoLoanLeft) : ' 완납')) + '</small>';
+  if(rec.autoLoanRepo) s += '<br><small>🚗💥 차 할부 ' + D.vehicleLoan.repoMiss + '회 연체 — 차량 압류·회수 · 스쿠터로 복귀</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
-    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복'}[k] || k)).join(' · ') : '') + '</small>';
+    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
 }
 /* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
@@ -3278,7 +3572,8 @@ function openLedger(){
     + '<div class="lh-sub lg-life"><span>🧠 멘탈 <b>' + Math.round(LV.mental) + '</b></span><span>⭐ 평판 <b>' + Math.round(LV.rep) + '</b></span></div>'
     + '<div class="lh-sub lg-life lg-credit"><span>💳 신용 <b>' + creditScore() + '점</b> <small>' + creditGrade().name + '</small></span>'
       + '<span>📉 마통 ' + (((G.credit && G.credit.overdraft) || 0) > 0 ? '<b>−' + U.won(G.credit.overdraft) + '</b>' : '<b>0원</b>') + '</span>'
-      + '<span>💳 카드 ' + (cardDebtAmt() > 0 ? '<b>−' + U.won(cardDebtAmt()) + '</b>' : '<b>0원</b>') + '</span></div>'
+      + '<span>💳 카드 ' + (cardDebtAmt() > 0 ? '<b>−' + U.won(cardDebtAmt()) + '</b>' : '<b>0원</b>') + '</span>'
+      + '<span>🚗 차 할부 ' + ((G.autoloan && G.autoloan.active) ? '<b>−' + U.won(G.autoloan.remaining) + '</b>' : '<b>0원</b>') + '</span></div>'
     + '<div class="lg-life-hint">' + lifeHint(LV) + '</div>'
     + '<div class="lg-life-hint lg-credit-hint">' + creditHint() + '</div></div>';
   // ── ⛽🔧🛡️ v20 유지비 상태 카드 — 주유 · 호출 주유 · 정비 (새 HUD 버튼 없이 이 시트에서만)
@@ -3340,6 +3635,21 @@ function openLedger(){
       + (tonight && pv.bill > 0 ? '<div class="lg-cb-warn">⏰ 오늘 자정 정산 때 카드 청구서 ' + U.won(pv.bill) + '도 함께 자동 출금돼요 (생활비 정산 후 남은 현금에서)</div>' : '')
       + '</div>';
   }
+  // 🚗 v26 차 할부 — 결제일 D-N · 잔액·회차 · 연체 경고 (비용 아님: 현금 → 할부 부채 상환 · 생활비 → 카드 → 차 할부 순서)
+  {
+    const ALo = G.autoloan || autoLoanDefaults();
+    if(ALo.active){
+      const dl = Math.max(0, (ALo.nextBillDay || 0) - G.day), ap = autoLoanDueParts(ALo);
+      const apct = ALo.principal > 0 ? clamp(Math.round((ALo.principal - ALo.remaining) / ALo.principal * 100), 0, 100) : 0;
+      const alTonight = (G.day + 1 >= ALo.nextBillDay), av = vehById(ALo.vehId);
+      h += '<div class="lg-al' + (ALo.missCount ? ' warn' : '') + '"><div class="lg-al-top"><span>🚗 차 할부 · ' + (av ? av.icon + ' ' : '') + ALo.label + '</span><b>−' + U.won(ALo.remaining) + '</b></div>'
+        + '<div class="lg-al-sub">연 ' + (ALo.apr * 100).toFixed(1) + '% · ' + ALo.monthsLeft + '/' + ALo.monthsTotal + '회 남음 · 월 ' + U.won(ALo.monthly) + ' · 이번 회차 ' + U.won(ap.due) + ' (이자 ' + U.won(ap.interest) + ') · 결제일 Day ' + ALo.nextBillDay + ' (D-' + dl + ')</div>'
+        + '<div class="lg-al-bar"><i style="width:' + apct + '%"></i></div>'
+        + (ALo.missCount ? '<div class="lg-al-warn">⚠️ 연체 ' + ALo.missCount + '/' + D.vehicleLoan.repoMiss + '회 — ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수 (스쿠터 복귀)</div>' : '')
+        + (alTonight ? '<div class="lg-al-warn">⏰ 오늘 자정 정산 때 차 할부 ' + U.won(ap.due) + '도 자동 출금 (생활비 → 카드 청구서 다음 순서)</div>' : '')
+        + '</div>';
+    }
+  }
   h += '<div class="lg-cashdue"><span>정산 때 현금으로 나갈 돈</span><b>' + U.won(tot.cashDue) + '</b></div>';
   h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
   h += '</div>';
@@ -3386,7 +3696,7 @@ function openLedger(){
     h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
     h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
-      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
+      + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
       const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
@@ -3415,7 +3725,9 @@ function openLedger(){
       + ((last.interest || 0) > 0 ? row('🏦 예적금 이자', '+' + U.won(last.interest), 'sub') : '')
       + ((last.odInterest || 0) > 0 ? row('💳 마통 이자 (잔액 가산)', U.won(last.odInterest), 'sub') : '')
       + ((last.cardBill || 0) > 0 ? row('💳 카드 청구서 (자동 출금)', U.won(last.cardPaid || 0) + ((last.cardUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.cardUnpaid) : ' 완납'), 'sub') : '')
-      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
+      + ((last.autoLoanDue || 0) > 0 ? row('🚗 차 할부 (자동 출금)', U.won(last.autoLoanPaid || 0) + (last.autoLoanMiss ? ' · 연체 ' + (last.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss : ((last.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.autoLoanLeft) : ' 완납')), 'sub') : '')
+      + (last.autoLoanRepo ? row('🚗 차 할부 차량 압류·회수', '연체 ' + D.vehicleLoan.repoMiss + '회 · 스쿠터 복귀', 'minus sub') : '')
+      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
@@ -3424,7 +3736,7 @@ function openLedger(){
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀).</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -4623,6 +4935,9 @@ function setupUI(){
     const crp = t.closest('[data-cr-repay]'); if(crp){ overdraftRepay(crp.dataset.crRepay === 'all' ? 'all' : parseInt(crp.dataset.crRepay, 10)); return; }
     // 💳 v25 신용카드 선결제 (1만 / 전액)
     const crdp = t.closest('[data-card-pay]'); if(crdp){ cardPrepay(crdp.dataset.cardPay === 'all' ? 'all' : parseInt(crdp.dataset.cardPay, 10)); return; }
+    // 🚗 v26 차 할부 중도 완납 · 전시장 할부 구매
+    const alp = t.closest('[data-al-pay]'); if(alp){ autoLoanPrepayAll(); return; }
+    const vln = t.closest('[data-veh-loan]'); if(vln){ const lp = String(vln.dataset.vehLoan).split(':'); buyVehicleLoan(lp[0], parseInt(lp[1], 10)); return; }
     // 🎭 v19 현실 세태 이벤트 선택지 · 💳 v24 현금 부족 자금원(비상금/마통)
     const evf = t.closest('[data-evt-fund]'); if(evf){ applyEventChoice(parseInt(evf.dataset.evtIdx, 10), evf.dataset.evtFund); return; }
     const evb = t.closest('[data-evt-choice]'); if(evb){ applyEventChoice(parseInt(evb.dataset.evtChoice, 10)); return; }
@@ -5616,6 +5931,7 @@ function boot(){
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
     creditDefaults:creditDefaults, creditAddScore:creditAddScore, creditScore:creditScore, creditGrade:creditGrade, creditHint:creditHint, creditHtml:creditHtml, creditInsDiscount:creditInsDiscount, creditLoanAdd:creditLoanAdd, overdraftDailyInterest:overdraftDailyInterest, overdraftRoom:overdraftRoom, overdraftRepay:overdraftRepay, eventFundPlan:eventFundPlan,
     cardDefaults:cardDefaults, cardLimit:cardLimit, cardDebtAmt:cardDebtAmt, cardRoomAmt:cardRoomAmt, cardInstRemain:cardInstRemain, cardInstallmentMonthly:cardInstallmentMonthly, cardInstDue:cardInstDue, cardBillPreview:cardBillPreview, cardBillSettle:cardBillSettle, cardPrepay:cardPrepay, cardHtml:cardHtml,
+    autoLoanDefaults:autoLoanDefaults, autoLoanEligible:autoLoanEligible, autoLoanApr:autoLoanApr, autoLoanMonthly:autoLoanMonthly, autoLoanSchedule:autoLoanSchedule, autoLoanQuote:autoLoanQuote, autoLoanDueParts:autoLoanDueParts, autoLoanNextDue:autoLoanNextDue, autoLoanRemainingInterest:autoLoanRemainingInterest, autoLoanInfo:autoLoanInfo, buyVehicleLoan:buyVehicleLoan, autoLoanSettle:autoLoanSettle, autoLoanRepossess:autoLoanRepossess, autoLoanPrepayAll:autoLoanPrepayAll, autoLoanHtml:autoLoanHtml,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,

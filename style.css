@@ -1281,3 +1281,56 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-cb-bar i{display:block; height:100%; border-radius:4px; background:linear-gradient(90deg,#5ee6a8,#5ce1e6);}
 .lg-cb-clean small{font-size:9.5px; color:var(--muted); white-space:nowrap;}
 .lg-cb-warn{font-size:10px; color:#ffd9a8; line-height:1.4;}
+
+/* 🚗 v26 차량 할부 · 전시장 할부 구매 · 예적금 탭 차량 할부 현황 · 가계부 차 할부 */
+.hbadge.loan{background:rgba(120,150,255,.2); border:1px solid rgba(140,165,255,.55); color:#dfe8ff;}
+.vc-loan{font-size:10.5px; line-height:1.45; color:#dfe8ff; background:rgba(120,150,255,.12); border:1px solid rgba(140,165,255,.34); border-radius:10px; padding:5px 8px; word-break:keep-all;}
+.ln-box{margin-top:4px; padding:8px 9px; border-radius:13px; background:rgba(120,150,255,.1); border:1px solid rgba(140,165,255,.36); display:flex; flex-direction:column; gap:4px;}
+.ln-box.off{opacity:.72; background:rgba(255,255,255,.035); border-color:rgba(255,255,255,.14);}
+.ln-head{display:flex; justify-content:space-between; align-items:baseline; gap:6px; font-size:11px; font-weight:800; color:#dfe8ff;}
+.ln-head em{font-style:normal; font-size:10px; color:#ffe9b0; white-space:nowrap;}
+.ln-price{font-size:11px; color:#cfd8ee;}
+.ln-price b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; color:#fff3d0;}
+.ln-line{display:flex; align-items:baseline; gap:5px; flex-wrap:wrap; font-size:10.5px; color:#cfd8ee; line-height:1.4;}
+.ln-line span{flex:0 0 auto; font-weight:800; color:#aab8e8; min-width:42px;}
+.ln-line b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; color:#fff3d0; white-space:nowrap;}
+.ln-line small{font-size:9.5px; color:var(--muted);}
+.ln-btns{display:flex; flex-direction:column; gap:5px; margin-top:2px;}
+.btn.ln-btn, .ln-btn{width:100%; min-height:44px; height:44px; font-size:12px; padding:0 6px;}
+.ln-reason{font-size:10px; line-height:1.45; color:#ffc2cb; word-break:keep-all;}
+.ln-reason.ok{color:#b9f3cf;}
+.al-card{margin-top:6px; border-radius:16px; padding:10px 11px 11px; background:linear-gradient(160deg, rgba(120,150,255,.14), rgba(92,225,230,.05)); border:1px solid rgba(140,165,255,.42); display:flex; flex-direction:column; gap:6px;}
+.al-card.off{background:rgba(255,255,255,.035); border:1px dashed rgba(255,255,255,.16);}
+.al-card.warn{border-color:rgba(255,120,120,.55); background:linear-gradient(160deg, rgba(255,90,110,.13), rgba(255,209,102,.05));}
+.al-off-tx{font-size:12px; font-weight:800; color:#dfe8ff;}
+.al-top{display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:800; color:#eef2ff;}
+.al-top .al-ic{font-size:20px; line-height:1;}
+.al-top b{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.al-top em{font-style:normal; font-size:10px; color:#ffe9b0; margin-left:auto; white-space:nowrap;}
+.al-bal{display:flex; align-items:baseline; gap:5px; flex-wrap:wrap;}
+.al-bal b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:22px; color:#fff3d0; line-height:1;}
+.al-bal small{font-size:10px; color:var(--muted);}
+.al-bar{height:8px; border-radius:5px; background:rgba(255,255,255,.09); overflow:hidden;}
+.al-bar i{display:block; height:100%; border-radius:5px; background:linear-gradient(90deg,#7f9cff,#5ce1e6);}
+.al-grid{display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; font-size:10.5px; color:#cfd8ee;}
+.al-grid span{min-width:0; word-break:keep-all;}
+.al-grid b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; color:#fff3d0; white-space:nowrap;}
+.al-grid b.bad{color:#ff9d9d;}
+.al-grid small{font-size:9.5px; color:var(--muted);}
+.al-warn{font-size:10.5px; line-height:1.45; color:#ffd0c8; background:rgba(255,90,110,.12); border:1px solid rgba(255,120,120,.4); border-radius:10px; padding:5px 7px; word-break:keep-all;}
+.al-sub{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.al-ops{display:flex; gap:5px; margin-top:2px;}
+.al-pay{flex:1; min-width:0; min-height:44px; border-radius:11px; padding:0 6px; font-size:11.5px; font-weight:800; color:#e6edff; background:rgba(120,150,255,.2); border:1px solid rgba(140,165,255,.6); transition:transform .07s;}
+.al-pay:active{transform:scale(.96);}
+.al-pay[disabled]{opacity:.36; pointer-events:none;}
+.al-note{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+/* 🚗 v26 가계부 차 할부 */
+.lg-al{margin-top:6px; padding:8px 9px; border-radius:12px; background:rgba(120,150,255,.08); border:1px solid rgba(140,165,255,.32); display:flex; flex-direction:column; gap:3px;}
+.lg-al.warn{border-color:rgba(255,120,120,.5); background:rgba(255,90,110,.09);}
+.lg-al-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:11.5px; font-weight:800; color:#dfe8ff;}
+.lg-al-top span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;}
+.lg-al-top b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:#9fb4ff; white-space:nowrap;}
+.lg-al-sub{font-size:10px; color:var(--muted); line-height:1.4; word-break:keep-all;}
+.lg-al-bar{height:6px; border-radius:4px; background:rgba(255,255,255,.09); overflow:hidden;}
+.lg-al-bar i{display:block; height:100%; border-radius:4px; background:linear-gradient(90deg,#7f9cff,#5ce1e6);}
+.lg-al-warn{font-size:10px; color:#ffd9a8; line-height:1.4; word-break:keep-all;}
