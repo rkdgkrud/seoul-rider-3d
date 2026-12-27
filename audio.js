@@ -18,7 +18,7 @@ const A = SR.Audio = {
   ctx:null, master:null, sfxBus:null, ready:false, muted:false, unlocked:false,
   eng:null, amb:null, noiseBuf:null, ambOn:true, ambZone:null,
   bgm:null, bgmOn:true, bgmMode:'none',
-  bgmVol:0.7, sfxVol:0.8, sfxOn:true,
+  bgmVol:0.7, sfxVol:0.8, sfxOn:true, mood:'bluehour',
 
   /* ---------- 언락 / 초기화 ---------- */
   init(){ this.unlock(); },
@@ -73,10 +73,12 @@ const A = SR.Audio = {
       try{ this.master.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.02); }catch(e){ this.master.gain.value = this.muted ? 0 : 0.55; }
     }
     this._applyBgm();
+    this._applyAmbience();
   },
   status(){
     const b = this.bgm || {};
-    return {ready:this.ready, state:this.ctx ? this.ctx.state : 'none', muted:this.muted, unlocked:this.unlocked, amb:this.ambOn, zone:this.ambZone,
+    return {ready:this.ready, state:this.ctx ? this.ctx.state : 'none', muted:this.muted, unlocked:this.unlocked, amb:this.ambOn, zone:this.ambZone, mood:this.mood,
+      ambLevels: this.amb ? {zone:+this.amb.gain.gain.value.toFixed(4), air:+this.amb.airG.gain.value.toFixed(4), rain:+this.amb.rainG.gain.value.toFixed(4), rainLow:+this.amb.rainLowG.gain.value.toFixed(4)} : null,
       bgmOn:this.bgmOn, bgmMode:this.bgmMode, bgmCity:!!(b.city && b.city.el && !b.city.el.paused), bgmArcade:!!(b.arcade && b.arcade.el && !b.arcade.el.paused),
       bgmVol:this.bgmVol, sfxVol:this.sfxVol, sfxOn:this.sfxOn};
   },
@@ -271,7 +273,33 @@ const A = SR.Audio = {
     a.lfo = ctx.createOscillator(); a.lfo.type = 'sine'; a.lfo.frequency.value = 0.09;
     a.lfoG = ctx.createGain(); a.lfoG.gain.value = 0.010;
     a.lfo.connect(a.lfoG); a.lfoG.connect(a.padG.gain);
+    // v14 — 🌃 서울 밤공기 / 멀리 들리는 도시 앰비언스 (bluehour · sunset 공통)
+    a.air = ctx.createBufferSource(); a.air.buffer = this.noiseBuf; a.air.loop = true;
+    a.airF = ctx.createBiquadFilter(); a.airF.type = 'lowpass'; a.airF.frequency.value = 320; a.airF.Q.value = 0.3;
+    a.airG = ctx.createGain(); a.airG.gain.value = 0;
+    a.air.connect(a.airF); a.airF.connect(a.airG); a.airG.connect(this.sfxBus || this.master);
+    a.air2 = ctx.createBufferSource(); a.air2.buffer = this.noiseBuf; a.air2.loop = true;
+    a.air2F = ctx.createBiquadFilter(); a.air2F.type = 'bandpass'; a.air2F.frequency.value = 1500; a.air2F.Q.value = 0.35;
+    a.air2G = ctx.createGain(); a.air2G.gain.value = 0;
+    a.air2.connect(a.air2F); a.air2F.connect(a.air2G); a.air2G.connect(this.sfxBus || this.master);
+    a.airLfo = ctx.createOscillator(); a.airLfo.type = 'sine'; a.airLfo.frequency.value = 0.11;
+    a.airLfoG = ctx.createGain(); a.airLfoG.gain.value = 0.012;
+    a.airLfo.connect(a.airLfoG); a.airLfoG.connect(a.airG.gain);
+    // v14 — 🌧️ 비 오는 밤: 은은한 화이트노이즈 빗소리 (하이패스 hiss + 로우패스 빗소리 웅웅)
+    a.rain = ctx.createBufferSource(); a.rain.buffer = this.noiseBuf; a.rain.loop = true;
+    a.rainHP = ctx.createBiquadFilter(); a.rainHP.type = 'highpass'; a.rainHP.frequency.value = 850; a.rainHP.Q.value = 0.4;
+    a.rainLP = ctx.createBiquadFilter(); a.rainLP.type = 'lowpass'; a.rainLP.frequency.value = 6200; a.rainLP.Q.value = 0.5;
+    a.rainG = ctx.createGain(); a.rainG.gain.value = 0;
+    a.rain.connect(a.rainHP); a.rainHP.connect(a.rainLP); a.rainLP.connect(a.rainG); a.rainG.connect(this.sfxBus || this.master);
+    a.rainLow = ctx.createBufferSource(); a.rainLow.buffer = this.noiseBuf; a.rainLow.loop = true;
+    a.rainLowF = ctx.createBiquadFilter(); a.rainLowF.type = 'lowpass'; a.rainLowF.frequency.value = 420; a.rainLowF.Q.value = 0.4;
+    a.rainLowG = ctx.createGain(); a.rainLowG.gain.value = 0;
+    a.rainLow.connect(a.rainLowF); a.rainLowF.connect(a.rainLowG); a.rainLowG.connect(this.sfxBus || this.master);
+    a.rainLfo = ctx.createOscillator(); a.rainLfo.type = 'sine'; a.rainLfo.frequency.value = 0.13;
+    a.rainLfoG = ctx.createGain(); a.rainLfoG.gain.value = 0.03;
+    a.rainLfo.connect(a.rainLfoG); a.rainLfoG.connect(a.rainG.gain);
     a.hum.start(); a.tr.start(); a.o1.start(); a.o2.start(); a.lfo.start();
+    a.air.start(); a.air2.start(); a.airLfo.start(); a.rain.start(); a.rainLow.start(); a.rainLfo.start();
     this.amb = a;
   },
   setAmbience(zoneId){
@@ -284,21 +312,40 @@ const A = SR.Audio = {
     this._applyAmbience();
     try{ if(SR.store) SR.store.set('amb', this.ambOn); }catch(e){}
   },
+  setMood(mood){
+    this.mood = (mood === 'sunset' || mood === 'rain') ? mood : 'bluehour';
+    this._applyAmbience();
+  },
   _applyAmbience(){
     if(!this.ready || !this.amb) return;
     const z = this.ambZone ? AMB_ZONE[this.ambZone] : null;
+    const outside = !!(this.ambZone && this.ambZone !== 'interior');
+    const audible = this.ambOn && !this.muted;
+    const mood = this.mood || 'bluehour';
+    const rain = mood === 'rain';
     const t = this.ctx.currentTime;
     const a = this.amb;
-    const lvl = (z && this.ambOn && !this.muted) ? z.lvl : 0;
+    const lvl = (z && audible) ? z.lvl * (rain ? 0.55 : 1) : 0;
     try{
       a.gain.gain.setTargetAtTime(lvl, t, 0.5);
       if(z){
         a.humF.frequency.setTargetAtTime(z.cut, t, 0.8);
-        a.trG.gain.setTargetAtTime(z.tr, t, 0.8);
+        a.trG.gain.setTargetAtTime(z.tr * (rain ? 0.7 : 1), t, 0.8);
         a.o1.frequency.setTargetAtTime(z.pad[0], t, 0.8);
         a.o2.frequency.setTargetAtTime(z.pad[1], t, 0.8);
         a.padG.gain.setTargetAtTime(z.padG, t, 0.8);
       }
+      // 🌃 평소: 잔잔한 서울 밤공기 / 멀리 들리는 도시 앰비언스
+      const airLvl = audible ? (outside ? (rain ? 0.040 : 0.060) : (this.ambZone ? 0.014 : 0)) : 0;
+      const air2Lvl = audible ? (outside ? (rain ? 0.006 : 0.014) : 0) : 0;
+      a.airG.gain.setTargetAtTime(airLvl, t, 1.2);
+      a.air2G.gain.setTargetAtTime(air2Lvl, t, 1.2);
+      // 🌧️ 비 오는 밤: 은은한 빗소리 (실내에서는 웅웅거리는 정도로 감쇠)
+      const rainLvl = (audible && rain) ? (outside ? 0.155 : 0.050) : 0;
+      const rainLowLvl = (audible && rain) ? (outside ? 0.095 : 0.030) : 0;
+      a.rainG.gain.setTargetAtTime(rainLvl, t, 1.0);
+      a.rainLowG.gain.setTargetAtTime(rainLowLvl, t, 1.0);
+      if(a.rainLP) a.rainLP.frequency.setTargetAtTime(outside ? 6200 : 2200, t, 0.8);
     }catch(e){}
   },
 

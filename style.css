@@ -82,10 +82,10 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
   background:linear-gradient(180deg,#fff,#ffe6a8); -webkit-background-clip:text; background-clip:text; color:transparent; white-space:nowrap;}
 .hud-cash span{font-size:10px; color:var(--muted); margin-top:1px; white-space:nowrap;}
 
-.hud-right{position:absolute; top:calc(var(--safe-t) + 96px); right:10px; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none;}
-/* 동시접속 배지가 떠서 세로가 모자랄 때만 아이콘 레일·바로가기를 살짝 압축해 버튼과 겹침 방지 */
-.hud-right:has(#mpBadge:not(.hidden)) .hbtn{width:30px; height:30px; font-size:13px;}
-.hud-right:has(#mpBadge:not(.hidden)) .qbtn, .hud-right:has(#mpBadge:not(.hidden)) .qnav{height:32px;}
+.hud-right{position:absolute; top:calc(var(--safe-t) + 96px); right:10px; display:flex; flex-direction:column; align-items:flex-end; gap:7px; pointer-events:none;}
+/* v14 — 아이콘 레일 8버튼(🧘 추가) + 바로가기 바가 가속 버튼과 겹치지 않도록 소폭 압축 (겹침 0px) */
+.hud-right:has(#mpBadge:not(.hidden)) .hbtn{width:28px; height:28px; font-size:12.5px;}
+.hud-right:has(#mpBadge:not(.hidden)) .qbtn, .hud-right:has(#mpBadge:not(.hidden)) .qnav{height:30px;}
 .hud-right:has(#mpBadge:not(.hidden)) .quick-bar{gap:3px;}
 /* GTA풍 GPS 미니맵 위젯 (넓은 다크 글래스 + 바로 아래 초슬림 안내 바) */
 .navi-wrap{display:flex; flex-direction:column; align-items:stretch; width:122px; pointer-events:auto; filter:drop-shadow(0 8px 18px rgba(0,0,0,.45));}
@@ -107,23 +107,23 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .navi-dest b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; color:var(--cyan);}
 body.filming .navi-wrap{opacity:0; pointer-events:none;}
 body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
-.hud-btns{display:flex; flex-direction:column; gap:3px; pointer-events:auto;}
-.hbtn{width:34px; height:34px; border-radius:50%; background:var(--glass); border:1px solid var(--line);
-  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:15px; display:flex; align-items:center; justify-content:center;
+.hud-btns{display:flex; flex-direction:column; gap:2px; pointer-events:auto;}
+.hbtn{width:32px; height:32px; border-radius:50%; background:var(--glass); border:1px solid var(--line);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:14px; display:flex; align-items:center; justify-content:center;
   box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s;}
 .hbtn:active{transform:scale(.9);}
 .hbtn.on{border-color:rgba(255,209,102,.7); box-shadow:0 0 14px rgba(255,209,102,.4);}
 /* 바로가기 바 (도시 화면 전용 · 상단 우측 hud-btns 아래) — 주행 중에는 숨기고 정지하면 나타남 (GTA 클린 HUD) */
-.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:4px; pointer-events:auto; transition:opacity .25s ease, transform .25s ease;}
+.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:3px; pointer-events:auto; transition:opacity .25s ease, transform .25s ease;}
 .quick-bar.driving{opacity:0; pointer-events:none; transform:translateX(16px); display:none;}
 .qrow{display:flex; align-items:center; gap:4px;}
-.qbtn{display:flex; align-items:center; justify-content:center; gap:5px; min-width:80px; max-width:100%; height:34px; padding:0 10px;
+.qbtn{display:flex; align-items:center; justify-content:center; gap:5px; min-width:80px; max-width:100%; height:32px; padding:0 10px;
   border-radius:999px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
   font-size:12px; font-weight:700; color:var(--txt); white-space:nowrap; letter-spacing:.01em;
   box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s, filter .08s;}
 .qbtn i{font-style:normal; font-size:13px; line-height:1;}
 .qbtn:active{transform:scale(.93); filter:brightness(1.2);}
-.qnav{flex:0 0 auto; width:34px; height:34px; border-radius:999px; display:flex; align-items:center; justify-content:center;
+.qnav{flex:0 0 auto; width:32px; height:32px; border-radius:999px; display:flex; align-items:center; justify-content:center;
   background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
   font-size:13px; line-height:1; opacity:.72; box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s, opacity .15s, border-color .15s, background .15s;}
 .qnav:active{transform:scale(.9);}
@@ -650,14 +650,26 @@ body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
 
 
 /* ---------- 🗺️ 서울 4구역 배지 · 진입 배너 ---------- */
-.zone-badge{position:absolute; top:calc(var(--safe-t) + 66px); left:10px; display:flex; align-items:center; gap:5px; height:24px; padding:0 9px 0 6px; border-radius:999px;
+/* v14 — 구역 배지 + 힐링 무드 칩이 한 줄 (상단 왼쪽, 레이다 왼쪽까지 안전하게) */
+.hud-sub-row{position:absolute; top:calc(var(--safe-t) + 66px); left:10px; max-width:210px; display:flex; align-items:center; gap:5px; pointer-events:none; z-index:1;}
+.zone-badge{position:static; display:flex; align-items:center; gap:5px; height:24px; padding:0 9px 0 6px; border-radius:999px; min-width:0; flex:0 1 auto; overflow:hidden;
   background:rgba(8,12,28,.82); border:1px solid var(--zc, #ffd166); box-shadow:0 0 14px rgba(255,209,102,.28), 0 4px 12px rgba(0,0,0,.35);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); pointer-events:none; animation:popIn .3s;}
 .zone-badge .zb-ico{font-size:12px; line-height:1;}
-.zone-badge .zb-tx{display:flex; align-items:baseline; gap:5px; white-space:nowrap;}
-.zone-badge b{font-size:11.5px; font-weight:800; color:var(--zc, #ffd166); letter-spacing:.01em;}
-.zone-badge i{font-style:normal; font-size:9.5px; color:#cfe0ff; opacity:.82;}
-body.filming .zone-badge, body.filming .zone-banner{opacity:0;}
+.zone-badge .zb-tx{display:flex; align-items:baseline; gap:5px; white-space:nowrap; min-width:0; overflow:hidden;}
+.zone-badge b{font-size:11.5px; font-weight:800; color:var(--zc, #ffd166); letter-spacing:.01em; flex:0 0 auto;}
+.zone-badge i{font-style:normal; font-size:9.5px; color:#cfe0ff; opacity:.82; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;}
+body.filming .zone-badge, body.filming .zone-banner, body.filming .hud-sub-row{opacity:0;}
+/* v14 — 🌙 힐링 무드 작은 칩 */
+.mood-chip{pointer-events:auto; display:inline-flex; align-items:center; gap:3px; height:24px; padding:0 8px 0 6px; border-radius:999px; flex:0 0 auto;
+  background:rgba(8,12,28,.82); border:1px solid rgba(160,200,255,.55); color:#e8f1ff;
+  box-shadow:0 0 12px rgba(120,170,255,.25), 0 4px 12px rgba(0,0,0,.35);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  font-size:10px; font-weight:800; letter-spacing:.01em; white-space:nowrap; transition:transform .08s, border-color .2s, box-shadow .2s; animation:popIn .3s;}
+.mood-chip:active{transform:scale(.94);}
+.mood-chip .mc-ico{font-size:11px; line-height:1;}
+.mood-chip[data-mood="sunset"]{border-color:rgba(255,178,110,.72); box-shadow:0 0 12px rgba(255,150,90,.3), 0 4px 12px rgba(0,0,0,.35); color:#ffe6cf;}
+.mood-chip[data-mood="rain"]{border-color:rgba(140,190,255,.72); box-shadow:0 0 12px rgba(110,170,255,.32), 0 4px 12px rgba(0,0,0,.35); color:#dcecff;}
 .zone-banner{position:absolute; top:31%; left:50%; transform:translate(-50%,-50%) scale(.9); opacity:0; pointer-events:none; display:flex; align-items:center; gap:8px;
   padding:10px 20px 10px 14px; border-radius:999px; background:rgba(6,9,22,.74); border:1.5px solid var(--zc, #ffd166);
   box-shadow:0 0 34px rgba(255,209,102,.34), inset 0 0 18px rgba(255,255,255,.08); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); white-space:nowrap;}
@@ -967,3 +979,23 @@ body.filming .zone-badge, body.filming .zone-banner{opacity:0;}
 .privacy-head .xbtn{flex:0 0 auto;}
 .privacy-frame{flex:1; width:100%; min-height:0; border:1px solid rgba(92,225,230,.45); border-radius:16px; background:#0c1128;
   box-shadow:0 14px 40px rgba(0,0,0,.55);}
+
+
+/* ============================================================
+   v14 — 🧘 힐링 뷰 (클린 드라이브 모드)
+   켜면 좌/우 상단 정보 카드 · 아이콘 레일 · 속도계를 은은하게 숨기고
+   조이스틱 · 가속 · 브레이크 · 작은 종료 버튼만 남긴다.
+   ============================================================ */
+.hud-top, .hud-right, #zoneBadge, #routeChip, #buffs, #speedo, .mode-pill, #chatFab, #chatTicker { transition:opacity .38s ease; }
+body.heal .hud-top, body.heal .hud-right, body.heal #zoneBadge, body.heal #moodChip, body.heal #routeChip, body.heal #buffs,
+body.heal #speedo, body.heal .mode-pill, body.heal #chatFab, body.heal #chatTicker { opacity:0 !important; pointer-events:none !important; }
+body.heal .hud-top *, body.heal .hud-right *, body.heal #moodChip { pointer-events:none !important; }
+body.heal #vignette{background:radial-gradient(ellipse at 50% 46%, transparent 56%, rgba(2,4,12,.58) 100%);}
+.heal-exit{display:none; pointer-events:auto; position:absolute; top:calc(var(--safe-t) + 10px); right:10px; align-items:center; gap:5px; height:36px; padding:0 12px 0 10px; border-radius:999px;
+  background:rgba(8,12,28,.68); border:1px solid rgba(255,255,255,.24); color:#eef4ff; font-size:11.5px; font-weight:800; letter-spacing:.01em;
+  box-shadow:0 4px 14px rgba(0,0,0,.4); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); transition:transform .08s, opacity .2s;}
+.heal-exit:active{transform:scale(.94);}
+.heal-exit span{font-size:14px; line-height:1;}
+body.heal .heal-exit{display:flex; opacity:.88;}
+.set-row.set-moods{gap:6px;}
+.set-row.set-moods .set-toggle{flex:1; min-width:0; padding:0 6px;}

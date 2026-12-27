@@ -523,47 +523,66 @@ T.paving = function(){
   return T.tex(c, {repeat:[1,1]});
 };
 
-/* v13 blue-hour dusk sky equirect for sky dome — cobalt zenith → violet → warm horizon afterglow */
-T.sky = function(){
+/* v14 — 힐링 무드 3종 sky equirect (bluehour 기본 / sunset 노을 / rain 비 오는 밤) */
+const _skyTexCache = {};
+T.sky = function(mood){
+  mood = (mood === 'sunset' || mood === 'rain') ? mood : 'bluehour';
+  if(_skyTexCache[mood]) return _skyTexCache[mood];
   const {c,x} = T.cnv(1024,512);
-  const g = x.createLinearGradient(0,0,0,512);
-  g.addColorStop(0.00,'#0b1a46');
-  g.addColorStop(0.10,'#12285f');
-  g.addColorStop(0.22,'#1d3a80');
-  g.addColorStop(0.33,'#2e529e');
-  g.addColorStop(0.42,'#4b6ab4');
-  g.addColorStop(0.465,'#7d7ebe');
-  g.addColorStop(0.492,'#c497a8');
-  g.addColorStop(0.506,'#7b6c98');
-  g.addColorStop(0.545,'#2c3964');
-  g.addColorStop(0.70,'#1b2540');
-  g.addColorStop(1.00,'#141c32');
-  x.fillStyle=g; x.fillRect(0,0,1024,512);
-  // warm sunset afterglow patches around the horizon band
-  const glowAt = (gx, gw, gh, col0)=>{
-    x.save(); x.translate(gx, 240); x.scale(1, gh/gw);
+  const band = (stops)=>{ const g = x.createLinearGradient(0,0,0,512); for(const s of stops) g.addColorStop(s[0], s[1]); x.fillStyle = g; x.fillRect(0,0,1024,512); };
+  const glowAt = (gx, gy, gw, gh, col0)=>{
+    x.save(); x.translate(gx, gy); x.scale(1, gh/gw);
     const rg = x.createRadialGradient(0,0,0,0,0,gw);
     rg.addColorStop(0,col0); rg.addColorStop(1,'rgba(0,0,0,0)');
     x.fillStyle=rg; x.fillRect(-gw,-gw,gw*2,gw*2); x.restore();
   };
-  glowAt(300, 320, 120, 'rgba(255,150,104,.55)');
-  glowAt(840, 270, 100, 'rgba(255,118,150,.36)');
-  glowAt(560, 230, 80, 'rgba(164,176,255,.26)');
-  // thin dusk cloud streaks lit by the afterglow
-  for(let i=0;i<30;i++){
-    const cy = 170 + Math.random()*76, cw = 70 + Math.random()*250, chh = 2.5 + Math.random()*7;
-    x.save(); x.globalAlpha = 0.05 + Math.random()*0.13;
-    x.fillStyle = cy < 222 ? '#cbb8ea' : '#ffc4a6';
-    x.beginPath(); x.ellipse(Math.random()*1024, cy, cw, chh, 0, 0, Math.PI*2); x.fill(); x.restore();
-  }
-  // first faint evening stars, high up only
-  for(let i=0;i<80;i++){
-    const sy = Math.random()*150;
-    x.fillStyle = 'rgba(232,240,255,'+(0.12+Math.random()*0.4)+')';
-    const s = Math.random()<0.9 ? 1 : 2;
-    x.fillRect(Math.random()*1024, sy, s, s);
+  if(mood === 'sunset'){
+    // 🌇 노을 — 따뜻한 앰버·피치 하늘, 지평선 낮은 태양빛
+    band([[0.00,'#232457'],[0.12,'#33356f'],[0.24,'#5a4680'],[0.34,'#8f5484'],[0.42,'#c96f76'],[0.465,'#f39868'],[0.49,'#ffc489'],[0.505,'#ffb47c'],[0.53,'#b96c6a'],[0.58,'#5c4058'],[0.72,'#33263c'],[1.00,'#1b1524']]);
+    glowAt(768, 252, 310, 150, 'rgba(255,206,138,.88)');   // 남산 능선 뒤로 지는 해
+    glowAt(768, 250, 120, 70, 'rgba(255,238,196,.95)');
+    glowAt(250, 248, 260, 112, 'rgba(255,126,126,.42)');
+    glowAt(520, 242, 220, 80, 'rgba(176,150,255,.26)');
+    for(let i=0;i<30;i++){
+      const cy = 150 + Math.random()*92, cw = 70 + Math.random()*260, chh = 2.5 + Math.random()*7.5;
+      x.save(); x.globalAlpha = 0.06 + Math.random()*0.14;
+      x.fillStyle = cy < 214 ? '#ffd1b0' : (cy < 240 ? '#ffb684' : '#7a4f74');
+      x.beginPath(); x.ellipse(Math.random()*1024, cy, cw, chh, 0, 0, Math.PI*2); x.fill(); x.restore();
+    }
+    for(let i=0;i<26;i++){ x.fillStyle = 'rgba(255,240,220,'+(0.10+Math.random()*0.3)+')'; x.fillRect(Math.random()*1024, Math.random()*90, 1, 1); }
+  } else if(mood === 'rain'){
+    // 🌧️ 비 오는 밤 — 낮게 깔린 비구름, 별 없는 차가운 밤하늘, 지평선 도시 불빛
+    band([[0.00,'#05080f'],[0.16,'#0a101c'],[0.32,'#101a2c'],[0.42,'#162338'],[0.478,'#22314a'],[0.50,'#1c2a40'],[0.55,'#131d30'],[0.75,'#0b1220'],[1.00,'#070b14']]);
+    for(let i=0;i<70;i++){
+      const cy = 40 + Math.random()*220, cw = 80 + Math.random()*280, chh = 10 + Math.random()*30;
+      x.save(); x.globalAlpha = 0.05 + Math.random()*0.10;
+      x.fillStyle = cy > 190 ? '#2a3a56' : '#0e1626';
+      x.beginPath(); x.ellipse(Math.random()*1024, cy, cw, chh, 0, 0, Math.PI*2); x.fill(); x.restore();
+    }
+    glowAt(768, 254, 380, 110, 'rgba(255,170,110,.20)');
+    glowAt(250, 252, 300, 90, 'rgba(130,170,230,.14)');
+    glowAt(560, 250, 260, 80, 'rgba(255,200,140,.10)');
+  } else {
+    // 🌃 블루아워 — 한층 깊고 차분한 서울 저녁 색온도, 은은한 별·구름
+    band([[0.00,'#091539'],[0.10,'#0f2254'],[0.22,'#18326e'],[0.33,'#254789'],[0.42,'#3d5da4'],[0.465,'#6c70ae'],[0.492,'#b08ca2'],[0.506,'#665d8c'],[0.545,'#24325c'],[0.70,'#151f38'],[1.00,'#0f1728']]);
+    glowAt(300, 242, 320, 112, 'rgba(255,150,104,.46)');
+    glowAt(840, 242, 270, 96, 'rgba(255,118,150,.30)');
+    glowAt(560, 240, 230, 76, 'rgba(164,176,255,.22)');
+    for(let i=0;i<30;i++){
+      const cy = 168 + Math.random()*78, cw = 70 + Math.random()*250, chh = 2.5 + Math.random()*6.5;
+      x.save(); x.globalAlpha = 0.045 + Math.random()*0.11;
+      x.fillStyle = cy < 222 ? '#b9b0e2' : '#ffbe9e';
+      x.beginPath(); x.ellipse(Math.random()*1024, cy, cw, chh, 0, 0, Math.PI*2); x.fill(); x.restore();
+    }
+    for(let i=0;i<120;i++){
+      const sy = Math.random()*160;
+      x.fillStyle = 'rgba(232,240,255,'+(0.10+Math.random()*0.42)+')';
+      const s = Math.random()<0.9 ? 1 : 2;
+      x.fillRect(Math.random()*1024, sy, s, s);
+    }
   }
   const t = T.tex(c); t.mapping = THREE.EquirectangularReflectionMapping;
+  _skyTexCache[mood] = t;
   return t;
 };
 
@@ -653,23 +672,37 @@ T.skyline = function(opt){
   return T.tex(c);
 };
 
-/* environment cube (wet reflections — v13 blue-hour sky + warm street glow) */
-T.envCube = function(){
+/* environment cube (wet reflections — v14 힐링 무드별 sky + warm street glow) */
+const _envCubeCache = {};
+T.envCube = function(mood){
+  mood = (mood === 'sunset' || mood === 'rain') ? mood : 'bluehour';
+  if(_envCubeCache[mood]) return _envCubeCache[mood];
+  let topA, topB, botCol, stops, blobs;
+  if(mood === 'sunset'){
+    topA = '#3a4488'; topB = '#e09a78'; botCol = '#1d1828';
+    stops = [[0,'#34407e'],[0.32,'#8a5a84'],[0.46,'#ffb47e'],[0.53,'#c47a6a'],[0.72,'#4a3850'],[1,'#1e1828']];
+    blobs = [['#ffc07a',0.16,26],['#ff8f7a',0.40,22],['#ffd9a0',0.64,22],['#b48aff',0.88,20]];
+  } else if(mood === 'rain'){
+    topA = '#0a1220'; topB = '#1b2940'; botCol = '#070b14';
+    stops = [[0,'#0b1322'],[0.34,'#131e32'],[0.46,'#1d2c44'],[0.53,'#0e1626'],[0.74,'#080d16'],[1,'#060a12']];
+    blobs = [['#ffb066',0.12,30],['#fff0d0',0.36,26],['#ff9a5c',0.62,28],['#cfe4ff',0.86,22]];
+  } else {
+    topA = '#1c3c86'; topB = '#4a6dba'; botCol = '#121a2e';
+    stops = [[0,'#22407f'],[0.34,'#4b67ac'],[0.48,'#b48fa8'],[0.55,'#3c4a7e'],[0.74,'#1b2540'],[1,'#131a2e']];
+    blobs = [['#ffb46a',0.18,22],['#ff7fb0',0.42,18],['#8fd8ff',0.66,18],['#ffd98a',0.88,20]];
+  }
   const faces = [];
   const mk = (kind)=>{
     const {c,x} = T.cnv(128,128);
     if(kind==='top'){
-      const g = x.createLinearGradient(0,0,0,128); g.addColorStop(0,'#1c3c86'); g.addColorStop(1,'#4a6dba');
+      const g = x.createLinearGradient(0,0,0,128); g.addColorStop(0,topA); g.addColorStop(1,topB);
       x.fillStyle=g; x.fillRect(0,0,128,128);
     }
-    else if(kind==='bottom'){ x.fillStyle='#121a2e'; x.fillRect(0,0,128,128); }
+    else if(kind==='bottom'){ x.fillStyle=botCol; x.fillRect(0,0,128,128); }
     else {
       const g = x.createLinearGradient(0,0,0,128);
-      g.addColorStop(0,'#22407f'); g.addColorStop(0.34,'#4b67ac'); g.addColorStop(0.48,'#b48fa8');
-      g.addColorStop(0.55,'#3c4a7e'); g.addColorStop(0.74,'#1b2540'); g.addColorStop(1,'#131a2e');
+      for(const s of stops) g.addColorStop(s[0], s[1]);
       x.fillStyle=g; x.fillRect(0,0,128,128);
-      // warm / neon street glow along the horizon
-      const blobs = [['#ffb46a',0.18,22],['#ff7fb0',0.42,18],['#8fd8ff',0.66,18],['#ffd98a',0.88,20]];
       for(const b of blobs){
         const rg = x.createRadialGradient(b[1]*128, 78, 0, b[1]*128, 78, b[2]*1.9);
         rg.addColorStop(0, b[0]); rg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -683,6 +716,7 @@ T.envCube = function(){
   const cube = new THREE.CubeTexture(faces);
   cube.needsUpdate = true;
   cube.encoding = THREE.sRGBEncoding;
+  _envCubeCache[mood] = cube;
   return cube;
 };
 

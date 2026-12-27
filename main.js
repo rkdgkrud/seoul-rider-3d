@@ -31,8 +31,8 @@ const G = SR.G = {
   carHitCool:0, fading:false, filmOn:false,
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
-  zone:null, handleView:false, popCool:0,
-  gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high'}, quests:null, _resetArm:false
+  zone:null, handleView:false, popCool:0, healView:false, leanVis:0,
+  gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
 /* ============ 저장/불러오기 ============ */
@@ -81,6 +81,9 @@ function loadState(){
   G.settings.sfxVol = clamp(Number(S.get('sfxVol', 80)) || 0, 0, 100);
   G.settings.haptics = S.get('haptics', true) !== false;
   G.settings.quality = S.get('quality', 'high') === 'saver' ? 'saver' : 'high';
+  const mdv = S.get('mood', 'bluehour');
+  G.settings.mood = (mdv === 'sunset' || mdv === 'rain') ? mdv : 'bluehour';
+  G.healView = S.get('healView', false) === true;
   G.quests = {date:todayStr(), daily:{deliver1:0, hotplace:0, arcade:0, tryon:0, dealer:0}, claimedDaily:{}, claimed5:false};
   const qt = S.get('quests', null);
   if(qt){
@@ -130,6 +133,7 @@ function saveProfile(){
   S.set('gender', G.gender);
   S.set('bgmVol', Math.round(G.settings.bgmVol)); S.set('sfxVol', Math.round(G.settings.sfxVol));
   S.set('haptics', !!G.settings.haptics); S.set('quality', G.settings.quality);
+  S.set('mood', G.settings.mood || 'bluehour'); S.set('healView', !!G.healView);
   S.set('quests', G.quests);
 }
 function saveStock(id){
@@ -390,6 +394,18 @@ function updateHUD(){
       zb.style.setProperty('--zc', z.color); zb.style.setProperty('--zc2', z.accent);
     }
     zb.classList.toggle('hidden', !G.started || G.mode === 'interior' || G.mode === 'title');
+  }
+  // 🌙 v14 힐링 무드 칩 (상단 작은 칩 — 탭하면 블루아워 → 노을 → 비 오는 밤 순환)
+  const mc = $('moodChip');
+  if(mc){
+    mc.classList.toggle('hidden', !G.started || G.mode === 'interior' || G.mode === 'title');
+    const md = W.moodCfg || {id:'bluehour', name:'블루아워', icon:'🌃'};
+    const mk = md.id + '|' + md.name;
+    if(mc.dataset.k !== mk){
+      mc.dataset.k = mk; mc.dataset.mood = md.id;
+      const mi = mc.querySelector('.mc-ico'), mt = mc.querySelector('.mc-tx');
+      if(mi) mi.textContent = md.icon || '🌃'; if(mt) mt.textContent = md.name || '블루아워';
+    }
   }
   // 📱 핸들 뷰 버튼은 두바퀴 탈것 주행 중에만
   if(G.mode !== 'drive') setHandleBtn(false);
@@ -2466,12 +2482,18 @@ function updateDrive(dt, t){
   const gy = groundY(G.pos.x, G.pos.z);
   for(const kk in VROOT) if(kk !== kind) VROOT[kk].visible = false;
   vg.visible = true;
-  vg.position.set(G.pos.x, gy, G.pos.z);
+  // v14 — 미세한 노면 서스펜션 바운스 (속도 비례 · 물리에는 영향 없음)
+  const spdN = clamp(Math.abs(G.speed) / 12, 0, 1.15);
+  const bounce = (Math.sin(t*17.0 + G.pos.x*0.7) * 0.55 + Math.sin(t*9.4 + G.pos.z*0.5) * 0.45) * 0.009 * spdN;
+  vg.position.set(G.pos.x, gy + bounce, G.pos.z);
   vg.rotation.y = G.pos.yaw;
-  const lean = scooterSteerVisual * (kind === 'super' ? 0.14 : 0.36) * clamp(Math.abs(G.speed)/11, 0, 1);
+  // v14 — 주행 코너 틸트 (부드럽게 감쇠) + 미세한 차체 롤 흔들림
+  const leanT = scooterSteerVisual * (kind === 'super' ? 0.15 : 0.42) * clamp(Math.abs(G.speed)/11, 0, 1) + Math.sin(t*5.3) * 0.006 * spdN;
+  G.leanVis = U.damp(G.leanVis || 0, leanT, 6.5, dt);
+  const lean = G.leanVis;
   vg.rotation.z = lean;
   const accel = (G.speed - scooterPrevSpeed) / Math.max(dt, 0.001); scooterPrevSpeed = G.speed;
-  vg.rotation.x = U.damp(vg.rotation.x, clamp(-accel * 0.0045, -0.05, 0.055), 7, dt);
+  vg.rotation.x = U.damp(vg.rotation.x, clamp(-accel * 0.0045, -0.05, 0.055) + Math.sin(t*13.0) * 0.003 * spdN, 7, dt);
   const refs = vg.userData.refs;
   if(refs.wheels) for(const w of refs.wheels) w.rotation.x += (G.speed / 0.315) * dt;
   if(refs.frontWheel) refs.frontWheel.rotation.y = scooterSteerVisual * 0.42;
@@ -2479,8 +2501,10 @@ function updateDrive(dt, t){
     if(refs.rider.torso) refs.rider.torso.rotation.z = -lean * 0.45;
     if(refs.rider.headPivot) refs.rider.headPivot.rotation.z = lean * 0.5;
   }
-  if(refs.tailGlow) refs.tailGlow.material.opacity = braking ? 1.0 : 0.62;
-  if(refs.tailStreak) refs.tailStreak.material.opacity = braking ? 0.66 : 0.4;
+  if(refs.tailGlow) refs.tailGlow.material.opacity = braking ? 0.9 : 0.44;
+  if(refs.tailHalo) refs.tailHalo.material.opacity = braking ? 0.3 : 0.13;
+  const wetK = (W.moodCfg && W.moodCfg.wetK) || 1;
+  if(refs.tailStreak) refs.tailStreak.material.opacity = Math.min(0.75, (braking ? 0.34 : 0.16) * wetK);
   if(refs.tailMat) refs.tailMat.color.setHex(braking ? 0xff1738 : 0xff2d4a);
   if(refs.under) refs.under.material.opacity = 0.35 + clamp(Math.abs(G.speed)/(maxS||1), 0, 1)*0.35;
   if(refs.flames){
@@ -2510,7 +2534,8 @@ function updateDrive(dt, t){
   const ratioN = clamp(Math.abs(G.speed) / (kind === 'super' ? 42 : kind === 'bike' ? 28 : 24), 0, 1.25);
   if(Math.abs(G.speed) > 0.8 && (nowT - orbit.lastDrag) > 0.7) orbit.yaw = U.dampAngle(orbit.yaw, 0, 3.0, dt);
   else if(Math.abs(G.speed) < 0.4 && (nowT - orbit.lastDrag) > 12) orbit.yaw = U.dampAngle(orbit.yaw, 0, 0.7, dt);
-  const targetFov = 56 + ratioN*(kind === 'super' ? 22 : 20) + (braking ? 1.5 : 0);   // v13 — 속도감 있는 미세한 FOV 줌
+  const heal = !!G.healView;
+  const targetFov = (heal ? 68 : 56) + ratioN*(kind === 'super' ? 22 : 20) + (braking ? 1.5 : 0);   // v14 힐링 뷰: 더 넓은 영화 같은 화각
   if(twoWheel && G.handleView){
     const eyeY = 1.84, eyeZ = kind === 'bike' ? 0.0 : -0.06;
     const yawOff = kind === 'bike' ? 0.40 : 0.28, pit = kind === 'bike' ? 1.9 : 0.6;
@@ -2519,19 +2544,22 @@ function updateDrive(dt, t){
     cam.position.set(ex, gy + eyeY, ez);
     cam.lookAt(ex + Math.sin(lookYaw)*10, gy + eyeY - pit, ez + Math.cos(lookYaw)*10);
     cam.rotateZ(-lean * 0.55);
-    cam.fov = U.damp(cam.fov, 84 + ratioN*12 + (braking ? 1 : 0), 8, dt); cam.updateProjectionMatrix();
+    cam.fov = U.damp(cam.fov, (heal ? 92 : 84) + ratioN*12 + (braking ? 1 : 0), 8, dt); cam.updateProjectionMatrix();
     chase.init = false; chase.x = cam.position.x; chase.y = cam.position.y; chase.z = cam.position.z;
   } else {
     const camAng = G.pos.yaw + Math.PI + orbit.yaw;
-    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.6 : 6.0) + ratioN*1.3, height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.74 : 2.92) + ratioN*0.42;
+    // v14 — 힐링 뷰: 살짝 더 멀고 낮게 + 느린 시네마틱 카메라 감쇠
+    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.6 : 6.0) + ratioN*1.3 + (heal ? 1.7 : 0);
+    const height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.74 : 2.92) + ratioN*0.42 - (heal ? 0.78 : 0);
     const tx = G.pos.x + Math.sin(camAng)*dist, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist;
     if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
-    chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
+    const dXZ = heal ? 3.8 : 5.5, dY = heal ? 3.0 : 4.5;
+    chase.x = U.damp(chase.x, tx, dXZ, dt); chase.y = U.damp(chase.y, ty, dY, dt); chase.z = U.damp(chase.z, tz, dXZ, dt);
     cam.position.set(chase.x, chase.y, chase.z);
     const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
-    const lookAhead = 2.9*orbK + 0.3;
-    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : 1.86, 1-orbK) + (kind === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
-    cam.rotateZ(-scooterSteerVisual * 0.055 * clamp(Math.abs(G.speed)/14, 0, 1));
+    const lookAhead = (heal ? 3.8 : 2.9)*orbK + 0.3;
+    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : 1.86, 1-orbK) + (kind === 'super' ? 0.15 : 0) - (heal ? 0.28 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+    cam.rotateZ(-scooterSteerVisual * (heal ? 0.035 : 0.055) * clamp(Math.abs(G.speed)/14, 0, 1));
     cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
   }
 
@@ -2817,6 +2845,9 @@ function setupUI(){
   if($('bAttend')) $('bAttend').addEventListener('click', ()=>{ SR.Audio.unlock(); openAttendance(); });
   if($('bGems')) $('bGems').addEventListener('click', ()=>{ SR.Audio.unlock(); openGemShop(); });
   if($('bHandle')) $('bHandle').addEventListener('click', toggleHandleView);
+  if($('bHeal')) $('bHeal').addEventListener('click', ()=>{ SR.Audio.unlock(); toggleHealView(); });
+  if($('healExit')) $('healExit').addEventListener('click', ()=>{ toggleHealView(false); });
+  if($('moodChip')) $('moodChip').addEventListener('click', ()=>{ SR.Audio.unlock(); cycleMood(); });
   if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); openSettings(); });
   // 📄 개인정보처리방침 · 데이터 삭제 안내 인앱 모달
   if($('privacyClose')) $('privacyClose').addEventListener('click', closePrivacyModal);
@@ -2954,6 +2985,8 @@ function setupUI(){
       else if(k === 'amb'){ SR.Audio.unlock(); SR.Audio.setAmbOn(!SR.Audio.ambOn); }
       saveProfile(); SR.Audio.sfx('tap'); openSettings(); return;
     }
+    const mdb = t.closest('[data-mood]'); if(mdb){ setMood(mdb.dataset.mood, true); return; }
+    const hlb = t.closest('[data-heal]'); if(hlb){ toggleHealView(); openSettings(); return; }
     const qua = t.closest('[data-quality]'); if(qua){ applyQuality(qua.dataset.quality); SR.Audio.sfx('tap'); toast(qua.dataset.quality === 'saver' ? '🔋 절약 그래픽 · 눈·네온 반사 최소화' : '✨ 높음 그래픽', 'gold', 1700); openSettings(); return; }
     const rst = t.closest('[data-reset]'); if(rst){
       if(rst.dataset.reset === 'arm'){ G._resetArm = true; openSettings(); }
@@ -3361,6 +3394,13 @@ function openSettings(){
   h += '<div class="set-sec">🔔 알림 · 리마인드</div><div class="set-row"><span class="sr-ic">🔔</span><span class="sr-tx"><b>출석·보상 알림</b><i>' + ntSub + '</i></span>'
     + '<button class="btn sm ' + (ntOn ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="notify" type="button" aria-pressed="' + (ntOn ? 'true' : 'false') + '">' + (ntOn ? 'ON' : 'OFF') + '</button></div>'
     + '<div class="sr-hint" style="padding:0 4px 6px">🔒 알림은 기기 안에서만 예약·표시되고 서버로 정보를 보내지 않아요. (Android 13+ 알림 권한 사용)</div>';
+  // 🌙 힐링 무드 · 🧘 힐링 뷰
+  const mds = [['bluehour','🌃 블루아워'],['sunset','🌇 노을'],['rain','🌧️ 비 오는 밤']];
+  h += '<div class="set-sec">🌙 힐링 무드 · 분위기</div><div class="set-row set-moods">'
+    + mds.map(m=>'<button class="btn sm ' + (st.mood === m[0] ? 'gold' : 'ghost') + ' set-toggle" data-mood="' + m[0] + '" type="button">' + m[1] + '</button>').join('')
+    + '</div><div class="sr-hint" style="padding:0 4px 6px">노을 · 블루아워 · 비 오는 밤 분위기를 바꿔요. <b>비 오는 밤</b>에는 잔잔한 빗소리와 젖은 도로 반사가 함께 켜져요. 상단 작은 칩으로도 바로 전환할 수 있어요.</div>';
+  h += '<div class="set-row"><span class="sr-ic">🧘</span><span class="sr-tx"><b>힐링 뷰 (클린 드라이브)</b><i>정보 카드·아이콘 레일을 숨기고 더 넓고 낮은 영화 같은 화각으로 서울 밤거리를 감상해요</i></span>'
+    + '<button class="btn sm ' + (G.healView ? 'gold' : 'ghost') + ' set-toggle" data-heal="toggle" type="button">' + (G.healView ? 'ON' : 'OFF') + '</button></div>';
   // 🎨 그래픽 품질
   h += '<div class="set-sec">🎨 그래픽 품질</div><div class="set-row">'
     + '<button class="btn sm ' + (st.quality === 'high' ? 'gold' : 'ghost') + ' set-toggle" data-quality="high">✨ 높음 (눈 + 네온)</button>'
@@ -3447,6 +3487,40 @@ function toggleHandleView(){
   toast(G.handleView ? '📱 <b>핸들 뷰 ON</b> · 거치대 폰 네비와 서울 야경을 1인칭으로!' : '🎥 3인칭 추격 카메라로 복귀', 'gold', 2100);
   $('bHandle').classList.toggle('on', G.handleView);
   if(SR.Phone && SR.Phone.draw) SR.Phone.draw();
+}
+/* ============ 🌙 v14 힐링 무드 · 🧘 힐링 뷰 (클린 드라이브 모드) ============ */
+function setMood(id, announce){
+  const M = (W.MOODS && (id === 'sunset' || id === 'rain' || id === 'bluehour')) ? W.MOODS[id] : null;
+  if(!M) return;
+  G.settings.mood = id;
+  if(W.setMood) W.setMood(id);
+  if(SR.Audio && SR.Audio.setMood) SR.Audio.setMood(id);
+  S.set('mood', id);
+  const mc = $('moodChip');
+  if(mc){ mc.dataset.k = M.id + '|' + M.name; mc.dataset.mood = M.id;
+    const mi = mc.querySelector('.mc-ico'), mt = mc.querySelector('.mc-tx');
+    if(mi) mi.textContent = M.icon; if(mt) mt.textContent = M.name; }
+  if(G.sheetId === 'settings') openSettings();
+  if(announce){
+    SR.Audio.sfx('ok');
+    const sub = id === 'rain' ? ' · 잔잔한 빗소리와 젖은 밤거리' : (id === 'sunset' ? ' · 따뜻한 노을빛 드라이브' : ' · 차분한 서울 저녁 공기');
+    toast(M.icon + ' <b>' + M.name + '</b> 무드' + sub, 'gold', 2200);
+  }
+}
+function cycleMood(){
+  const ks = ['bluehour', 'sunset', 'rain'];
+  const cur = ks.indexOf(G.settings.mood);
+  setMood(ks[(cur + 1) % ks.length], true);
+}
+function toggleHealView(force){
+  const on = (force == null) ? !G.healView : !!force;
+  if(G.healView === on) return;
+  G.healView = on;
+  document.body.classList.toggle('heal', on);
+  const bh = $('bHeal'); if(bh) bh.classList.toggle('on', on);
+  S.set('healView', on);
+  SR.Audio.sfx('tap');
+  if(G.started) toast(on ? '🧘 <b>힐링 뷰 ON</b> · 화면을 비우고 서울 밤거리를 감상해요' : '🧘 힐링 뷰 OFF · HUD 복귀', on ? 'gold' : null, 1900);
 }
 function showZoneBanner(z, announce){
   if(!z) return;
@@ -3642,7 +3716,7 @@ function frame(ms){
 
   // 타이틀 화면
   if(G.mode === 'title'){
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = W.exposure ? W.exposure() : 1.02;
     const sway = Math.sin(t*0.13)*2.4;
     titleCam.position.set(-20 + sway, 12.2 + Math.sin(t*0.3)*0.6, 35.5 + Math.sin(t*0.07)*1.8);
     titleCam.lookAt(-20 + sway*0.5, 9.6, 12);
@@ -3721,7 +3795,7 @@ function frame(ms){
   if(G.mode !== 'interior'){
     updateDelivery(dt, t);
     W.update(dt, t, cam.position);
-    renderer.toneMappingExposure = G.mode === 'foot' ? 1.02 : 1.02;
+    renderer.toneMappingExposure = W.exposure ? W.exposure() : 1.02;
     renderer.render(worldScene, cam);
   } else {
     renderer.toneMappingExposure = G.filmOn ? 1.05 : 0.98;
@@ -3741,6 +3815,11 @@ function boot(){
   loadState();
   refreshLooks();
   applyAudioSettings();
+  // 🌙 v14 힐링 무드 · 🧘 힐링 뷰 복원
+  if(W.setMood) W.setMood(G.settings.mood);
+  if(SR.Audio && SR.Audio.setMood) SR.Audio.setMood(G.settings.mood);
+  document.body.classList.toggle('heal', !!G.healView);
+  if($('bHeal')) $('bHeal').classList.toggle('on', !!G.healView);
   if(W.setQuality) W.setQuality(G.settings.quality);
   try{ renderer.setPixelRatio(G.settings.quality === 'saver' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); }catch(e){}
   setupInput();
@@ -3787,6 +3866,7 @@ function boot(){
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
+    setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
     openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
     openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
     zoneAt:D.zoneAt, phoneNavi:()=>SR.Phone, updatePhoneNavi:updatePhoneNavi, setHandleBtn:setHandleBtn,

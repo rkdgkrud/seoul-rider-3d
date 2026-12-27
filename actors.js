@@ -18,17 +18,73 @@ function contactShadow(w, d, op){
   return m;
 }
 
-function boxTex(){
-  const {c,x} = T.cnv(128,128);
-  x.fillStyle='#d9d9d9'; x.fillRect(0,0,128,128);
-  x.fillStyle='#ffffff'; x.fillRect(0,84,128,14);
-  x.fillStyle='#262626'; x.font='900 34px '+U.KFONT; x.textAlign='center'; x.textBaseline='middle';
-  x.fillText('서울배달', 64, 48);
-  x.font='700 15px '+U.KFONT; x.fillText('Y PARTNERS', 64, 108);
-  x.strokeStyle='#333'; x.lineWidth=6; x.strokeRect(3,3,122,122);
+/* v14 — 배달통 다면 텍스처 (뒷면 · 윗뚜껑 · 측면 · 앞면 · 바닥)
+   텍스트는 maxWidth 로 자동 맞춤 → "서울배달" 글자 잘림 완전 해결. 바탕은 밝은 회색이라
+   boxMat.color(레벨별 골드/오렌지/민트/핑크)와 곱해져 자연스럽게 물든다. */
+function boxTexPart(kind){
+  const S = 256;
+  const {c,x} = T.cnv(S,S);
+  if(kind === 'bottom'){
+    x.fillStyle='#3a3a42'; x.fillRect(0,0,S,S);
+    x.strokeStyle='rgba(0,0,0,.5)'; x.lineWidth=8; x.strokeRect(4,4,S-8,S-8);
+    return T.tex(c);
+  }
+  x.fillStyle='#ececec'; x.fillRect(0,0,S,S);
+  // 은은한 패널 명암 + 모서리 테두리
+  const vg = x.createLinearGradient(0,0,0,S);
+  vg.addColorStop(0,'rgba(255,255,255,.42)'); vg.addColorStop(.5,'rgba(255,255,255,0)'); vg.addColorStop(1,'rgba(0,0,0,.26)');
+  x.fillStyle=vg; x.fillRect(0,0,S,S);
+  x.strokeStyle='rgba(18,18,22,.55)'; x.lineWidth=9; x.strokeRect(5,5,S-10,S-10);
+  x.textAlign='center'; x.textBaseline='middle'; x.fillStyle='#1b1b20';
+  if(kind === 'rear'){
+    x.font='900 66px '+U.KFONT; x.fillText('서울배달', S/2, 100, S-58);
+    x.fillStyle='rgba(24,24,28,.86)'; x.font='800 21px '+U.BFONT; x.fillText('Y PARTNERS', S/2, 150, S-80);
+    x.fillStyle='rgba(20,20,24,.28)'; x.fillRect(40, 174, S-80, 3);
+  } else if(kind === 'lid'){
+    // 윗뚜껑 — 여백 넉넉히, 또렷하게 한 줄
+    x.font='900 56px '+U.KFONT; x.fillText('서울배달', S/2, 102, S-76);
+    x.fillStyle='rgba(24,24,28,.8)'; x.font='800 19px '+U.BFONT; x.fillText('Y PARTNERS · SEOUL', S/2, 152, S-80);
+    x.fillStyle='rgba(20,20,24,.25)'; x.fillRect(58, 176, S-116, 3);
+  } else if(kind === 'side'){
+    x.font='900 50px '+U.KFONT; x.fillText('서울배달', S/2, 104, S-66);
+    x.fillStyle='rgba(24,24,28,.8)'; x.font='800 18px '+U.BFONT; x.fillText('Y PARTNERS', S/2, 152, S-90);
+  } else { // front
+    x.font='900 44px '+U.KFONT; x.fillText('서울배달', S/2, S/2, S-74);
+  }
+  // 미세한 스크래치 · 사용감
+  for(let i=0;i<46;i++){
+    x.fillStyle='rgba(255,255,255,'+(0.025+Math.random()*0.05)+')';
+    x.fillRect(Math.random()*S, Math.random()*S, 2+Math.random()*24, 1.4);
+  }
+  for(let i=0;i<22;i++){
+    x.fillStyle='rgba(0,0,0,'+(0.03+Math.random()*0.04)+')';
+    x.fillRect(Math.random()*S, Math.random()*S, 2+Math.random()*16, 1.2);
+  }
   return T.tex(c);
 }
-let BOX_TEX = null;
+let BOX_MATS = null;
+function boxMats(){
+  if(BOX_MATS) return BOX_MATS;
+  const mk = (kind, opts)=> new THREE.MeshStandardMaterial(Object.assign({map:boxTexPart(kind), color:0xc9a227, roughness:0.46, metalness:0.16, envMapIntensity:0.9}, opts||{}));
+  const side = mk('side'), rear = mk('rear'), front = mk('front');
+  const lid = mk('lid', {roughness:0.4});
+  const bottom = mk('bottom', {roughness:0.75, metalness:0.05});
+  // BoxGeometry 머티리얼 순서: +x, -x, +y, -y, +z, -z  (boxMesh.rotation.y=π → +z 가 뒷면)
+  BOX_MATS = [side, side, lid, bottom, rear, front];
+  return BOX_MATS;
+}
+let SC_GEO = null;
+function scGeo(){
+  if(SC_GEO) return SC_GEO;
+  const tire = new THREE.TorusGeometry(0.25, 0.052, 8, 22); tire.rotateY(Math.PI/2);
+  const deck = new THREE.CapsuleGeometry(0.15, 0.62, 4, 12); deck.rotateX(Math.PI/2);
+  const cowl = new THREE.CapsuleGeometry(0.22, 0.40, 6, 14); cowl.rotateX(Math.PI/2);
+  const seat = new THREE.CapsuleGeometry(0.16, 0.42, 5, 12); seat.rotateX(Math.PI/2);
+  const tailBar = new THREE.CapsuleGeometry(0.03, 0.26, 4, 8); tailBar.rotateZ(Math.PI/2);
+  const muffler = new THREE.CylinderGeometry(0.07, 0.06, 0.5, 12); muffler.rotateX(Math.PI/2);
+  SC_GEO = {tire:tire, deck:deck, cowl:cowl, seat:seat, tailBar:tailBar, muffler:muffler};
+  return SC_GEO;
+}
 
 /* ---------- 얼굴 · 헤어 · 헬멧 ---------- */
 const FACE_PRESETS = {
@@ -230,34 +286,73 @@ SR.Actors.buildPhoneMount = function(){
 };
 
 SR.Actors.buildScooter = function(){
-  if(!BOX_TEX) BOX_TEX = boxTex();
+  const SG = scGeo();
   const g = new THREE.Group();
   g.rotation.order = 'YXZ'; // yaw → pitch → roll (차체 로컬 피치/틸트)
-  const bodyMat = new THREE.MeshStandardMaterial({color:0xdfe3ea, roughness:0.36, metalness:0.4});
+  const bodyMat = new THREE.MeshStandardMaterial({color:0xdfe3ea, roughness:0.34, metalness:0.42, envMapIntensity:1.15});
   const accentMat = new THREE.MeshBasicMaterial({color:0xff5c8a});
   const darkMat = SR.mat(0x111219);
-  const seatMat = SR.mat(0x17181f);
+  const seatMat = SR.mat(0x15161c);
   const chromeMat = SR.matStd(0xc8ccd8, 0.25, 0.9);
+  const alloyMat = new THREE.MeshStandardMaterial({color:0x2a2e3a, roughness:0.32, metalness:0.85, envMapIntensity:1.0});
+  const mufflerMat = new THREE.MeshStandardMaterial({color:0x4a4f5c, roughness:0.3, metalness:0.88, envMapIntensity:1.1});
   const tireMat = SR.mat(0x0a0b10);
-  const boxMat = new THREE.MeshStandardMaterial({map:BOX_TEX, color:0xc9a227, roughness:0.55, metalness:0.08, envMapIntensity:0.8});
+  const rubberMat = SR.mat(0x14151b);
+  // 야간 안전 반사띠 (살짝 은은하게 발광)
+  const reflMat = new THREE.MeshStandardMaterial({color:0xe8eef8, roughness:0.24, metalness:0.55, emissive:0x7f95b5, emissiveIntensity:0.5});
+  const bm = boxMats();
+  const boxMat = bm[4]; // 뒷면(서울배달) 머티리얼 — applyScooterLook 에서 레벨 색상 적용
 
-  // wheels (front pivot steers)
+  // 두 점을 잇는 원통 스트럿 helper
+  const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0,1,0);
+  const strut = (a, b, r, mat)=>{
+    _v1.set(a[0],a[1],a[2]); _v2.set(b[0],b[1],b[2]);
+    const len = _v1.distanceTo(_v2);
+    const m = new THREE.Mesh(G.cyl8, mat);
+    m.scale.set(r, len, r);
+    m.position.copy(_v1).add(_v2).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(_up, _v2.clone().sub(_v1).normalize());
+    g.add(m); return m;
+  };
+
+  // ---- wheels: 얇은 실제 오토바이 타이어(토러스) + 알로이 림 + 스포크 ----
   const wheels = [];
   const mkTire = (z)=>{
-    const pivot = new THREE.Group(); pivot.position.set(0, 0.32, z);
-    const tire = new THREE.Mesh(G.cyl, tireMat); tire.scale.set(0.315, 0.13, 0.315); tire.rotation.z = Math.PI/2; pivot.add(tire);
-    const hub = new THREE.Mesh(G.cyl, chromeMat); hub.scale.set(0.13, 0.14, 0.13); hub.rotation.z = Math.PI/2; pivot.add(hub);
-    const spoke = new THREE.Mesh(G.box, chromeMat); spoke.scale.set(0.05, 0.14, 0.52); pivot.add(spoke);
+    const pivot = new THREE.Group(); pivot.position.set(0, 0.30, z);
+    const tire = new THREE.Mesh(SG.tire, tireMat); pivot.add(tire);
+    const rim = new THREE.Mesh(G.cyl, alloyMat); rim.scale.set(0.175, 0.07, 0.175); rim.rotation.z = Math.PI/2; pivot.add(rim);
+    const hub = new THREE.Mesh(G.cyl, chromeMat); hub.scale.set(0.06, 0.105, 0.06); hub.rotation.z = Math.PI/2; pivot.add(hub);
+    for(let k=0;k<5;k++){
+      const sp = new THREE.Mesh(G.box, alloyMat); sp.scale.set(0.032, 0.028, 0.38); sp.rotation.x = k*Math.PI/5; pivot.add(sp);
+    }
     g.add(pivot); wheels.push(pivot); return pivot;
   };
-  const frontWheel = mkTire(0.74); mkTire(-0.66);
+  const frontWheel = mkTire(0.72); mkTire(-0.60);
 
-  // body
-  const deck = new THREE.Mesh(G.box, bodyMat); deck.scale.set(0.44, 0.3, 1.5); deck.position.set(0, 0.5, 0.02); g.add(deck);
-  const rear = new THREE.Mesh(G.box, bodyMat); rear.scale.set(0.48, 0.42, 0.86); rear.position.set(0, 0.64, -0.52); g.add(rear);
-  const fairing = new THREE.Mesh(G.box, bodyMat); fairing.scale.set(0.5, 0.72, 0.18); fairing.position.set(0, 0.88, 0.64); fairing.rotation.x = -0.16; g.add(fairing);
-  const fender = new THREE.Mesh(G.box, bodyMat); fender.scale.set(0.22, 0.1, 0.56); fender.position.set(0, 0.6, 0.76); g.add(fender);
-  const seat = new THREE.Mesh(G.box, seatMat); seat.scale.set(0.44, 0.14, 0.82); seat.position.set(0, 0.88, -0.34); g.add(seat);
+  // ---- rounded body (각진 상자 → 둥근 카울/데크/시트) ----
+  const deck = new THREE.Mesh(SG.deck, bodyMat); deck.scale.set(1.34, 0.92, 1); deck.position.set(0, 0.42, 0.14); g.add(deck);
+  const deckPad = new THREE.Mesh(G.box, rubberMat); deckPad.scale.set(0.33, 0.025, 0.70); deckPad.position.set(0, 0.548, 0.12); g.add(deckPad);
+  // 리어 카울 (둥글게 말린 꼬리)
+  const cowl = new THREE.Mesh(SG.cowl, bodyMat); cowl.scale.set(1.02, 0.86, 1); cowl.position.set(0, 0.66, -0.46); g.add(cowl);
+  // 사이드 패널 (부드러운 바디 볼륨 — 카울에 자연스럽게 이어지도록 얇게)
+  for(const sx of [-1, 1]){
+    const sp = new THREE.Mesh(G.sphereLo, bodyMat); sp.scale.set(0.07, 0.17, 0.34); sp.position.set(sx*0.17, 0.64, -0.36); g.add(sp);
+  }
+  // 시트 (둥근 쿠션)
+  const seat = new THREE.Mesh(SG.seat, seatMat); seat.scale.set(1.32, 0.62, 1); seat.position.set(0, 0.885, -0.22); g.add(seat);
+  // 프론트 카울(노즈) + 레그 실드 + 펜더
+  const nose = new THREE.Mesh(G.sphere, bodyMat); nose.scale.set(0.24, 0.35, 0.22); nose.position.set(0, 0.86, 0.56); g.add(nose);
+  const shield = new THREE.Mesh(G.box, bodyMat); shield.scale.set(0.42, 0.54, 0.10); shield.position.set(0, 0.64, 0.50); shield.rotation.x = -0.18; g.add(shield);
+  const frontFender = new THREE.Mesh(G.sphereLo, bodyMat); frontFender.scale.set(0.13, 0.10, 0.34); frontFender.position.set(0, 0.50, 0.72); g.add(frontFender);
+  // 프론트 포크
+  for(const sx of [-1, 1]) strut([sx*0.085, 0.30, 0.72], [sx*0.06, 0.78, 0.62], 0.028, alloyMat);
+  // 리어 머드가드 + 흙받이
+  const rearGuard = new THREE.Mesh(G.sphereLo, rubberMat); rearGuard.scale.set(0.15, 0.10, 0.34); rearGuard.position.set(0, 0.505, -0.62); g.add(rearGuard);
+  const flap = new THREE.Mesh(G.box, rubberMat); flap.scale.set(0.13, 0.09, 0.024); flap.position.set(0, 0.285, -0.935); flap.rotation.x = 0.28; g.add(flap);
+  // 머플러 + 팁 + 방열판
+  const muffler = new THREE.Mesh(SG.muffler, mufflerMat); muffler.position.set(-0.245, 0.40, -0.40); g.add(muffler);
+  const muffleTip = new THREE.Mesh(G.cyl, chromeMat); muffleTip.scale.set(0.045, 0.09, 0.045); muffleTip.rotation.x = Math.PI/2; muffleTip.position.set(-0.245, 0.40, -0.675); g.add(muffleTip);
+  const heatShield = new THREE.Mesh(G.box, alloyMat); heatShield.scale.set(0.03, 0.075, 0.30); heatShield.position.set(-0.325, 0.43, -0.40); g.add(heatShield);
 
   // handlebar & mirrors
   const stem = new THREE.Mesh(G.cyl, darkMat); stem.scale.set(0.045, 0.55, 0.045); stem.position.set(0, 1.2, 0.58); stem.rotation.x = 0.18; g.add(stem);
@@ -268,7 +363,6 @@ SR.Actors.buildScooter = function(){
   for(const sx of [-1, 1]){
     const mstem = new THREE.Mesh(G.cyl, darkMat); mstem.scale.set(0.016, 0.24, 0.016); mstem.position.set(sx*0.26, 1.55, 0.54); g.add(mstem);
     const mirror = new THREE.Mesh(G.box, chromeMat); mirror.scale.set(0.14, 0.09, 0.03); mirror.position.set(sx*0.3, 1.68, 0.54); g.add(mirror);
-    // 오른쪽 미러(거치대 폰 바로 뒤) — 1인칭 핸들 뷰에서는 폰 화면을 가리지 않도록 숨김
     if(sx === 1) rMirrorParts.push(mstem, mirror);
   }
 
@@ -284,15 +378,23 @@ SR.Actors.buildScooter = function(){
   const head = new THREE.Mesh(G.sphereLo, headMat); head.scale.set(0.12, 0.12, 0.08); head.position.set(0, 1.08, 0.76); g.add(head);
   const headGlow = SR.glowSprite(T.glow('#fff1c4'), 0xfff1c4, 0.85, 0.8); headGlow.position.set(0, 1.08, 0.82); g.add(headGlow);
 
+  // LED 테일바 (슬림 · 부드러운 글로우) + 하우징
+  const tailHousing = new THREE.Mesh(G.box, darkMat); tailHousing.scale.set(0.36, 0.085, 0.05); tailHousing.position.set(0, 0.80, -0.845); g.add(tailHousing);
   const tailMat = new THREE.MeshBasicMaterial({color:0xff2d4a, fog:false, toneMapped:false});
-  const tail = new THREE.Mesh(G.box, tailMat); tail.scale.set(0.3, 0.075, 0.05); tail.position.set(0, 0.79, -0.975); g.add(tail);
-  const tailGlow = SR.glowSprite(T.glow('#ff2d4a'), 0xff2d4a, 0.36, 0.55); tailGlow.position.set(0, 0.8, -1.03); g.add(tailGlow);
-  // v13 — 젖은 도로 위 빨간 후미등 반사 스트릭
-  const tailStreak = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ff2d4a'), color:0xff2d4a, transparent:true, opacity:0.32, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
-  tailStreak.rotation.x = -Math.PI/2; tailStreak.scale.set(1.5, 4.8, 1); tailStreak.position.set(0, 0.052, -3.4); g.add(tailStreak);
-  // v13 — 흰색 번호판 (서울 3726)
+  const tail = new THREE.Mesh(SG.tailBar, tailMat); tail.position.set(0, 0.80, -0.885); g.add(tail);
+  const tailGlow = SR.glowSprite(T.glow('#ff2d4a'), 0xff2d4a, 0.44, 0.46); tailGlow.position.set(0, 0.80, -0.91); g.add(tailGlow);
+  const tailHalo = SR.glowSprite(T.glow('#ff4d66'), 0xff4d66, 0.92, 0.13); tailHalo.position.set(0, 0.80, -0.94); g.add(tailHalo);
+  // 젖은 도로 위 빨간 후미등 반사 (부드럽고 은은하게)
+  const tailStreak = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ff2d4a'), color:0xff2d4a, transparent:true, opacity:0.18, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  tailStreak.rotation.x = -Math.PI/2; tailStreak.scale.set(1.0, 5.2, 1); tailStreak.position.set(0, 0.052, -3.3); g.add(tailStreak);
+
+  // 번호판 프레임 + 번호판 조명 + 브래킷
+  const plateBracket = new THREE.Mesh(G.box, darkMat); plateBracket.scale.set(0.07, 0.14, 0.06); plateBracket.position.set(0, 0.65, -0.845); g.add(plateBracket);
+  const plateFrame = new THREE.Mesh(G.box, darkMat); plateFrame.scale.set(0.40, 0.19, 0.028); plateFrame.position.set(0, 0.585, -0.878); g.add(plateFrame);
   const plate = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.plate('3726', '서울'), fog:false}));
-  plate.scale.set(0.36, 0.155, 1); plate.position.set(0, 0.585, -0.99); plate.rotation.y = Math.PI; g.add(plate);
+  plate.scale.set(0.35, 0.15, 1); plate.position.set(0, 0.585, -0.895); plate.rotation.y = Math.PI; g.add(plate);
+  const plateLamp = new THREE.Mesh(G.box, new THREE.MeshBasicMaterial({color:0xfff4d8, fog:false}));
+  plateLamp.scale.set(0.09, 0.022, 0.012); plateLamp.position.set(0, 0.688, -0.884); g.add(plateLamp);
 
   // headlight (spot) + ground pool
   const spot = new THREE.SpotLight(0xfff0cf, 2.6, 42, 0.62, 0.6, 1.4);
@@ -302,15 +404,34 @@ SR.Actors.buildScooter = function(){
   const beamPool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ffe8b0'), color:0xffe8b0, transparent:true, opacity:0.38, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   beamPool.rotation.x = -Math.PI/2; beamPool.scale.set(5.5, 13, 1); beamPool.position.set(0, 0.045, 7.2); g.add(beamPool);
 
-  // delivery box
-  const boxG = new THREE.Group(); boxG.position.set(0, 1.2, -0.78); g.add(boxG);
-  const boxMesh = new THREE.Mesh(G.box, boxMat); boxMesh.scale.set(0.58, 0.55, 0.58); boxMesh.rotation.y = Math.PI; boxG.add(boxMesh);
-  const rack = new THREE.Mesh(G.box, darkMat); rack.scale.set(0.5, 0.05, 0.6); rack.position.set(0, -0.31, 0.02); boxG.add(rack);
+  // 짐받이(배달통 거치대 레일) + 그랩 레일
+  for(const sx of [-1, 1]){
+    const rail = new THREE.Mesh(G.box, darkMat); rail.scale.set(0.04, 0.04, 0.66); rail.position.set(sx*0.19, 1.005, -0.76); g.add(rail);
+  }
+  const rackPlate = new THREE.Mesh(G.box, darkMat); rackPlate.scale.set(0.44, 0.028, 0.56); rackPlate.position.set(0, 1.0, -0.78); g.add(rackPlate);
+
+  // delivery box (다면 텍스처 · 윗뚜껑 글자 잘림 수정 · 야간 반사띠)
+  const boxG = new THREE.Group(); boxG.position.set(0, 1.31, -0.78); g.add(boxG);
+  const boxMesh = new THREE.Mesh(G.box, bm); boxMesh.rotation.y = Math.PI; boxG.add(boxMesh);
+  // 뚜껑 테두리 림 (4개 얇은 막대 — 윗뚜껑 텍스처를 가리지 않고 모서리만 마감)
+  for(const sgn of [-1, 1]){
+    const r1 = new THREE.Mesh(G.box, darkMat); r1.scale.set(1.035, 0.035, 0.045); r1.position.set(0, 0.505, sgn*0.497); boxMesh.add(r1);
+    const r2 = new THREE.Mesh(G.box, darkMat); r2.scale.set(0.045, 0.035, 1.035); r2.position.set(sgn*0.497, 0.505, 0); boxMesh.add(r2);
+  }
+  // 야간 안전 반사띠 (뒷면 + 좌우)
+  const stripRear = new THREE.Mesh(G.box, reflMat); stripRear.scale.set(0.86, 0.085, 0.012); stripRear.position.set(0, -0.295, 0.503); boxMesh.add(stripRear);
+  for(const sx of [-1, 1]){
+    const stripSide = new THREE.Mesh(G.box, reflMat); stripSide.scale.set(0.012, 0.085, 0.86); stripSide.position.set(sx*0.503, -0.295, 0); boxMesh.add(stripSide);
+  }
+  // 뚜껑 고정 밴드 2줄 (가장자리 쪽 — 글자 영역을 피해)
+  for(const sz of [-0.41, 0.41]){
+    const strap = new THREE.Mesh(G.box, darkMat); strap.scale.set(1.01, 0.02, 0.05); strap.position.set(0, 0.503, sz); boxMesh.add(strap);
+  }
 
   // neon strips & underglow (Lv3+/Lv4)
   const neonL = [];
   for(const sx of [-1, 1]){
-    const n = new THREE.Mesh(G.box, accentMat); n.scale.set(0.03, 0.5, 0.04); n.position.set(sx*0.255, 0.86, 0.64); n.rotation.x = -0.16; g.add(n); neonL.push(n);
+    const n = new THREE.Mesh(G.box, accentMat); n.scale.set(0.03, 0.44, 0.04); n.position.set(sx*0.225, 0.66, 0.562); n.rotation.x = -0.18; g.add(n); neonL.push(n);
   }
   const under = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#5ce1e6'), color:0x5ce1e6, transparent:true, opacity:0.55, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   under.rotation.x = -Math.PI/2; under.scale.set(2.6, 3.4, 1); under.position.y = 0.04; g.add(under);
@@ -324,6 +445,9 @@ SR.Actors.buildScooter = function(){
   const rTorso = new THREE.Mesh(G.box, rJacket); rTorso.scale.set(0.44, 0.56, 0.28); rTorso.position.set(0, 0.42, 0.02); rTorso.rotation.x = 0.2; rider.add(rTorso);
   const rCoat = new THREE.Mesh(G.box, rJacket); rCoat.scale.set(0.5, 0.44, 0.34); rCoat.position.set(0, 0.06, -0.13); rCoat.rotation.x = 0.3; rider.add(rCoat);
   const rHood = new THREE.Mesh(G.sphereLo, rJacket); rHood.scale.set(0.25, 0.2, 0.2); rHood.position.set(0, 0.68, -0.17); rider.add(rHood);
+  // v14 — 라이더 재킷 등판 야간 반사 스트립 (배달 라이더 실루엣)
+  const rStripe = new THREE.Mesh(G.box, reflMat); rStripe.scale.set(0.38, 0.055, 0.022); rStripe.position.set(0, 0.43, -0.158); rStripe.rotation.x = 0.2; rider.add(rStripe);
+  const rStripe2 = new THREE.Mesh(G.box, reflMat); rStripe2.scale.set(0.38, 0.03, 0.02); rStripe2.position.set(0, 0.335, -0.143); rStripe2.rotation.x = 0.2; rider.add(rStripe2);
   const scShoulders = [];
   for(const sx of [-1, 1]){
     const sh = new THREE.Mesh(G.sphereLo, rJacket); sh.scale.set(0.115, 0.1, 0.125); sh.position.set(sx*0.255, 0.62, 0.08); sh.userData.sz = [0.115, 0.1, 0.125]; sh.userData.sx = sx*0.255; rider.add(sh); scShoulders.push(sh);
@@ -361,9 +485,9 @@ SR.Actors.buildScooter = function(){
   const shadow = contactShadow(1.35, 2.3, 0.95); g.add(shadow);
 
   const refs = {
-    g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMesh:boxMesh, boxG:boxG, wheels:wheels, frontWheel:frontWheel,
-    neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailMat:tailMat, tailStreak:tailStreak, shadow:shadow,
-    phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts,
+    g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, wheels:wheels, frontWheel:frontWheel,
+    neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailHalo:tailHalo, tailMat:tailMat, tailStreak:tailStreak, shadow:shadow,
+    phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts, reflMat:reflMat, muffler:muffler,
     rider:{jacket:rJacket, pants:rPants, helmet:rHelmet, torso:rTorso, coat:rCoat, hood:rHood,
       helm:rHelm, dome:rHelm.userData.shell, visor:rHelm.userData.shield, chin:rHelm.userData.chin,
       peak:rHelm.userData.peak, strap:rHelm.userData.strap,
@@ -381,7 +505,8 @@ SR.Actors.applyScooterLook = function(g, scooterLv, boxLv){
   const bl = D.boxLevels[U.clamp(boxLv,1,4)-1];
   r.bodyMat.color.set(sl.body).convertSRGBToLinear();
   r.accentMat.color.set(sl.accent).convertSRGBToLinear();
-  r.boxMat.color.set(bl.color).convertSRGBToLinear();
+  if(r.boxMats) for(const m of r.boxMats){ if(m && m.color) m.color.set(bl.color).convertSRGBToLinear(); }
+  else r.boxMat.color.set(bl.color).convertSRGBToLinear();
   r.boxMesh.scale.set(bl.size, bl.size*0.95, bl.size);
   r.boxG.position.y = 1.02 + bl.size*0.5;
   r.neonL.forEach(n=>{ n.material = r.accentMat; n.visible = scooterLv>=3; });
