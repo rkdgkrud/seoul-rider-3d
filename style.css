@@ -1543,3 +1543,47 @@ body.call-on .buffs{top:calc(var(--safe-t) + 382px);}
 .gem-inline{height:44px; padding:0 12px; font-size:11.5px;}
 #privacyClose{width:44px; height:44px; min-width:44px; min-height:44px;}
 .privacy-head .privacy-ext{min-height:44px; padding:0 12px; font-size:11.5px;}
+
+/* ==========================================================================
+   v30 — 주택 시세 변동 · 시세 차익 · 양도소득세 1단계 + 채팅 말풍선 44px
+   ========================================================================== */
+.hm-box{margin-top:6px; padding:8px 10px; border-radius:12px; background:rgba(92,225,230,.06); border:1px solid rgba(92,225,230,.22); display:flex; flex-direction:column; gap:4px;}
+.hm-row{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11px; color:var(--muted); line-height:1.35; min-width:0;}
+.hm-row > span:first-child{font-weight:700; color:#cfe0ff;}
+.hm-row b{color:#fff; font-size:11.5px; font-family:"Barlow Condensed", Pretendard, sans-serif; letter-spacing:.02em;}
+.hm-row b.hm-gain{margin-left:auto;}
+.hm-gain.up, .hm-item b.up, .hm-total b.up{color:#5ee6a8;}
+.hm-gain.down, .hm-item b.down, .hm-total b.down{color:#ff8095;}
+.hm-chg{font-style:normal; font-size:10.5px; font-weight:800; padding:1px 6px; border-radius:999px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); margin-left:auto; white-space:nowrap;}
+.hm-chg.up{color:#5ee6a8; background:rgba(94,230,168,.13); border-color:rgba(94,230,168,.4);}
+.hm-chg.down{color:#ff8095; background:rgba(255,90,110,.13); border-color:rgba(255,90,110,.4);}
+.hm-tax{color:#ffd166 !important;}
+.hm-tax.zero{color:#5ee6a8 !important;}
+.hm-exempt{font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(94,230,168,.16); border:1px solid rgba(94,230,168,.5); color:#c7ffe6; white-space:nowrap;}
+.hm-row small, .hm-item small{font-size:10px; color:var(--muted);}
+.hm-card{padding:10px 12px; border-radius:14px; background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.1); display:flex; flex-direction:column; gap:6px; margin-bottom:8px;}
+.hm-card.off{opacity:.95;}
+.hm-off-tx{font-size:12px; font-weight:700; color:#dfe6ff;}
+.hm-top{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; color:#fff;}
+.hm-top b{font-size:12.5px;}
+.hm-top em{font-style:normal; margin-left:auto; font-size:10.5px; font-weight:700; color:var(--muted);}
+.hm-total{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap;}
+.hm-total > b{font:700 19px "Barlow Condensed", Pretendard, sans-serif; color:#fff; letter-spacing:.02em;}
+.hm-total small{font-size:10.5px; color:var(--muted);}
+.hm-total small b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:11.5px;}
+.hm-item{padding:7px 9px; border-radius:11px; background:rgba(8,10,24,.45); border:1px solid rgba(255,255,255,.08); display:flex; flex-direction:column; gap:3px; min-width:0;}
+.hm-item-top{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; font-weight:700; color:#f2f5ff;}
+.hm-item-top b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; letter-spacing:.02em;}
+.hm-item-top .hm-chg{margin-left:auto;}
+.hm-item-sub{font-size:11px; color:var(--muted); line-height:1.35;}
+.hm-item-sub b{font-weight:800;}
+.hm-item-tax{font-size:11px; color:#dfe6ff; display:flex; align-items:center; gap:5px; flex-wrap:wrap; line-height:1.35;}
+.hm-note{font-size:10px; line-height:1.45; color:var(--muted);}
+.lg-sec.hm-sec{display:block;}
+/* v30 — 채팅 말풍선 ··· 버튼 및 신고·차단 액션 메뉴 44px 터치 영역 (시각적 아이콘은 24×20 유지) */
+.cm-more{position:relative; display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; min-width:44px; min-height:44px; margin:-12px -11px -12px -11px; border-radius:12px; font-size:13px; line-height:1; color:var(--muted); background:transparent; z-index:1;}
+.cm-more::before{content:''; position:absolute; left:50%; top:50%; width:24px; height:20px; transform:translate(-50%,-50%); border-radius:7px; background:rgba(255,255,255,.06); z-index:-1;}
+.cm-more:active{background:transparent;}
+.cm-more:active::before{background:rgba(255,255,255,.18);}
+.cm-acts{gap:6px;}
+.cm-acts button{height:44px; min-height:44px; padding:0 12px; border-radius:11px; font-size:11.5px;}
