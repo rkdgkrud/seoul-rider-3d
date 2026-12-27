@@ -10,6 +10,10 @@ const D = SR.DATA = {
   cityHalf:92,
   bound:86.8,
   startCash:2500000,
+  /* 💎 캐시(다이아) — 테스트 모드: 실제 결제 PG 미연동, 웰컴 체험 100💎 지급 */
+  welcomeGems:100,
+  gemPacks:[{gems:100, note:'소량 체험'}, {gems:500, note:'넉넉 체험'}],
+  gemNotice:'실제 결제(PG)는 스토어 출시 후 연동 예정 · 지금은 체험용 충전만 가능',
   startPos:{x:1.5, z:25, yaw:Math.PI - 0.24},
   startHunger:78, startEnergy:86,
   clockStart:20*60+30,
@@ -149,7 +153,11 @@ const D = SR.DATA = {
     {id:'scooter', kind:'scooter', icon:'🛵', name:'기본 배달 스쿠터', sub:'기본 보유 · 무료', desc:'배달의 시작! B1 튜닝샵에서 속도·배달통을 업그레이드할 수 있어요.', price:0, max:14, accel:9.0, turn:2.0, brake:19, stars:1},
     {id:'bike', kind:'bike', icon:'🏍️', name:'서울 RR-1000 슈퍼바이크', sub:'스포츠 바이크 · 듀얼 헤드라이트', desc:'낮게 깔린 스포츠 포즈, 울리는 배기음! 기본 스쿠터보다 훨씬 빠른 가속과 최고속도.', price:1800000, max:38, accel:16, turn:1.75, brake:22, stars:3, color:'#e63946', accent:'#5ce1e6'},
     {id:'super', kind:'super', icon:'🏎️', name:'불로 SVJ', sub:'람보르기니 스타일 V12 슈퍼카', desc:'쐐기형 낮은 차체 · 대형 리어 윙 · 배기 불꽃! 서울 한복판을 가르는 압도적 V12 속도감.', price:12000000, max:56, accel:22, turn:1.55, brake:26, stars:5, color:'#a8e619', accent:'#d8ff3c'},
-    {id:'heli', kind:'heli', icon:'🚁', name:'스카이원 H1 헬리콥터', sub:'하늘을 나는 비행 탈것', desc:'메인·테일 로터가 돌아가는 진짜 비행 헬기! ▲상승 ▼하강으로 강남·명동 야경 위를 날고, 착륙하면 하차할 수 있어요.', price:50000000, max:36, accel:13, turn:1.7, brake:18, stars:5, fly:true, color:'#1d2436', accent:'#ffd166'}
+    {id:'heli', kind:'heli', icon:'🚁', name:'스카이원 H1 헬리콥터', sub:'하늘을 나는 비행 탈것', desc:'메인·테일 로터가 돌아가는 진짜 비행 헬기! ▲상승 ▼하강으로 강남·명동 야경 위를 날고, 착륙하면 하차할 수 있어요.', price:50000000, max:36, accel:13, turn:1.7, brake:18, stars:5, fly:true, color:'#1d2436', accent:'#ffd166'},
+    /* ---- 💎 캐시 전용 한정판 (현금 ₩으로는 절대 구매 불가 · 오직 다이아로만!) ---- */
+    {id:'sup_gold', kind:'super', gemOnly:true, gems:350, variant:'gold', icon:'🏎️', name:'골드 아벤타도르 LE', sub:'💎 캐시 전용 한정판 · 황금 크롬 + 언더글로우', desc:'전신 24K 골드 크롬 랩핑에 황금 언더글로우까지! 도로 위에서 가장 눈부신 V12 슈퍼카. 현금으로는 살 수 없고 오직 💎 다이아로만 구매할 수 있어요.', max:62, accel:24, turn:1.6, brake:28, stars:5, color:'#e6ae1f', accent:'#ffd257'},
+    {id:'bike_cyber', kind:'bike', gemOnly:true, gems:220, variant:'cyber', icon:'🏍️', name:'사이버 드래곤 RR', sub:'💎 캐시 전용 한정판 · 네온 트레일 바이크', desc:'시안·마젠타 네온으로 빛나는 사이버 드래곤 슈퍼바이크. 뒤로 길게 번지는 네온 트레일이 밤거리를 수놓아요. 오직 💎 다이아로만!', max:44, accel:18, turn:1.85, brake:24, stars:5, color:'#151a33', accent:'#ff2fd0'},
+    {id:'heli_royal', kind:'heli', gemOnly:true, gems:500, variant:'royal', icon:'🚁', name:'로열 크리스탈 H1', sub:'💎 캐시 전용 한정판 · 골드 로터 + 럭셔리 헬기', desc:'골드 로터와 크리스탈 장식이 반짝이는 왕실 전용 럭셔리 헬기. 하늘 위에서도 압도적인 존재감! 오직 💎 다이아로만 구매할 수 있어요.', max:40, accel:15, turn:1.8, brake:20, stars:5, fly:true, color:'#2a2150', accent:'#ffd700'}
   ],
   vehicleTrialSec:20,
 

@@ -1585,9 +1585,13 @@ const HOME_FUR_ANCHORS = {
 function decorateHome(meta){
   if(!meta || meta.type !== 'home') return;
   const ST = SR.G; if(!ST) return;
-  const owned = ST.furniture || [];
+  // 🎒 내 보관함의 '집에 배치하기' 상태(G.furnPlaced)를 반영 — 미배치 가구는 집에서 치움
+  const owned = Array.isArray(ST.furnPlaced) ? ST.furnPlaced : (ST.furniture || []);
   const anchors = HOME_FUR_ANCHORS[meta.homeId] || HOME_FUR_ANCHORS.oneroom;
   meta._fur = meta._fur || {};
+  for(const fid in meta._fur){
+    if(!owned.includes(fid)){ meta.scene.remove(meta._fur[fid]); delete meta._fur[fid]; }
+  }
   for(const fid of owned){
     if(meta._fur[fid]) continue;
     const f = D.furniture.find(x=>x.id===fid); if(!f) continue;

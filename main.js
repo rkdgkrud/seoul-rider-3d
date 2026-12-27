@@ -14,7 +14,8 @@ const G = SR.G = {
   outfit:JSON.parse(JSON.stringify(D.defaultOutfit)),
   owned:[], homes:[], homeId:null,
   tryon:null, vehicles:['scooter'], vehicle:'scooter', trial:null, alt:0, vSpeed:0,
-  cosmetics:[], cosmetic:null, furniture:[],
+  cosmetics:[], cosmetic:null, furniture:[], furnPlaced:null,
+  gems:0, gemWelcome:true, gemTest:true, invTab:'garage', dealerTab:'show', gemShopBack:null,
   stats:{deliveries:0, violations:0, stops:0, earned:0, cake:0},
   buffs:{cine:0, rest:0, meal:0},
   dining:null,
@@ -52,6 +53,14 @@ function loadState(){
   const cs = S.get('cosmetics', []); G.cosmetics = Array.isArray(cs) ? cs.filter(id=>D.cosmetics.some(c=>c.id===id)) : [];
   G.cosmetic = S.get('cosmetic', null); if(G.cosmetic && !G.cosmetics.includes(G.cosmetic)) G.cosmetic = null;
   const fr = S.get('furniture', []); G.furniture = Array.isArray(fr) ? fr.filter(id=>D.furniture.some(f=>f.id===id)) : [];
+  // 🛋️ 집에 배치한 가구 (미배치 = 보관 중) — 미저장이면 보유 가구 전부 배치
+  const fp = S.get('furnPlaced', null);
+  G.furnPlaced = Array.isArray(fp) ? fp.filter(id=>G.furniture.includes(id)) : G.furniture.slice();
+  // 💎 다이아 — 첫 실행 시 웰컴 체험 100💎 지급 (테스트 모드 · 실제 결제 없음)
+  const gm = S.get('gems', null);
+  if(typeof gm === 'number' && isFinite(gm) && gm >= 0){ G.gems = Math.floor(gm); G.gemWelcome = S.get('gemWelcome', false) === true; }
+  else { G.gems = D.welcomeGems || 100; G.gemWelcome = true; }
+  G.gemTest = true;
   const st = S.get('stats', null); if(st) Object.assign(G.stats, st);
   const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; G.buffs.meal = bf.meal||0; }
   G.sound = S.get('sound', true);
@@ -95,6 +104,8 @@ function saveProfile(){
   S.set('outfit', G.outfit); S.set('owned', G.owned); S.set('homes', G.homes); S.set('homeId', G.homeId);
   S.set('vehicles', G.vehicles); S.set('vehicle', G.vehicle);
   S.set('cosmetics', G.cosmetics); S.set('cosmetic', G.cosmetic); S.set('furniture', G.furniture);
+  S.set('furnPlaced', Array.isArray(G.furnPlaced) ? G.furnPlaced : G.furniture.slice());
+  S.set('gems', G.gems); S.set('gemWelcome', !!G.gemWelcome);
   S.set('stats', G.stats); S.set('buffs', {cine:Math.round(G.buffs.cine), rest:Math.round(G.buffs.rest), meal:Math.round(G.buffs.meal||0)});
   S.set('sound', G.sound);
   S.set('day', G.day);
@@ -157,7 +168,14 @@ const charG = A.buildChar(); worldScene.add(charG); charG.visible = false;
 
 function vehById(id){ return D.vehicles.find(v=>v.id===id); }
 function activeVehId(){ return G.trial ? G.trial.id : G.vehicle; }
-function activeVeh(){ return VROOT[activeVehId()] || scooter; }
+function vehKind(id){ const v = vehById(id); return v ? v.kind : 'scooter'; }
+function activeVeh(){ return VROOT[vehKind(activeVehId())] || scooter; }
+/* 현재 탑승(또는 시승) 중인 탈것의 바디 컬러 · 💎 캐시 전용 한정판 연출 반영 */
+function applyActiveVehLook(){
+  const v = vehById(activeVehId()) || D.vehicles[0];
+  if(v.kind === 'scooter'){ A.applyScooterLook(scooter, G.scooterLv, G.boxLv); return; }
+  const g = VROOT[v.kind]; if(g && A.applyVehicleVariant) A.applyVehicleVariant(g, v);
+}
 
 /* 입어보기(미구매 피팅) 상태를 반영한 실착용 옷 조합 */
 function effectiveOutfit(){
@@ -175,7 +193,7 @@ function applyCosmeticAll(){
 }
 function refreshLooks(){
   const of = effectiveOutfit();
-  A.applyScooterLook(scooter, G.scooterLv, G.boxLv);
+  applyActiveVehLook();
   for(const k in VROOT) A.applyRiderOutfit(VROOT[k], of);
   A.applyCharOutfit(charG, of);
   // 캐릭터 성별 (기본 남자 · 남/여 전환) — 라이더·도보 캐릭터 헤어/얼굴/어깨 비율
@@ -185,8 +203,10 @@ function refreshLooks(){
 }
 /* 현재 탑승 중인(또는 세워 둔) 탈것만 보이게 */
 function syncVehicleVisual(){
-  const id = activeVehId(), cur = VROOT[id] || scooter;
+  const id = vehKind(activeVehId()), cur = VROOT[id] || scooter;
   for(const k in VROOT) VROOT[k].visible = (k === id) && G.mode !== 'interior';
+  const scRefs = VROOT.scooter.userData.refs;
+  if(scRefs.rMirrorParts) for(const rm of scRefs.rMirrorParts) rm.visible = !(G.handleView && G.mode === 'drive' && id === 'scooter');
   if(G.mode === 'interior') return;
   if(G.mode === 'foot' || G.mode === 'title'){
     cur.position.set(G.pos.x, groundY(G.pos.x, G.pos.z), G.pos.z);
@@ -239,7 +259,7 @@ function sheetOpen(){ return !$('sheetWrap').classList.contains('hidden'); }
 
 /* ============ HUD ============ */
 const hudEls = {
-  clock:$('hClock'), date:$('hDate'), cash:$('hCash'), sub:$('hSub'), hunger:$('gHunger'), energy:$('gEnergy'),
+  clock:$('hClock'), date:$('hDate'), cash:$('hCash'), gems:$('hGems'), sub:$('hSub'), hunger:$('gHunger'), energy:$('gEnergy'),
   call:$('callCard'), route:$('routeChip'), receipt:$('receipt'), buffs:$('buffs'), modePill:$('modePill'), modeLabel:$('modeLabel')
 };
 function updateHUD(){
@@ -247,6 +267,7 @@ function updateHUD(){
   hudEls.clock.textContent = String(Math.floor(tm/60)).padStart(2,'0') + ':' + String(tm%60).padStart(2,'0');
   hudEls.date.textContent = (G.day===24?'12/24':'12/'+(G.day%31||1));
   hudEls.cash.textContent = U.won(G.cash);
+  if(hudEls.gems) hudEls.gems.textContent = U.fmt(G.gems);
   const rating = Math.max(3.5, 5 - G.stats.violations*0.1).toFixed(1);
   hudEls.sub.textContent = '배달 ' + G.stats.deliveries + '건 · ★' + rating;
   hudEls.hunger.style.width = clamp(G.hunger,0,100) + '%';
@@ -818,7 +839,7 @@ function setHomeId(id){
   G.homeId = id; saveProfile(); updateHUD(); SR.Audio.sfx('ok');
   const hm = D.homes.find(x=>x.id===id);
   toast('🏠 거주지를 <b>' + hm.name + '</b>(으)로 설정했어요', 'gold');
-  if(G.sheetId === 'myhome') openMyHome(); else openHomes();
+  if(G.sheetId === 'myhome') openMyHome(); else if(G.sheetId === 'inventory') openInventory(); else openHomes();
 }
 function enterHome(homeId, owned){
   const meta = I.show('home:' + homeId);
@@ -1169,6 +1190,7 @@ function refreshShopSheet(){
   if(G.sheetId === 'tryon') openTryOn(G.tryonFloor);
   else if(G.sheetId === 'look' && G.lookFloor) openLook(G.lookFloor);
   else if(G.sheetId === 'dealer') openDealer();
+  else if(G.sheetId === 'inventory') openInventory();
 }
 function refitOutfit(){ refreshLooks(); showDock(); refreshShopSheet(); }
 /* 👕 입어보기: 잔액 차감 0원 · 소유 목록 미추가 · 임시 피팅만 */
@@ -1238,43 +1260,89 @@ function vehSpecHtml(v){
     const sl = D.scooterLevels[G.scooterLv-1];
     return '<span class="vchip">최고속도 ' + Math.round(sl.max*3.6) + ' km/h</span><span class="vchip">Lv.' + sl.lv + ' ' + sl.name + '</span><span class="vchip">🔧 B1 튜닝 가능</span>';
   }
-  return '<span class="vchip">최고속도 ' + Math.round(v.max*3.6) + ' km/h</span><span class="vchip">가속 ' + '★'.repeat(v.stars) + '☆'.repeat(Math.max(0, 5 - v.stars)) + '</span>' + (v.fly ? '<span class="vchip">✈️ 비행 · ▲상승 ▼하강</span>' : '');
+  return (v.gemOnly ? '<span class="vchip gem">💎 캐시 전용</span>' : '') + '<span class="vchip">최고속도 ' + Math.round(v.max*3.6) + ' km/h</span><span class="vchip">가속 ' + '★'.repeat(v.stars) + '☆'.repeat(Math.max(0, 5 - v.stars)) + '</span>' + (v.fly ? '<span class="vchip">✈️ 비행 · ▲상승 ▼하강</span>' : '');
 }
-function openDealer(){
+function openDealer(tab){
   if(!G.started) return;
   SR.Audio.sfx('tap');
   questEvent('dealer');
+  if(tab === 'cash' || tab === 'show') G.dealerTab = tab;
+  const tb = G.dealerTab === 'cash' ? 'cash' : 'show';
   const cur = activeVehId();
-  let h = '<div class="look-hero"><div class="lh-nm">🏎️ Y 모터스 탈것 전시장</div><div class="lh-sub">명동 대로변 전시장 · 기본 배달 스쿠터는 무료 보유! 오토바이 · 슈퍼카 · 헬리콥터를 <b>무료 시승</b>해 보고, 마음에 들면 구매하세요.<br>현금 <b>' + U.won(G.cash) + '</b> · 보유 탈것 ' + G.vehicles.length + '/' + D.vehicles.length + '</div></div>';
-  h += '<div class="sec-title">🚗 내 차고 · 탑승할 탈것</div><div class="veh-list">';
-  for(const v of D.vehicles){
-    if(!G.vehicles.includes(v.id)) continue;
-    const on = (cur === v.id);
-    h += '<div class="veh-card' + (on ? ' using' : ' owned') + '"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + (on ? ' <span class="hbadge cur">탑승 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="vc-sub">' + v.sub + '</div></div></div>'
-      + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
-      + '<div class="vc-btns">' + (on ? '<button class="btn gold sm" disabled>✓ 지금 탑승 중</button>' : '<button class="btn mint sm" data-veh-ride="' + v.id + '">' + v.icon + ' 탑승하기</button>') + '</div></div>';
+  const gemVehs = D.vehicles.filter(v=>v.gemOnly);
+  let h = '<div class="look-hero dealer-hero"><div class="lh-nm">🏎️ Y 모터스 탈것 전시장</div><div class="lh-sub">명동 대로변 전시장 · 기본 배달 스쿠터는 무료 보유! 오토바이 · 슈퍼카 · 헬리콥터를 <b>무료 시승</b>해 보고, 마음에 들면 구매하세요.<br>💰 현금 <b>' + U.won(G.cash) + '</b> · 💎 다이아 <b>' + U.fmt(G.gems) + '</b> · 보유 탈것 ' + G.vehicles.length + '/' + D.vehicles.length + '</div></div>';
+  h += '<div class="inv-tabs dealer-tabs" role="tablist">'
+    + '<button class="inv-tab' + (tb === 'show' ? ' on' : '') + '" data-dealer-tab="show" role="tab" aria-selected="' + (tb === 'show') + '">💰 현금 전시장</button>'
+    + '<button class="inv-tab gem' + (tb === 'cash' ? ' on' : '') + '" data-dealer-tab="cash" role="tab" aria-selected="' + (tb === 'cash') + '">💎 캐시 전용 <i>' + gemVehs.length + '</i></button>'
+    + '</div>';
+  if(tb === 'show'){
+    h += '<div class="sec-title">🚗 내 차고 · 탑승할 탈것</div><div class="veh-list">';
+    for(const v of D.vehicles){
+      if(!G.vehicles.includes(v.id)) continue;
+      const on = (cur === v.id) && !G.trial;
+      h += '<div class="veh-card' + (on ? ' using' : ' owned') + (v.gemOnly ? ' cash' : '') + '"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + (v.gemOnly ? ' <span class="cash-badge">💎 캐시 전용</span>' : '') + (on ? ' <span class="hbadge cur">탑승 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="vc-sub">' + v.sub + '</div></div></div>'
+        + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
+        + '<div class="vc-btns">' + (on ? '<button class="btn gold sm" disabled>✓ 지금 탑승 중</button>' : '<button class="btn mint sm" data-veh-ride="' + v.id + '">' + v.icon + ' 탑승하기</button>') + '</div></div>';
+    }
+    h += '</div>';
+    h += '<div class="sec-title">✨ 현금 전시장 · 무료 시승 & 구매</div><div class="veh-list">';
+    for(const v of D.vehicles){
+      if(v.id === 'scooter' || v.gemOnly || G.vehicles.includes(v.id)) continue;
+      const afford = G.cash >= v.price;
+      const trialing = G.trial && G.trial.id === v.id;
+      h += '<div class="veh-card show"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + '</div><div class="vc-sub">' + v.sub + '</div></div><span class="vc-price">' + U.won(v.price) + '</span></div>'
+        + '<div class="vc-desc">' + v.desc + '</div>'
+        + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
+        + '<div class="vc-btns">'
+        + '<button class="btn cyan sm" data-veh-trial="' + v.id + '">' + (trialing ? '🏁 시승 중…' : '🏁 무료 시승 ' + D.vehicleTrialSec + '초') + '</button>'
+        + '<button class="btn buy sm" data-veh-buy="' + v.id + '"' + (afford ? '' : ' disabled') + '>' + (afford ? '💳 구매하기' : U.won(v.price - G.cash) + ' 부족') + '</button>'
+        + '</div></div>';
+    }
+    h += '</div>';
+    h += '<div class="gem-strip"><span>💎 캐시 전용 한정판은 <b>오직 다이아로만</b> 구매할 수 있어요!</span><button class="btn sm gold" data-dealer-tab="cash">💎 캐시 전용 보기</button></div>';
+    h += '<div class="note">💡 구매한 탈것은 <b>🎒 내 보관함 · 🚗 내 차고</b>에서 언제든 갈아탈 수 있어요. 시승은 <b>무료 ' + D.vehicleTrialSec + '초</b>이고, 시승 중에는 구매 전이라 ' + D.vehicleTrialSec + '초가 지나면 자동으로 내 탈것으로 돌아가요.<br>🚁 헬리콥터는 <b>▲상승 / ▼하강</b>(또는 Space / Shift)으로 날아 다니고, 착륙한 뒤 하차! 신호등·지상 차량 충돌도 무시해요.</div>';
+    openSheet('🏎️ Y 모터스 탈것 전시장', h, 'dealer');
+  } else {
+    h += '<div class="gem-notice"><b>💎 캐시 전용 한정판</b> — 일반 현금(₩)으로는 <b>절대 구매할 수 없어요.</b> 오직 <b>💎 다이아</b>로만 구매 가능! 시승은 무료 ' + D.vehicleTrialSec + '초.<br>보유 다이아 <b>💎 ' + U.fmt(G.gems) + '</b> <button class="btn sm gold" data-open-gems="1">💎 충전소</button> <span class="testbadge">테스트 모드 · 실제 결제 없음</span></div>';
+    h += '<div class="veh-list">';
+    for(const v of gemVehs){
+      const owned = G.vehicles.includes(v.id), on = cur === v.id, trialing = G.trial && G.trial.id === v.id;
+      const afford = G.gems >= v.gems;
+      let btns = '';
+      if(on) btns += '<button class="btn gold sm" disabled>✓ 지금 탑승 중</button>';
+      else if(owned) btns += '<button class="btn mint sm" data-veh-ride="' + v.id + '">' + v.icon + ' 타기</button>';
+      else btns += '<button class="btn buy sm gem' + (afford ? '' : ' short') + '" data-veh-buy="' + v.id + '">💎 구매 · ' + U.fmt(v.gems) + ' 다이아</button>';
+      if(!owned) btns += '<button class="btn cyan sm" data-veh-trial="' + v.id + '">' + (trialing ? '🏁 시승 중…' : '🏁 무료 시승 ' + D.vehicleTrialSec + '초') + '</button>';
+      h += '<div class="veh-card cash' + (on ? ' using' : owned ? ' owned' : '') + '"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + ' <span class="cash-badge">💎 캐시 전용</span>' + (on ? ' <span class="hbadge cur">탑승 중</span>' : owned ? ' <span class="hbadge owned">보유</span>' : '') + '</div><div class="vc-sub">' + v.sub + '</div></div><span class="vc-price gem">💎 ' + U.fmt(v.gems) + '</span></div>'
+        + '<div class="vc-desc">' + v.desc + '</div>'
+        + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
+        + '<div class="vc-btns">' + btns + '</div></div>';
+    }
+    h += '</div>';
+    h += '<div class="note">💎 캐시 전용 탈것은 구매 버튼에 <b>💎 구매</b>만 표시되고 <b>현금(₩) 결제 버튼은 없어요.</b> 다이아가 부족하면 <b>💎 충전소</b>(테스트 모드 · 실제 결제 없음)에서 체험 충전하거나, 퀘스트 보상으로 조금씩 모아 보세요!</div>';
+    openSheet('🏎️ Y 모터스 · 💎 캐시 전용', h, 'dealer');
   }
-  h += '</div>';
-  h += '<div class="sec-title">✨ 전시장 · 무료 시승 & 구매</div><div class="veh-list">';
-  for(const v of D.vehicles){
-    if(v.id === 'scooter' || G.vehicles.includes(v.id)) continue;
-    const afford = G.cash >= v.price;
-    const trialing = G.trial && G.trial.id === v.id;
-    h += '<div class="veh-card show"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + '</div><div class="vc-sub">' + v.sub + '</div></div><span class="vc-price">' + U.won(v.price) + '</span></div>'
-      + '<div class="vc-desc">' + v.desc + '</div>'
-      + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
-      + '<div class="vc-btns">'
-      + '<button class="btn cyan sm" data-veh-trial="' + v.id + '">' + (trialing ? '🏁 시승 중…' : '🏁 무료 시승 ' + D.vehicleTrialSec + '초') + '</button>'
-      + '<button class="btn buy sm" data-veh-buy="' + v.id + '"' + (afford ? '' : ' disabled') + '>' + (afford ? '💳 구매하기' : U.won(v.price - G.cash) + ' 부족') + '</button>'
-      + '</div></div>';
-  }
-  h += '</div>';
-  h += '<div class="note">💡 구매한 탈것은 <b>🚗 내 차고</b>에서 언제든 갈아탈 수 있어요. 시승은 <b>무료 ' + D.vehicleTrialSec + '초</b>이고, 시승 중에는 구매 전이라 ' + D.vehicleTrialSec + '초가 지나면 자동으로 내 탈것으로 돌아가요.<br>🚁 헬리콥터는 <b>▲상승 / ▼하강</b>(또는 Space / Shift)으로 날아 다니고, 착륙한 뒤 하차! 신호등·지상 차량 충돌도 무시해요.</div>';
-  openSheet('🏎️ Y 모터스 탈것 전시장', h, 'dealer');
 }
 function buyVehicle(id){
   const v = vehById(id); if(!v || v.id === 'scooter') return;
   if(G.vehicles.includes(id)){ setVehicle(id); return; }
+  if(v.gemOnly){
+    // 💎 캐시 전용 한정판 — 현금으로는 절대 구매 불가, 오직 다이아로만!
+    if(G.gems < v.gems){
+      toast('💎 다이아가 부족해요! (보유 💎 ' + U.fmt(G.gems) + ' / 필요 💎 ' + U.fmt(v.gems) + ')<br><small>충전소에서 체험 충전(테스트 모드)으로 채울 수 있어요</small>', 'warn', 2800);
+      SR.Audio.sfx('err');
+      return;
+    }
+    G.gems -= v.gems; G.stats.gemSpent = (G.stats.gemSpent || 0) + v.gems;
+    G.vehicles.push(id); G.vehicle = id;
+    if(G.trial && G.trial.id === id) G.trial = null;
+    renderTrialBar(); refreshLooks(); syncVehicleVisual(); saveProfile(); updateHUD();
+    SR.Audio.sfx('buy'); SR.Audio.sfx('chime');
+    toast('🎉 <b>' + v.name + '</b> 💎 구매 완료! 캐시 전용 한정판이 내 차고에 들어왔어요', 'gold', 3400);
+    if(G.mode === 'drive'){ G.speed = 0; G.alt = 0; G.vSpeed = 0; }
+    if(G.sheetId === 'dealer') openDealer('cash');
+    return;
+  }
   if(G.cash < v.price){ toast('💸 현금이 부족해요! <b>🏁 무료 시승</b>으로 먼저 체험해 보세요', 'warn'); SR.Audio.sfx('err'); return; }
   G.cash -= v.price; G.vehicles.push(id); G.vehicle = id;
   if(G.trial && G.trial.id === id) G.trial = null;
@@ -1332,9 +1400,252 @@ function renderTrialBar(){
   if(!G.trial || !G.started){ bar.classList.add('hidden'); return; }
   const v = vehById(G.trial.id); if(!v){ bar.classList.add('hidden'); return; }
   $('trialName').textContent = v.icon + ' ' + v.name;
-  $('trialPrice').textContent = U.won(v.price);
+  const tb = $('trialBuy');
+  if(tb) tb.innerHTML = v.gemOnly ? ('💎 구매하기 · <b id="trialPrice">💎 ' + U.fmt(v.gems) + '</b>') : ('💳 구매하기 · <b id="trialPrice">' + U.won(v.price) + '</b>');
   $('trialTime').textContent = Math.max(0, Math.ceil(G.trial.t)) + '초';
   bar.classList.toggle('hidden', G.mode === 'interior');
+}
+
+/* ============ 💎 다이아 충전소 (테스트 모드 — 실제 결제 PG 미연동) ============ */
+function openGemShop(){
+  if(!G.started) return;
+  if(G.sheetId && G.sheetId !== 'gemshop') G.gemShopBack = G.sheetId;
+  SR.Audio.sfx('tap');
+  const gemVehs = D.vehicles.filter(v=>v.gemOnly);
+  let h = '<div class="look-hero gem-hero"><div class="lh-nm">💎 다이아 충전소 <span class="testbadge">테스트 모드</span></div>'
+    + '<div class="lh-sub">보유 다이아 <b>💎 ' + U.fmt(G.gems) + '</b>' + (G.gemWelcome ? ' · 🎁 웰컴 체험 100💎 지급됨' : '') + '<br>' + D.gemNotice + '</div></div>';
+  h += '<div class="gem-notice">⚠️ <b>실제 결제(PG)는 아직 연동되지 않았어요.</b><br>토스 · 애플페이 · 구글플레이 인앱결제는 <b>앱스토어·플레이스토어 출시 후 연동 예정</b>이에요. 지금은 <b>체험용 테스트 충전만</b> 가능하고 <b>실제 돈은 전혀 청구되지 않아요.</b></div>';
+  h += '<div class="sec-title">🧪 체험용 충전 (무료 · 실제 결제 아님)</div><div class="gem-packs">';
+  for(const pk of D.gemPacks){
+    h += '<button class="gem-pack" data-gem-pack="' + pk.gems + '"><span class="gp-ico">💎</span><span class="gp-tx"><b>+' + pk.gems + ' 다이아</b><i>' + pk.note + ' · ₩0 (테스트)</i></span><span class="gp-go">체험 충전</span></button>';
+  }
+  h += '</div>';
+  h += '<div class="sec-title">💎 캐시 전용 한정판</div><div class="inv-grid">';
+  for(const v of gemVehs){
+    h += '<div class="inv-card gem"><div class="ic-card-top"><span class="ic-emoji">' + v.icon + '</span><span class="ic-name">' + v.name + '</span></div>'
+      + '<div class="ic-sub">' + v.sub + '</div><div class="ic-row"><b class="ic-price gem">💎 ' + U.fmt(v.gems) + '</b><button class="btn sm gold" data-inv-goto="dealer-cash">전시장 가기</button></div></div>';
+  }
+  h += '</div>';
+  h += '<div class="note">💡 다이아는 퀘스트 보상을 받을 때도 조금씩 모을 수 있어요. 캐시 전용 탈것은 <b>현금(₩)으로는 절대 구매할 수 없고 오직 💎 다이아로만</b> 구매돼요.<br>실제 스토어 출시 후에는 인앱결제 영수증 검증·서버 잔액 관리가 붙을 예정이에요.</div>';
+  if(G.gemShopBack) h += '<div class="h-more" style="margin-top:8px"><button class="btn ghost" data-gem-back="1">↩ 이전 화면으로</button></div>';
+  openSheet('💎 다이아 충전소', h, 'gemshop');
+}
+function chargeGemTest(amount){
+  if(amount !== 100 && amount !== 500) return;
+  G.gems += amount; G.stats.gemTestCharged = (G.stats.gemTestCharged || 0) + amount;
+  saveProfile(); updateHUD(); SR.Audio.sfx('cash');
+  toast('🧪 <b>체험용 +' + amount + '💎</b> 충전 완료! <small>(테스트 모드 · 실제 결제 없음)</small>', 'gold', 2400);
+  if(G.sheetId === 'gemshop') openGemShop(); else if(G.sheetId === 'inventory') openInventory(); else if(G.sheetId === 'dealer') openDealer();
+}
+
+/* ============ 🎒 내 보관함 (차고 · 옷장 · 가구 · 내 집) ============ */
+function invOutfitCount(){ return G.owned.filter(id=>D.outfits.some(o=>o.id===id)).length; }
+function invTabBtn(id, icon, label, n){
+  const on = G.invTab === id;
+  return '<button class="inv-tab' + (on ? ' on' : '') + '" data-inv-tab="' + id + '" role="tab" aria-selected="' + on + '"><span>' + icon + '</span>' + label + '<i>' + n + '</i></button>';
+}
+function invGarageHtml(){
+  const cur = activeVehId();
+  let h = '<div class="sec-title">🚗 보유 탈것 · ' + G.vehicles.length + '대</div><div class="veh-list">';
+  for(const v of D.vehicles){
+    if(!G.vehicles.includes(v.id)) continue;
+    const on = (cur === v.id) && !G.trial;
+    h += '<div class="veh-card' + (on ? ' using' : ' owned') + (v.gemOnly ? ' cash' : '') + '">'
+      + '<div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name
+      + (v.gemOnly ? ' <span class="cash-badge">💎 캐시 전용</span>' : '')
+      + (on ? ' <span class="hbadge cur">탑승 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="vc-sub">' + v.sub + '</div></div></div>'
+      + '<div class="vc-spec">' + vehSpecHtml(v) + '</div>'
+      + '<div class="vc-btns">' + (on ? '<button class="btn gold sm" disabled>✓ 지금 타고 있어요</button>' : '<button class="btn mint sm" data-inv-ride="' + v.id + '">' + v.icon + ' 타기 · 꺼내기</button>') + '</div></div>';
+  }
+  h += '</div>';
+  const un = D.vehicles.filter(v=>v.id !== 'scooter' && !G.vehicles.includes(v.id));
+  if(un.length){
+    h += '<div class="sec-title">🛒 아직 없는 탈것 · 미보유</div><div class="veh-list">';
+    for(const v of un){
+      h += '<div class="veh-card show' + (v.gemOnly ? ' cash' : '') + '"><div class="vc-top"><span class="vc-ic">' + v.icon + '</span><div class="vc-tt"><div class="vc-nm">' + v.name + (v.gemOnly ? ' <span class="cash-badge">💎 캐시 전용</span>' : '') + '</div><div class="vc-sub">' + v.sub + '</div></div><span class="vc-price' + (v.gemOnly ? ' gem' : '') + '">' + (v.gemOnly ? '💎 ' + U.fmt(v.gems) : U.won(v.price)) + '</span></div>'
+        + '<div class="vc-btns"><button class="btn ghost sm" data-inv-goto="' + (v.gemOnly ? 'dealer-cash' : 'dealer-show') + '">🏎️ 전시장 가기</button></div></div>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="note">💡 <b>타기 · 꺼내기</b>를 누르면 바로 그 탈것으로 탑승해요. 💎 캐시 전용 한정판은 <b>오직 다이아로만</b> 구매할 수 있어요.</div>';
+  return h;
+}
+function invClosetHtml(){
+  const catLabel = {jacket:'자켓', pants:'팬츠', helmet:'헬멧'};
+  let h = '<div class="sec-title">👕 의상 · 보유 의상 착용/해제</div>';
+  for(const cat of ['jacket','pants','helmet']){
+    const base = D.defaultOutfit[cat];
+    const list = [{id:base.id, name:base.name, desc:'기본 지급', color:base.color, cat:cat, base:true}].concat(D.outfits.filter(o=>o.cat === cat && G.owned.includes(o.id)));
+    for(const it of list){
+      const wore = G.outfit[cat] && G.outfit[cat].id === it.id;
+      h += '<div class="order-row inv-row' + (wore ? ' using' : '') + '"><span class="ic-big"><span class="sw" style="background:' + it.color + '"></span></span><span class="ib"><span class="nm">' + it.name + (it.base ? ' <span class="hbadge owned">기본</span>' : '') + '</span><span class="sub">' + catLabel[cat] + ' · ' + it.desc + '</span></span>'
+        + (wore ? (it.base ? '<span class="inv-state">착용 중</span>' : '<button class="btn ghost sm" data-inv-unequip="' + cat + '">해제</button>')
+                : '<button class="btn cyan sm" data-inv-wear="' + it.id + '">착용</button>') + '</div>';
+    }
+  }
+  h += '<div class="sec-title">✨ 내 코스메틱 · 인형뽑기 경품</div>';
+  if(!G.cosmetics.length) h += '<div class="empty-line">아직 보유한 코스메틱이 없어요.</div>';
+  else for(const c of D.cosmetics.filter(c=>G.cosmetics.includes(c.id))){
+    const on = G.cosmetic === c.id;
+    h += '<div class="order-row inv-row' + (on ? ' using' : '') + '"><span class="ic-big">' + c.icon + '</span><span class="ib"><span class="nm">' + c.name + '</span><span class="sub">' + c.desc + '</span></span>'
+      + '<button class="btn ' + (on ? 'ghost' : 'cyan') + ' sm" data-inv-cos="' + c.id + '">' + (on ? '해제' : '착용') + '</button></div>';
+  }
+  const unOutfits = D.outfits.filter(o=>!G.owned.includes(o.id));
+  if(unOutfits.length){
+    h += '<div class="sec-title">🛒 아직 없는 의상 · 미보유 (' + unOutfits.length + '벌)</div><div class="inv-grid">';
+    for(const it of unOutfits){
+      h += '<div class="inv-card"><div class="ic-card-top"><span class="ic-swatch" style="background:' + it.color + '"></span><span class="ic-name">' + it.name + '</span></div>'
+        + '<div class="ic-sub">' + catLabel[it.cat] + ' · ' + it.desc + '</div>'
+        + '<div class="ic-row"><b class="ic-price">' + U.won(it.price) + '</b><button class="btn sm cyan" data-inv-goto="dept-' + it.floor + '">🏬 백화점 가기</button></div></div>';
+    }
+    h += '</div>';
+  }
+  const unCos = D.cosmetics.filter(c=>!G.cosmetics.includes(c.id));
+  if(unCos.length){
+    h += '<div class="sec-title">🧸 아직 없는 코스메틱 · 미보유</div><div class="inv-grid">';
+    for(const c of unCos){
+      h += '<div class="inv-card"><div class="ic-card-top"><span class="ic-emoji">' + c.icon + '</span><span class="ic-name">' + c.name + '</span></div>'
+        + '<div class="ic-sub">' + c.desc + '</div><div class="ic-row"><b class="ic-price">인형뽑기 경품</b><button class="btn sm gold" data-inv-goto="arcade">🎮 인형뽑기</button></div></div>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="note">💡 <b>착용</b>을 누르면 3D 캐릭터·거울에 바로 반영되고, <b>해제</b>를 누르면 기본 아이템으로 돌아가요. 미보유 의상은 <b>🏬 백화점 가기</b>로 해당 층 매장에 바로 입장해요.</div>';
+  return h;
+}
+function invFurnHtml(){
+  const placed = Array.isArray(G.furnPlaced) ? G.furnPlaced : G.furniture.slice();
+  const curHome = G.homes.includes(G.homeId) ? G.homeId : (G.homes[0] || null);
+  const homeName = curHome ? ((D.homes.find(x=>x.id===curHome) || {}).name || '내 집') : '';
+  let h = '';
+  if(curHome) h += '<div class="inv-cta"><button class="btn gold big" data-inv-enter="' + curHome + '">🏠 ' + homeName + '으로 이동</button></div>';
+  else h += '<div class="inv-cta"><button class="btn cyan big" data-inv-goto="homes">🏢 내 집 마련 · 한빛부동산 가기</button></div>';
+  h += '<div class="sec-title">🛋️ 보유 가구 · ' + G.furniture.length + '개 (배치 ' + G.furniture.filter(f=>placed.includes(f)).length + ')</div>';
+  if(!G.furniture.length) h += '<div class="empty-line">아직 보유한 가구가 없어요. 8F 오락실 인형뽑기에서 가구를 뽑아 보세요!</div>';
+  else {
+    h += '<div class="inv-grid">';
+    for(const fid of G.furniture){
+      const f = D.furniture.find(x=>x.id === fid); if(!f) continue;
+      const on = placed.includes(fid);
+      h += '<div class="inv-card' + (on ? ' on' : '') + '"><div class="ic-card-top"><span class="ic-emoji">' + f.icon + '</span><span class="ic-name">' + f.name + '</span>' + (on ? '<span class="hbadge cur">배치됨</span>' : '<span class="hbadge no">보관 중</span>') + '</div>'
+        + '<div class="ic-sub">' + f.desc + '</div>'
+        + '<div class="ic-row"><button class="btn ' + (on ? 'ghost' : 'mint') + ' sm" data-inv-furn="' + f.id + '">' + (on ? '집에서 치우기' : '집에 배치하기') + '</button></div></div>';
+    }
+    h += '</div>';
+  }
+  const unFur = D.furniture.filter(f=>!G.furniture.includes(f.id));
+  if(unFur.length){
+    h += '<div class="sec-title">🧸 아직 없는 가구 · 미보유</div><div class="inv-grid">';
+    for(const f of unFur){
+      h += '<div class="inv-card"><div class="ic-card-top"><span class="ic-emoji">' + f.icon + '</span><span class="ic-name">' + f.name + '</span></div>'
+        + '<div class="ic-sub">' + f.desc + '</div><div class="ic-row"><b class="ic-price">인형뽑기 경품</b><button class="btn sm gold" data-inv-goto="arcade">🎮 인형뽑기</button></div></div>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="note">💡 <b>집에 배치하기</b>를 누르면 내 집 3D 인테리어에 실제로 놓이고, <b>집에서 치우기</b>는 보관함으로 되돌리는 거예요. 가구는 언제든 다시 배치할 수 있어요.</div>';
+  return h;
+}
+function invHomeHtml(){
+  const owned = D.homes.filter(hm=>G.homes.includes(hm.id));
+  let h = '';
+  if(!owned.length){
+    h += '<div class="look-hero inv-sub-hero"><div class="lh-nm">🏠 아직 내 집이 없어요</div><div class="lh-sub">한빛부동산에서 고시원부터 성수 트리마제 펜트하우스까지 구매할 수 있어요.</div></div>'
+      + '<button class="btn cyan big" data-inv-goto="homes">🏢 한빛부동산 가기 · 매물 보기</button>';
+  } else {
+    const curId = G.homes.includes(G.homeId) ? G.homeId : G.homes[0];
+    const ch = D.homes.find(x=>x.id === curId) || owned[0];
+    h += '<div class="inv-cta"><button class="btn gold big" data-inv-enter="' + curId + '">🏠 ' + ch.ic + ' ' + ch.name + '으로 이동</button></div>';
+    h += '<div class="sec-title">🏠 보유한 집 · ' + owned.length + '/' + D.homes.length + '채</div>';
+    for(const hm of owned){
+      const cur = hm.id === G.homeId;
+      const desc = hm.spec.split('·').slice(1).join('·').trim() || hm.spec;
+      h += '<div class="home-card' + (cur ? ' current' : ' owned') + '" style="margin-bottom:8px"><div class="h-top"><span class="h-ic">' + hm.ic + '</span><div style="flex:1;min-width:0"><div class="h-nm">' + hm.name + (cur ? ' <span class="hbadge cur">거주 중</span>' : ' <span class="hbadge owned">보유</span>') + '</div><div class="h-spec">' + hm.pyeong + ' · ' + desc + '</div></div><div class="h-price">' + hm.pyeong + '</div></div>'
+        + '<div class="h-btns"><button class="btn ' + (cur ? 'gold' : 'mint') + '" data-inv-enter="' + hm.id + '">🏠 내 집 이동</button>' + (cur ? '' : '<button class="btn ghost" data-home-set="' + hm.id + '">거주지로 설정</button>') + '</div></div>';
+    }
+  }
+  const un = D.homes.filter(hm=>!G.homes.includes(hm.id));
+  if(un.length){
+    h += '<div class="sec-title">🛒 아직 없는 집 · 미보유</div><div class="inv-grid">';
+    for(const hm of un){
+      h += '<div class="inv-card"><div class="ic-card-top"><span class="ic-emoji">' + hm.ic + '</span><span class="ic-name">' + hm.name + '</span></div>'
+        + '<div class="ic-sub">' + hm.pyeong + ' · ' + hm.view + '</div><div class="ic-row"><b class="ic-price">' + U.won(hm.price) + '</b><button class="btn sm cyan" data-inv-goto="homes">🏢 부동산 가기</button></div></div>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="note">💡 내 집에 들어가면 침대에서 휴식(기력 100 회복)하고 거울로 내 얼굴·옷을 확인할 수 있어요. 보유 가구는 <b>🛋️ 내 가구</b> 탭에서 배치/치우기를 바꿀 수 있어요.</div>';
+  return h;
+}
+function openInventory(tab){
+  if(!G.started) return;
+  if(tab === 'garage' || tab === 'closet' || tab === 'furn' || tab === 'home') G.invTab = tab;
+  if(!G.invTab) G.invTab = 'garage';
+  SR.Audio.sfx('tap');
+  const tb = G.invTab;
+  let h = '<div class="look-hero inv-hero"><div class="lh-nm">🎒 내 보관함</div><div class="lh-sub">내 차고 · 옷장 · 가구 · 집을 한곳에서! 💰 <b>' + U.won(G.cash) + '</b> · 💎 <b>' + U.fmt(G.gems) + '</b> <button class="gem-inline" data-open-gems="1">💎 충전소</button><br>보유 탈것 ' + G.vehicles.length + '대 · 의상 ' + invOutfitCount() + '벌 · 코스메틱 ' + G.cosmetics.length + ' · 가구 ' + G.furniture.length + ' · 집 ' + G.homes.length + '채</div></div>';
+  h += '<div class="inv-tabs" role="tablist">'
+    + invTabBtn('garage', '🚗', '내 차고', G.vehicles.length)
+    + invTabBtn('closet', '👕', '내 옷장', invOutfitCount() + G.cosmetics.length)
+    + invTabBtn('furn', '🛋️', '내 가구', G.furniture.length)
+    + invTabBtn('home', '🏠', '내 집', G.homes.length) + '</div>';
+  h += '<div class="inv-panel inv-panel-' + tb + '">' + (tb === 'closet' ? invClosetHtml() : tb === 'furn' ? invFurnHtml() : tb === 'home' ? invHomeHtml() : invGarageHtml()) + '</div>';
+  openSheet('🎒 내 보관함', h, 'inventory');
+  $('sheetBody').scrollTop = 0;
+}
+function wearOutfitInv(id){
+  let it = D.outfits.find(o=>o.id === id), item = null, cat = null;
+  if(it){
+    if(!G.owned.includes(id)) return;
+    item = {id:it.id, name:it.name, color:it.color, style:it.style, price:it.price}; cat = it.cat;
+  } else {
+    for(const c of ['jacket','pants','helmet']){
+      const b = D.defaultOutfit[c];
+      if(b.id === id){ it = b; item = {id:b.id, name:b.name, color:b.color, style:b.style, price:b.price}; cat = c; break; }
+    }
+  }
+  if(!it || !item || !cat) return;
+  if(G.tryon && G.tryon.items) delete G.tryon.items[cat];
+  cleanupTryon();
+  G.outfit[cat] = item;
+  refreshLooks(); saveProfile(); SR.Audio.sfx('ok');
+  toast('👕 <b>' + it.name + '</b> 착용!', 'good', 1800);
+  openInventory();
+}
+function unequipOutfitInv(cat){
+  const b = D.defaultOutfit[cat]; if(!b) return;
+  if(G.outfit[cat] && G.outfit[cat].id === b.id) return;
+  if(G.tryon && G.tryon.items) delete G.tryon.items[cat];
+  cleanupTryon();
+  G.outfit[cat] = {id:b.id, name:b.name, color:b.color, style:b.style, price:b.price};
+  refreshLooks(); saveProfile(); SR.Audio.sfx('tap');
+  toast('👕 <b>' + b.name + '</b> 해제 · 기본 아이템으로 돌아왔어요', null, 2000);
+  openInventory();
+}
+function toggleFurniturePlace(id){
+  const f = D.furniture.find(x=>x.id === id); if(!f || !G.furniture.includes(id)) return;
+  if(!Array.isArray(G.furnPlaced)) G.furnPlaced = G.furniture.slice();
+  const i = G.furnPlaced.indexOf(id);
+  if(i >= 0){ G.furnPlaced.splice(i, 1); toast('🛋️ <b>' + f.name + '</b> 집에서 치웠어요 (보관 중)', null, 2000); }
+  else { G.furnPlaced.push(id); toast('🛋️ <b>' + f.name + '</b> 집에 배치했어요!' + (G.homes.length ? '' : ' <small>집을 사면 바로 보여요</small>'), 'good', 2400); }
+  saveProfile(); if(I.refreshFurniture) I.refreshFurniture(); SR.Audio.sfx('ok');
+  openInventory();
+}
+function quickDeptFloor(fl){
+  fl = String(fl);
+  if(!D.floors[fl]) return;
+  closeSheet();
+  if(!G.started || G.fading) return;
+  SR.Audio.sfx('warp');
+  if(G.mode === 'interior' && I.active && I.active.type === 'dept'){ if(I.active.floor === fl) return; goFloor(fl); return; }
+  if(G.mode === 'interior') exitInterior();
+  G.speed = 0; G.lastPortal = D.portals.find(p=>p.id === 'dept');
+  enterInteriorCommon(I.show('dept:' + fl));
+  toast('🏬 신명백화점 ' + D.floors[fl].label + ' ' + D.floors[fl].name + ' 도착!', 'gold', 2200);
+}
+function invGoto(key){
+  if(key === 'dealer-cash'){ openDealer('cash'); return; }
+  if(key === 'dealer-show'){ openDealer('show'); return; }
+  if(key === 'arcade'){ closeSheet(); quickArcade(); return; }
+  if(key === 'homes'){ SR.Audio.sfx('tap'); openHomes(); return; }
+  if(key && key.indexOf('dept-') === 0){ quickDeptFloor(key.slice(5)); return; }
 }
 
 function consumeItem(kind, id){
@@ -1726,7 +2037,7 @@ function dismount(){
   if(G.mode !== 'drive') return;
   G.handleView = false; $('bHandle').classList.remove('on'); setHandleBtn(false);
   const vid = activeVehId();
-  if(vid === 'heli'){
+  if(vehKind(vid) === 'heli'){
     const sY = surfY(G.pos.x, G.pos.z);
     if(G.alt > sY + 0.45){ toast('🛬 먼저 <b>▼ 하강</b>으로 착륙한 뒤 하차하세요!', null, 1700); return; }
     if(sY > 0.5){ toast('🏙 옥상에는 내릴 수 없어요. 지상(바닥)에 착륙한 뒤 하차하세요', null, 2200); return; }
@@ -1757,14 +2068,14 @@ function mountIfNear(){
   G.alt = 0; G.vSpeed = 0;
   charG.visible = false;
   chase.init = false; chase.yaw = G.pos.yaw; orbit.yaw = 0;
-  const vid = activeVehId(), v = vehById(vid);
+  const vid = activeVehId(), v = vehById(vid), vkind = (v && v.kind) || 'scooter';
   $('bAction').textContent = '🅿️ 하차';
   $('bAccel').classList.remove('hidden'); $('bBrake').classList.remove('hidden');
-  $('bUp').classList.toggle('hidden', vid !== 'heli'); $('bDown').classList.toggle('hidden', vid !== 'heli');
+  $('bUp').classList.toggle('hidden', vkind !== 'heli'); $('bDown').classList.toggle('hidden', vkind !== 'heli');
   $('bInterior').classList.add('hidden');
   syncVehicleVisual();
   SR.Audio.sfx('ok');
-  toast((v ? v.icon : '🛵') + ' <b>' + (v ? v.name : '탑승') + '</b> 탑승! ' + (vid === 'heli' ? '▲상승 ▼하강으로 날아 보세요' : '안전운전하세요'), null, 1900);
+  toast((v ? v.icon : '🛵') + ' <b>' + (v ? v.name : '탑승') + '</b> 탑승! ' + (vkind === 'heli' ? '▲상승 ▼하강으로 날아 보세요' : '안전운전하세요'), null, 1900);
   saveProfile();
 }
 
@@ -1812,15 +2123,16 @@ function surfY(x, z){
 }
 function updateDrive(dt, t){
   const vid = activeVehId();
-  if(vid === 'heli') return updateFlight(dt, t);
   const V = vehById(vid) || D.vehicles[0];
+  const kind = V.kind || 'scooter';
+  if(kind === 'heli') return updateFlight(dt, t);
   const vg = activeVeh();
   const ax = moveAxes();
   const k = input.keys;
   const throttle = clamp(Math.max(ax.y, 0) + (input.accel?1:0) + (k.Space?0:0), 0, 1);
   const braking = input.brake || (k.KeyS && !k.KeyW) || k.Space ? 1 : 0;
   const steer = clamp(ax.x, -1, 1);
-  const baseMax = vid === 'scooter' ? D.scooterLevels[G.scooterLv-1].max : V.max;
+  const baseMax = kind === 'scooter' ? D.scooterLevels[G.scooterLv-1].max : V.max;
   const accelRate = V.accel || 9.0, brakeRate = V.brake || 19, turnRate = V.turn || 2.0;
   let maxS = baseMax * (G.buffs.cine > 0 ? 1.10 : 1) * (G.buffs.rest > 0 ? 1.05 : 1);
   if(G.hunger <= 0) maxS *= 0.85;
@@ -1829,7 +2141,7 @@ function updateDrive(dt, t){
   if(throttle > 0) G.speed += accelRate * throttle * dt;
   if(braking) G.speed -= brakeRate * dt;
   // drag
-  G.speed -= G.speed * (vid === 'scooter' ? 0.5 : 0.42) * dt;
+  G.speed -= G.speed * (kind === 'scooter' ? 0.5 : 0.42) * dt;
   if(throttle <= 0 && !braking){
     const dec = Math.min(Math.abs(G.speed), 2.4 * dt);
     G.speed -= Math.sign(G.speed) * dec;
@@ -1837,8 +2149,8 @@ function updateDrive(dt, t){
   G.speed = clamp(G.speed, -3.5, maxS);
   if(Math.abs(G.speed) < 0.02) G.speed = 0;
 
-  const ratio = clamp(Math.abs(G.speed) / (vid === 'super' ? 40 : vid === 'bike' ? 24 : 14), 0, 1.4);
-  const turn = turnRate * clamp(Math.abs(G.speed) / (vid === 'super' ? 8.5 : 5.5), 0, 1) * Math.sign(G.speed || 1);
+  const ratio = clamp(Math.abs(G.speed) / (kind === 'super' ? 40 : kind === 'bike' ? 24 : 14), 0, 1.4);
+  const turn = turnRate * clamp(Math.abs(G.speed) / (kind === 'super' ? 8.5 : 5.5), 0, 1) * Math.sign(G.speed || 1);
   G.pos.yaw -= steer * turn * dt;
   scooterSteerVisual = U.damp(scooterSteerVisual, steer, 8, dt);
 
@@ -1892,11 +2204,11 @@ function updateDrive(dt, t){
 
   // 시각 반영 (코너링 틸트 · 가감속 피치 · 핸들 꺾임 · 브레이크등 · 배기 불꽃)
   const gy = groundY(G.pos.x, G.pos.z);
-  for(const kk in VROOT) if(kk !== vid) VROOT[kk].visible = false;
+  for(const kk in VROOT) if(kk !== kind) VROOT[kk].visible = false;
   vg.visible = true;
   vg.position.set(G.pos.x, gy, G.pos.z);
   vg.rotation.y = G.pos.yaw;
-  const lean = scooterSteerVisual * (vid === 'super' ? 0.14 : 0.36) * clamp(Math.abs(G.speed)/11, 0, 1);
+  const lean = scooterSteerVisual * (kind === 'super' ? 0.14 : 0.36) * clamp(Math.abs(G.speed)/11, 0, 1);
   vg.rotation.z = lean;
   const accel = (G.speed - scooterPrevSpeed) / Math.max(dt, 0.001); scooterPrevSpeed = G.speed;
   vg.rotation.x = U.damp(vg.rotation.x, clamp(-accel * 0.0045, -0.05, 0.055), 7, dt);
@@ -1923,8 +2235,10 @@ function updateDrive(dt, t){
   charG.visible = false;
 
   // 📱 핸들 거치대: 3인칭은 라이더 표시, 핸들 뷰(1인칭)는 라이더 몸 숨김 + 폰 발광 숨쉬기
-  const twoWheel = (vid === 'scooter' || vid === 'bike');
-  if(refs.riderGroup) refs.riderGroup.visible = !(twoWheel && G.handleView);
+  const twoWheel = (kind === 'scooter' || kind === 'bike');
+  const refs2 = vg.userData.refs;
+  if(refs2.riderGroup) refs2.riderGroup.visible = !(twoWheel && G.handleView);
+  if(refs2.rMirrorParts) for(const rm of refs2.rMirrorParts) rm.visible = !(kind === 'scooter' && G.handleView);
   if(refs.phoneMount && refs.phoneMount.userData.phone){
     refs.phoneMount.userData.phone.halo.material.opacity = 0.26 + 0.12 * Math.sin(t*3.1);
   }
@@ -1932,13 +2246,13 @@ function updateDrive(dt, t){
   setHandleBtn(twoWheel);
 
   // 추격 카메라 (GTA 시네마틱) 또는 📱 핸들 뷰(1인칭 — 거치대 폰 지도 + 서울 야경)
-  const ratioN = clamp(Math.abs(G.speed) / (vid === 'super' ? 42 : vid === 'bike' ? 28 : 24), 0, 1.25);
+  const ratioN = clamp(Math.abs(G.speed) / (kind === 'super' ? 42 : kind === 'bike' ? 28 : 24), 0, 1.25);
   if(Math.abs(G.speed) > 0.8 && (nowT - orbit.lastDrag) > 0.7) orbit.yaw = U.dampAngle(orbit.yaw, 0, 3.0, dt);
   else if(Math.abs(G.speed) < 0.4 && (nowT - orbit.lastDrag) > 12) orbit.yaw = U.dampAngle(orbit.yaw, 0, 0.7, dt);
-  const targetFov = 60 + ratioN*(vid === 'super' ? 20 : 16) + (braking ? 1.5 : 0);
+  const targetFov = 60 + ratioN*(kind === 'super' ? 20 : 16) + (braking ? 1.5 : 0);
   if(twoWheel && G.handleView){
-    const eyeY = 1.84, eyeZ = vid === 'bike' ? 0.0 : -0.06;
-    const yawOff = vid === 'bike' ? 0.40 : 0.28, pit = vid === 'bike' ? 1.9 : 0.6;
+    const eyeY = 1.84, eyeZ = kind === 'bike' ? 0.0 : -0.06;
+    const yawOff = kind === 'bike' ? 0.40 : 0.28, pit = kind === 'bike' ? 1.9 : 0.6;
     const lookYaw = G.pos.yaw + orbit.yaw + yawOff;
     const ex = G.pos.x + Math.sin(G.pos.yaw)*eyeZ, ez = G.pos.z + Math.cos(G.pos.yaw)*eyeZ;
     cam.position.set(ex, gy + eyeY, ez);
@@ -1948,14 +2262,14 @@ function updateDrive(dt, t){
     chase.init = false; chase.x = cam.position.x; chase.y = cam.position.y; chase.z = cam.position.z;
   } else {
     const camAng = G.pos.yaw + Math.PI + orbit.yaw;
-    const dist = (vid === 'super' ? 7.4 : vid === 'bike' ? 5.6 : 6.0) + ratioN*1.3, height = (vid === 'super' ? 3.15 : vid === 'bike' ? 2.74 : 2.92) + ratioN*0.42;
+    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.6 : 6.0) + ratioN*1.3, height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.74 : 2.92) + ratioN*0.42;
     const tx = G.pos.x + Math.sin(camAng)*dist, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist;
     if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
     chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
     cam.position.set(chase.x, chase.y, chase.z);
     const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
     const lookAhead = 2.4*orbK + 0.3;
-    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, vid === 'super' ? 0.9 : 1.52, 1-orbK) + (vid === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : 1.52, 1-orbK) + (kind === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
     cam.rotateZ(-scooterSteerVisual * 0.055 * clamp(Math.abs(G.speed)/14, 0, 1));
     cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
   }
@@ -1964,9 +2278,9 @@ function updateDrive(dt, t){
   SR.Audio.engine(ratio, true, vid);
   G.popCool -= dt;
   if(G.popCool <= 0 && throttle > 0.6 && Math.abs(G.speed) > 2){
-    if(vid === 'super' && G.speed > 12){ SR.Audio.pop(); G.popCool = 0.42 + Math.random()*0.45; }
-    else if(vid === 'bike' && G.speed > 6){ SR.Audio.puff('bike'); G.popCool = 0.3 + Math.random()*0.4; }
-    else if(vid === 'scooter' && G.speed > 2){ SR.Audio.puff('scooter'); G.popCool = 0.26 + Math.random()*0.3; }
+    if(kind === 'super' && G.speed > 12){ SR.Audio.pop(); G.popCool = 0.42 + Math.random()*0.45; }
+    else if(kind === 'bike' && G.speed > 6){ SR.Audio.puff('bike'); G.popCool = 0.3 + Math.random()*0.4; }
+    else if(kind === 'scooter' && G.speed > 2){ SR.Audio.puff('scooter'); G.popCool = 0.26 + Math.random()*0.3; }
   }
 
   // 버튼/프롬프트
@@ -1977,7 +2291,7 @@ function updateDrive(dt, t){
 
 /* ============ 헬리콥터 비행 (▲상승 / ▼하강) ============ */
 function updateFlight(dt, t){
-  const vg = heli, V = vehById('heli'), refs = vg.userData.refs;
+  const vg = heli, V = vehById(activeVehId()) || vehById('heli'), refs = vg.userData.refs;
   const ax = moveAxes();
   const k = input.keys;
   const throttle = clamp(Math.max(ax.y, 0) + (input.accel?1:0), 0, 1);
@@ -2236,6 +2550,8 @@ function setupUI(){
   $('radarBtn').addEventListener('click', openNavSheet);
   $('bStocks').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openStocks(); });
   $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openElevator(); });
+  if($('bInv')) $('bInv').addEventListener('click', ()=>{ SR.Audio.unlock(); openInventory(); });
+  if($('bGems')) $('bGems').addEventListener('click', ()=>{ SR.Audio.unlock(); openGemShop(); });
   if($('bHandle')) $('bHandle').addEventListener('click', toggleHandleView);
   if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); openSettings(); });
   if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); openQuests(); });
@@ -2308,6 +2624,19 @@ function setupUI(){
   // 시트 클릭 위임
   $('sheetBody').addEventListener('click', e=>{
     const t = e.target;
+    // 🎒 내 보관함 · 💎 다이아/캐시 전용 · 전시장 탭
+    const dtab = t.closest('[data-dealer-tab]'); if(dtab){ openDealer(dtab.dataset.dealerTab); return; }
+    const itab = t.closest('[data-inv-tab]'); if(itab){ openInventory(itab.dataset.invTab); return; }
+    const gop = t.closest('[data-open-gems]'); if(gop){ openGemShop(); return; }
+    const gpk = t.closest('[data-gem-pack]'); if(gpk){ chargeGemTest(parseInt(gpk.dataset.gemPack, 10)); return; }
+    const gbak = t.closest('[data-gem-back]'); if(gbak){ const bk = G.gemShopBack; G.gemShopBack = null; if(bk === 'dealer') openDealer(); else if(bk === 'inventory') openInventory(); else closeSheet(); return; }
+    const ird = t.closest('[data-inv-ride]'); if(ird){ setVehicle(ird.dataset.invRide); return; }
+    const iwr = t.closest('[data-inv-wear]'); if(iwr){ wearOutfitInv(iwr.dataset.invWear); return; }
+    const iun = t.closest('[data-inv-unequip]'); if(iun){ unequipOutfitInv(iun.dataset.invUnequip); return; }
+    const ics = t.closest('[data-inv-cos]'); if(ics){ toggleCosmetic(ics.dataset.invCos); return; }
+    const ifu = t.closest('[data-inv-furn]'); if(ifu){ toggleFurniturePlace(ifu.dataset.invFurn); return; }
+    const ien = t.closest('[data-inv-enter]'); if(ien){ enterHome(ien.dataset.invEnter, true); return; }
+    const igo = t.closest('[data-inv-goto]'); if(igo){ invGoto(igo.dataset.invGoto); return; }
     const elev = t.closest('[data-floor]'); if(elev){ SR.Audio.sfx('tap'); goFloor(elev.dataset.floor); return; }
     const ord = t.closest('[data-order]'); if(ord){ const item = D.restaurant.menu.find(x=>x.id===ord.dataset.order); if(item) startDining(parseInt(ord.dataset.table, 10) || 0, item); return; }
     const oact = t.closest('[data-act="tryon"],[data-act="outfit"]'); if(oact){ tryOnOutfit(oact.dataset.id); return; }
@@ -2606,12 +2935,12 @@ function ensureQuestDay(){
   }
 }
 const QUEST_DEFS = [
-  {id:'deliver1', icon:'🛵', name:'오늘의 배달 1건 완료', desc:'배달을 1건 완료하면 보상!', reward:50000, daily:true, goal:1},
-  {id:'hotplace', icon:'🍖', name:'핫플 매장 배달 완료', desc:'성수감자탕 · 과일모찌 등 핫플 매장에서 픽업해 배달 완료!', reward:100000, daily:true, goal:1},
-  {id:'arcade', icon:'🎮', name:'8F 오락실 미니게임 1회 도전', desc:'신명백화점 8F 오락실 미니게임에 도전!', reward:30000, daily:true, goal:1},
-  {id:'tryon', icon:'👕', name:'백화점 옷 무료 피팅 체험', desc:'백화점 의류층에서 무료로 입어보기!', reward:20000, daily:true, goal:1},
-  {id:'dealer', icon:'🏎️', name:'Y 모터스 전시장 방문 · 시승', desc:'탈것 전시장을 열거나 무료 시승을 시작!', reward:30000, daily:true, goal:1},
-  {id:'deliver5', icon:'🏆', name:'누적 배달 5건 달성', desc:'지금까지 배달 완료 5건을 달성!', reward:200000, daily:false, goal:5}
+  {id:'deliver1', icon:'🛵', name:'오늘의 배달 1건 완료', desc:'배달을 1건 완료하면 보상! (+소량 다이아)', reward:50000, gem:5, daily:true, goal:1},
+  {id:'hotplace', icon:'🍖', name:'핫플 매장 배달 완료', desc:'성수감자탕 · 과일모찌 등 핫플 매장에서 픽업해 배달 완료!', reward:100000, gem:5, daily:true, goal:1},
+  {id:'arcade', icon:'🎮', name:'8F 오락실 미니게임 1회 도전', desc:'신명백화점 8F 오락실 미니게임에 도전!', reward:30000, gem:5, daily:true, goal:1},
+  {id:'tryon', icon:'👕', name:'백화점 옷 무료 피팅 체험', desc:'백화점 의류층에서 무료로 입어보기!', reward:20000, gem:3, daily:true, goal:1},
+  {id:'dealer', icon:'🏎️', name:'Y 모터스 전시장 방문 · 시승', desc:'탈것 전시장을 열거나 무료 시승을 시작!', reward:30000, gem:3, daily:true, goal:1},
+  {id:'deliver5', icon:'🏆', name:'누적 배달 5건 달성', desc:'지금까지 배달 완료 5건을 달성!', reward:200000, gem:30, daily:false, goal:5}
 ];
 function questValue(q){
   if(q.id === 'deliver5') return Math.min(q.goal, G.stats.deliveries || 0);
@@ -2644,9 +2973,11 @@ function claimQuest(id){
   if(!questClaimable(q)) return;
   if(q.daily) G.quests.claimedDaily[id] = true; else G.quests.claimed5 = true;
   G.cash += q.reward; G.stats.questEarned = (G.stats.questEarned || 0) + q.reward;
+  const gem = q.gem || 0;
+  if(gem){ G.gems += gem; G.stats.questGems = (G.stats.questGems || 0) + gem; }
   saveProfile(); updateHUD(); updateQuestBadge();
   SR.Audio.sfx('cash'); SR.Audio.sfx('complete'); haptic(25);
-  toast('📜 퀘스트 보상! <b>' + q.name + '</b> +' + U.won(q.reward), 'gold', 2600);
+  toast('📜 퀘스트 보상! <b>' + q.name + '</b> +' + U.won(q.reward) + (gem ? ' + 💎' + gem : ''), 'gold', 2600);
   openQuests();
 }
 function openQuests(){
@@ -2654,21 +2985,21 @@ function openQuests(){
   ensureQuestDay();
   SR.Audio.sfx('tap');
   const claimable = QUEST_DEFS.filter(questClaimable).length;
-  let h = '<div class="look-hero"><div class="lh-nm">📜 퀘스트 · 일일 미션</div><div class="lh-sub">자동으로 진행돼요! 조건을 달성하면 <b>[보상 받기]</b>로 현금을 받으세요. 일일 미션은 매일 자정에 새로 시작돼요.'
+  let h = '<div class="look-hero"><div class="lh-nm">📜 퀘스트 · 일일 미션</div><div class="lh-sub">자동으로 진행돼요! 조건을 달성하면 <b>[보상 받기]</b>로 현금과 소량의 💎 다이아를 받으세요. 일일 미션은 매일 자정에 새로 시작돼요.'
     + (claimable ? '<br>🎁 받을 수 있는 보상 <b>' + claimable + '개</b>!' : '') + '</div></div>';
   for(const q of QUEST_DEFS){
     const val = questValue(q), done = val >= q.goal, claimed = questClaimed(q);
     const pct = Math.round(val / q.goal * 100);
     h += '<div class="quest-row' + (claimed ? ' claimed' : done ? ' done' : '') + '">'
       + '<div class="qr-top"><span class="qr-ic">' + q.icon + '</span><span class="qr-tx"><b>' + q.name + '</b><i>' + q.desc + '</i></span>'
-      + '<span class="qr-rw">+' + U.won(q.reward) + '</span></div>'
+      + '<span class="qr-rw">+' + U.won(q.reward) + (q.gem ? ' <i class="qr-gem">💎' + q.gem + '</i>' : '') + '</span></div>'
       + '<div class="qr-bar"><i style="width:' + pct + '%"></i></div>'
       + '<div class="qr-bot"><span class="qr-prog">' + (q.daily ? '오늘 ' : '누적 ') + val + ' / ' + q.goal + (q.daily ? ' · 매일 초기화' : '') + '</span>'
       + (claimed ? '<span class="qr-done">✓ 보상 완료</span>'
         : done ? '<button class="btn gold sm" data-quest="' + q.id + '">🎁 보상 받기</button>'
         : '<span class="qr-wait">진행 중</span>') + '</div></div>';
   }
-  h += '<div class="note">💡 퀘스트 보상은 즉시 현금으로 입금돼요. 상단 <b>📜</b> 버튼에 받을 보상이 생기면 빨간 점이 표시돼요!</div>';
+  h += '<div class="note">💡 퀘스트 보상은 즉시 현금과 소량의 💎 다이아로 입금돼요. 상단 <b>📜</b> 버튼에 받을 보상이 생기면 빨간 점이 표시돼요!</div>';
   openSheet('📜 퀘스트 · 일일 미션', h, 'quests');
 }
 
@@ -2753,9 +3084,9 @@ function setHandleBtn(on){
   if(b.classList.contains('on') !== !!G.handleView) b.classList.toggle('on', !!G.handleView);
 }
 function toggleHandleView(){
-  const vid = activeVehId();
+  const vid = activeVehId(), vkind = vehKind(vid);
   if(G.mode !== 'drive'){ toast('🛵 탈것을 타고 달릴 때 쓸 수 있어요', null, 1600); return; }
-  if(vid !== 'scooter' && vid !== 'bike'){ toast('📱 핸들 뷰는 배달 스쿠터 · 서울 RR-1000 슈퍼바이크에서 사용할 수 있어요', null, 2200); return; }
+  if(vkind !== 'scooter' && vkind !== 'bike'){ toast('📱 핸들 뷰는 배달 스쿠터 · 서울 RR-1000 슈퍼바이크에서 사용할 수 있어요', null, 2200); return; }
   G.handleView = !G.handleView;
   chase.init = false; orbit.yaw = 0;
   SR.Audio.sfx('tap');
@@ -2961,6 +3292,7 @@ function frame(ms){
     const sway = Math.sin(t*0.13)*2.4;
     titleCam.position.set(-20 + sway, 12.2 + Math.sin(t*0.3)*0.6, 35.5 + Math.sin(t*0.07)*1.8);
     titleCam.lookAt(-20 + sway*0.5, 9.6, 12);
+    if(SR.MP && SR.MP.update) SR.MP.update(dt, t);
     W.update(dt, t, titleCam.position);
     renderer.render(worldScene, titleCam);
     return;
@@ -3023,6 +3355,8 @@ function frame(ms){
     SR.Audio.setAmbience(G.mode === 'interior' ? 'interior' : G.zone);
     updatePhoneNavi(dt);
   }
+  // 🌐 실시간 멀티플레이(동시접속): 다른 라이더 3D 아바타·닉네임 라벨 보간 갱신
+  if(SR.MP && SR.MP.update) SR.MP.update(dt, t);
 
   if(G.mode !== 'interior'){
     updateDelivery(dt, t);
@@ -3072,13 +3406,14 @@ function boot(){
     },
     grantCosmetic(id){ if(id && D.cosmetics.some(c=>c.id===id) && !G.cosmetics.includes(id)) G.cosmetics.push(id); saveProfile(); },
     equipCosmetic(id){ G.cosmetic = (id && G.cosmetics.includes(id)) ? id : null; refreshLooks(); saveProfile(); updateHUD(); },
-    grantFurniture(id){ if(id && D.furniture.some(f=>f.id===id) && !G.furniture.includes(id)) G.furniture.push(id); saveProfile(); if(I.refreshFurniture) I.refreshFurniture(); },
+    grantFurniture(id){ if(id && D.furniture.some(f=>f.id===id) && !G.furniture.includes(id)){ G.furniture.push(id); if(!Array.isArray(G.furnPlaced)) G.furnPlaced = G.furniture.slice(0, -1); G.furnPlaced.push(id); } saveProfile(); if(I.refreshFurniture) I.refreshFurniture(); },
     toast:toast, sfx(n){ SR.Audio.sfx(n); }, cash(){ return G.cash; },
     save(){ saveProfile(); }, refreshLooks:refreshLooks
   };
   requestAnimationFrame(ms=>{ lastT = ms/1000; frame(ms); });
   // 디버그/테스트 훅
-  SR.debug = {G:G, I:I, W:W, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
+  SR.debug = {G:G, I:I, W:W, worldScene:worldScene, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
+    openInventory:openInventory, openGemShop:openGemShop, chargeGemTest:chargeGemTest, invGoto:invGoto, wearOutfitInv:wearOutfitInv, unequipOutfitInv:unequipOutfitInv, toggleFurniturePlace:toggleFurniturePlace, quickDeptFloor:quickDeptFloor, closeSheet:closeSheet, openSheet:openSheet, toast:toast, groundY:groundY, vehKind:vehKind, applyActiveVehLook:applyActiveVehLook, saveProfile:saveProfile,
     goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall, completeDelivery:completeDelivery, updateDelivery:updateDelivery, dismissCall:dismissCall,
     buyOrWearOutfit:buyOrWearOutfit, tryOnOutfit:tryOnOutfit, buyOutfit:buyOutfit, clearTryOn:clearTryOn, toggleCosmetic:toggleCosmetic,
     openDealer:openDealer, buyVehicle:buyVehicle, setVehicle:setVehicle, startTrial:startTrial, endTrial:endTrial, activeVehId:activeVehId, VROOT:VROOT, surfY:surfY,

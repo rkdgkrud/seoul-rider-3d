@@ -1,0 +1,13 @@
+# ---- 서울 배달 라이더 3D · GitHub/Capacitor 빌드 산출물 ----
+# (게임 본체는 저장소 루트의 정적 파일이며 GitHub Pages 로 그대로 배포됩니다)
+
+# Capacitor 의존성/스테이징/네이티브 산출물 (CI에서 매번 새로 만듦)
+node_modules/
+www/
+android/
+ios/
+
+# 서명 키 관련 (절대 커밋 금지)
+*.keystore
+*.jks
+keystore.properties

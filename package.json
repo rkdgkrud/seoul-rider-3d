@@ -1,0 +1,20 @@
+{
+  "name": "seoul-rider-3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "서울 배달 라이더 3D — Capacitor Android(Google Play) 패키징 설정",
+  "scripts": {
+    "stage": "bash scripts/stage-web.sh",
+    "android:add": "npx cap add android",
+    "android:sync": "npx cap sync android",
+    "android:configure": "bash scripts/configure-android-release.sh",
+    "android:aab": "cd android && ./gradlew bundleRelease --no-daemon"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "appId": "com.ypartners.seoulrider3d",
+  "appName": "서울 배달 라이더 3D",
+  "webDir": "www",
+  "backgroundColor": "#070a18",
+  "loggingBehavior": "none",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

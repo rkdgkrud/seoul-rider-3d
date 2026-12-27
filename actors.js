@@ -206,16 +206,16 @@ SR.Actors.buildPhoneMount = function(){
   g.rotation.order = 'YXZ';
   const dark = SR.mat(0x14151d, 0x0a0b10, 0.35);
   const chrome = SR.matStd(0xc8ccd8, 0.25, 0.9);
-  // 거치대 암 · 클램프 · 볼트 (핸들바에서 위로 뻗어 폰 하단을 물어줌)
-  const arm = new THREE.Mesh(G.box, dark); arm.scale.set(0.05, 0.10, 0.05); arm.position.set(0, -0.20, -0.04); g.add(arm);
-  const clamp = new THREE.Mesh(G.box, dark); clamp.scale.set(0.14, 0.05, 0.12); clamp.position.set(0, -0.25, -0.05); g.add(clamp);
-  const holder = new THREE.Mesh(G.box, dark); holder.scale.set(0.28, 0.035, 0.07); holder.position.set(0, -0.085, -0.01); g.add(holder);
-  for(const s of [-1, 1]){ const j = new THREE.Mesh(G.box, dark); j.scale.set(0.03, 0.12, 0.06); j.position.set(s*0.135, -0.02, -0.01); g.add(j); }
-  const bolt = new THREE.Mesh(G.cyl, chrome); bolt.scale.set(0.02, 0.03, 0.02); bolt.rotation.z = Math.PI/2; bolt.position.set(0.075, -0.24, -0.04); g.add(bolt);
+  // 거치대 암 · 클램프 · 볼트 (모두 폰 "뒤쪽"에 깔끔하게 깔려 1인칭 핸들 뷰에서 폰 화면을 가리지 않음)
+  const arm = new THREE.Mesh(G.box, dark); arm.scale.set(0.05, 0.10, 0.05); arm.position.set(0, -0.20, -0.075); g.add(arm);
+  const clamp = new THREE.Mesh(G.box, dark); clamp.scale.set(0.14, 0.05, 0.12); clamp.position.set(0, -0.25, -0.085); g.add(clamp);
+  const holder = new THREE.Mesh(G.box, dark); holder.scale.set(0.28, 0.035, 0.07); holder.position.set(0, -0.085, -0.062); g.add(holder);
+  for(const s of [-1, 1]){ const j = new THREE.Mesh(G.box, dark); j.scale.set(0.03, 0.12, 0.06); j.position.set(s*0.135, -0.02, -0.062); g.add(j); }
+  const bolt = new THREE.Mesh(G.cyl, chrome); bolt.scale.set(0.02, 0.03, 0.02); bolt.rotation.z = Math.PI/2; bolt.position.set(0.075, -0.24, -0.07); g.add(bolt);
   // 폰 본체(베젤) · 민트 림 · 화면 · 유리 광택
   const bezel = new THREE.Mesh(G.box, SR.mat(0x0b0c12));
   bezel.scale.set(0.265, 0.475, 0.03); bezel.position.set(0, 0.14, 0); g.add(bezel);
-  const rim = new THREE.Mesh(G.box, SR.matBasic(0x5ce1e6, {fog:false})); rim.scale.set(0.275, 0.03, 0.034); rim.position.set(0, -0.082, 0); g.add(rim);
+  const rim = new THREE.Mesh(G.box, SR.matBasic(0x5ce1e6, {fog:false})); rim.scale.set(0.275, 0.022, 0.034); rim.position.set(0, -0.088, 0); g.add(rim);
   const screenMat = new THREE.MeshBasicMaterial({map:P.tex, toneMapped:false, fog:false});
   const screen = new THREE.Mesh(G.plane, screenMat);
   screen.scale.set(0.248, 0.432, 1); screen.position.set(0, 0.14, 0.0165); g.add(screen);
@@ -264,9 +264,12 @@ SR.Actors.buildScooter = function(){
   const bar = new THREE.Mesh(G.box, darkMat); bar.scale.set(0.74, 0.06, 0.06); bar.position.set(0, 1.44, 0.54); g.add(bar);
   const gripL = new THREE.Mesh(G.cyl, darkMat); gripL.scale.set(0.05, 0.16, 0.05); gripL.rotation.z = Math.PI/2; gripL.position.set(-0.33, 1.44, 0.54); g.add(gripL);
   const gripR = gripL.clone(); gripR.position.x = 0.33; g.add(gripR);
+  const rMirrorParts = [];
   for(const sx of [-1, 1]){
     const mstem = new THREE.Mesh(G.cyl, darkMat); mstem.scale.set(0.016, 0.24, 0.016); mstem.position.set(sx*0.26, 1.55, 0.54); g.add(mstem);
     const mirror = new THREE.Mesh(G.box, chromeMat); mirror.scale.set(0.14, 0.09, 0.03); mirror.position.set(sx*0.3, 1.68, 0.54); g.add(mirror);
+    // 오른쪽 미러(거치대 폰 바로 뒤) — 1인칭 핸들 뷰에서는 폰 화면을 가리지 않도록 숨김
+    if(sx === 1) rMirrorParts.push(mstem, mirror);
   }
 
   // ---------- 핸들 스마트폰 거치대 (오른쪽 그립 옆 — 추격 카메라에서도 보이게) ----------
@@ -354,7 +357,7 @@ SR.Actors.buildScooter = function(){
   const refs = {
     g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMesh:boxMesh, boxG:boxG, wheels:wheels, frontWheel:frontWheel,
     neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailMat:tailMat, shadow:shadow,
-    phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders,
+    phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts,
     rider:{jacket:rJacket, pants:rPants, helmet:rHelmet, torso:rTorso, coat:rCoat, hood:rHood,
       helm:rHelm, dome:rHelm.userData.shell, visor:rHelm.userData.shield, chin:rHelm.userData.chin,
       peak:rHelm.userData.peak, strap:rHelm.userData.strap,
@@ -396,6 +399,66 @@ SR.Actors.applyRiderOutfit = function(g, outfit){
   r.strap.visible = hs==='open';
   r.visor.visible = hs==='full';
   r.chin.visible = hs==='full';
+};
+
+/* ---------- 탈것 바디 컬러 · 💎 캐시 전용 한정판 연출 ---------- */
+SR.Actors.applyVehicleVariant = function(g, v){
+  if(!g || !v || !g.userData || !g.userData.refs) return;
+  const r = g.userData.refs;
+  const kind = v.kind || '';
+  const color = v.color || '#ffffff', accent = v.accent || '#ffffff';
+  if(r.bodyMat && r.bodyMat.color) r.bodyMat.color.set(color);
+  if(r.accentMat && r.accentMat.color) r.accentMat.color.set(accent);
+  if(r.under && r.under.material && r.under.material.color) r.under.material.color.set(accent);
+  if(r.under) r.under.scale.set(kind === 'super' ? 3.4 : 2.2, kind === 'super' ? 6.4 : 3.6, 1);
+  if(!g.userData._varEx) g.userData._varEx = {};
+  const ex = g.userData._varEx;
+  const want = v.variant || '';
+  if(want && !ex[want]){
+    const grp = new THREE.Group(); grp.visible = false;
+    const neon = (c)=>new THREE.MeshBasicMaterial({color:c, fog:false, toneMapped:false});
+    if(want === 'gold' && kind === 'super'){
+      for(const w of (r.wheels || [])){
+        const gl = SR.glowSprite(T.glow('#ffd76a'), 0xffd76a, 0.78, 0.5);
+        gl.position.copy(w.position); gl.position.y += 0.05; grp.add(gl);
+      }
+      const halo = SR.glowSprite(T.glow('#ffe08a'), 0xffe08a, 1.5, 0.28); halo.position.set(0, 1.5, 0.1); grp.add(halo);
+      const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ffcf4d'), color:0xffcf4d, transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+      pool.rotation.x = -Math.PI/2; pool.scale.set(4.0, 7.0, 1); pool.position.y = 0.045; grp.add(pool);
+      for(const s of [-1, 1]){
+        const trim = new THREE.Mesh(G.box, neon(0xffe28a));
+        trim.scale.set(0.035, 0.05, 3.6); trim.position.set(s*1.015, 0.47, 0.05); grp.add(trim);
+      }
+    } else if(want === 'cyber' && kind === 'bike'){
+      const trail = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ff2fd0'), color:0xff2fd0, transparent:true, opacity:0.6, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+      trail.rotation.x = -Math.PI/2; trail.scale.set(1.15, 4.4, 1); trail.position.set(0, 0.05, -2.1); grp.add(trail);
+      const trail2 = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#5ce1e6'), color:0x5ce1e6, transparent:true, opacity:0.42, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+      trail2.rotation.x = -Math.PI/2; trail2.scale.set(0.6, 3.4, 1); trail2.position.set(0, 0.06, -1.8); grp.add(trail2);
+      const tg = SR.glowSprite(T.glow('#ff2fd0'), 0xff2fd0, 1.6, 0.8); tg.position.set(0, 1.0, -1.35); grp.add(tg);
+      for(const s of [-1, 1]){
+        const fin = new THREE.Mesh(G.cone, neon(0x5ce1e6));
+        fin.scale.set(0.06, 0.32, 0.06); fin.position.set(s*0.34, 1.02, 0.78); fin.rotation.x = -1.05; fin.rotation.z = -s*0.35; grp.add(fin);
+        const stripe = new THREE.Mesh(G.box, neon(0xff2fd0));
+        stripe.scale.set(0.025, 0.05, 1.2); stripe.position.set(s*0.315, 0.62, 0.15); grp.add(stripe);
+      }
+    } else if(want === 'royal' && kind === 'heli'){
+      const crystals = [[0, 2.02, 0.85, 0.2], [0.28, 1.86, 0.5, 0.12], [-0.28, 1.86, 0.5, 0.12]];
+      for(const c of crystals){
+        const cr = new THREE.Mesh(G.octa, neon(0xffe066));
+        cr.scale.setScalar(c[3]); cr.position.set(c[0], c[1], c[2]); grp.add(cr);
+      }
+      const ring = new THREE.Mesh(G.torus, neon(0xffd700));
+      ring.scale.set(0.44, 0.44, 0.12); ring.rotation.x = Math.PI/2; ring.position.set(0, 2.36, 0.05); grp.add(ring);
+      const hg = SR.glowSprite(T.glow('#ffe066'), 0xffe066, 5.2, 0.5); hg.position.set(0, 2.48, 0.05); grp.add(hg);
+      for(const s of [-1, 1]){
+        const sk = SR.glowSprite(T.glow('#ffd700'), 0xffd700, 1.1, 0.7); sk.position.set(s*0.82, 0.22, 1.2); grp.add(sk);
+        const wing = new THREE.Mesh(G.box, neon(0xffe066));
+        wing.scale.set(0.03, 0.06, 2.1); wing.position.set(s*0.95, 1.06, 0.05); grp.add(wing);
+      }
+    }
+    g.add(grp); ex[want] = grp;
+  }
+  for(const k in ex) ex[k].visible = (k === want);
 };
 
 /* ---------- 도보 캐릭터 ---------- */

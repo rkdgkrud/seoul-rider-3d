@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261227c">
+<link rel="stylesheet" href="style.css?v=20261227d">
 </head>
 <body>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
@@ -27,6 +27,7 @@
     </div>
     <div class="chip hud-cash">
       <b id="hCash">₩2,500,000</b>
+      <button id="bGems" class="gem-row" type="button" aria-label="다이아 잔액 · 충전소 열기"><span>💎</span><b id="hGems">100</b><i>충전</i></button>
       <span id="hSub">배달 0건 · ★5.0</span>
     </div>
   </div>
@@ -40,7 +41,9 @@
       <div id="naviStep" class="navi-step"><span id="naviTurn">⬆</span><span id="naviTurnTxt">직진</span><b id="naviTurnDist">0m</b></div>
       <div id="naviDest" class="navi-dest"><span id="naviDestIco">🏬</span><span id="naviDestName">신명백화점</span><b id="naviRemain">0m</b></div>
     </div>
+    <button id="mpBadge" class="mp-badge hidden" type="button" aria-label="동시접속 라이더 목록 열기"><span class="mp-dot"></span>동시접속 <b id="mpCount">2</b>명</button>
     <div class="hud-btns">
+      <button class="hbtn" id="bInv" aria-label="내 보관함 (차고 · 옷장 · 가구 · 내 집)"><span>🎒</span></button>
       <button class="hbtn" id="bStocks" aria-label="주식 앱"><span>📈</span></button>
       <button class="hbtn hidden" id="bElev" aria-label="엘리베이터"><span>🛗</span></button>
       <button class="hbtn hidden" id="bHandle" aria-label="핸들 뷰 전환 (1인칭 거치대 폰 네비)"><span>📱</span></button>
@@ -195,6 +198,8 @@
     </div>
     <div id="chatList" class="chat-list" role="log" aria-live="polite"></div>
     <div id="chatHint" class="chat-hint hidden" role="status"></div>
+    <div id="chatReportNotice" class="chat-report-notice hidden" role="status" aria-live="polite"></div>
+    <div id="chatTermsBar" class="chat-terms-bar"></div>
     <div class="chat-quick" id="chatQuick">
       <button class="cq" type="button" data-q="안녕하세요!">안녕하세요!</button>
       <button class="cq" type="button" data-q="배달 화이팅🛵">배달 화이팅🛵</button>
@@ -206,6 +211,27 @@
       <span id="chatCount" class="chat-count">0/140</span>
       <button id="chatSend" type="submit" class="chat-send" aria-label="보내기">전송</button>
     </form>
+    <!-- 📜 첫 채팅 전 이용 규칙 동의 모달 (Google Play UGC 정책 대응) -->
+    <div id="chatTerms" class="chat-modal hidden" role="dialog" aria-modal="true" aria-labelledby="chatTermsTitle" aria-hidden="true">
+      <div class="ct-card">
+        <div class="ct-title" id="chatTermsTitle">📜 채팅 이용 규칙 동의</div>
+        <div class="ct-body">
+          <p>실시간 채팅을 처음 이용하기 전에 아래 규칙을 꼭 확인하고 동의해 주세요.</p>
+          <ul>
+            <li>🚫 <b>욕설·비하·혐오·폭력·성적 표현</b> 금지</li>
+            <li>🚫 <b>불법 거래·사기·음란물·도박</b> 등 불법 내용 금지</li>
+            <li>🚫 <b>광고·스팸·외부 링크·연락처 유도</b> 금지</li>
+            <li>🚫 <b>개인정보</b>(실명·전화번호·주소·학교·계좌 등) 입력 금지</li>
+            <li>🚫 다른 이용자에 대한 괴롭힘·위협·차별 금지</li>
+          </ul>
+          <p class="ct-note">부적절한 메시지는 길게 눌러 <b>🚨 신고 · 🚫 차단</b>할 수 있고, 운영자가 확인해 조치해요. 신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a><br>닉네임·메시지·게임 구역명이 서버에 저장되어 다른 이용자에게 표시돼요. 자세한 내용은 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>을 확인해 주세요.</p>
+        </div>
+        <div class="ct-btns">
+          <button type="button" id="chatTermsDecline" class="btn ghost sm">동의하지 않음</button>
+          <button type="button" id="chatTermsAgree" class="btn gold sm">동의하고 채팅 시작</button>
+        </div>
+      </div>
+    </div>
   </section>
 </div>
 
@@ -243,7 +269,7 @@
     <h1>서울 배달 라이더 <em>3D</em></h1>
     <p class="start-sub">진짜 3D 오픈월드 체험판</p>
     <div class="start-feats">
-      <span>🛵 스쿠터</span><span>🏍️ 슈퍼바이크</span><span>🏎️ 슈퍼카</span><span>🚁 헬기 비행</span><span>🏬 백화점 13층</span><span>🎮 오락실 미니게임</span><span>👕 무료 입어보기</span><span>🏠 집 사기</span><span>📈 주식</span><span>🗺️ 서울 4구역</span><span>📱 핸들 거치대 네비</span><span>📜 퀘스트</span><span>⚙️ 설정</span><span>🎵 BGM</span>
+      <span>🛵 스쿠터</span><span>🏍️ 슈퍼바이크</span><span>🏎️ 슈퍼카</span><span>🚁 헬기 비행</span><span>💎 캐시 전용 한정판</span><span>🎒 내 보관함</span><span>🌐 동시접속</span><span>🏬 백화점 13층</span><span>🎮 오락실 미니게임</span><span>👕 무료 입어보기</span><span>🏠 집 사기</span><span>📈 주식</span><span>🗺️ 서울 4구역</span><span>📱 핸들 거치대 네비</span><span>📜 퀘스트</span><span>⚙️ 설정</span><span>🎵 BGM</span>
     </div>
     <button id="bStart">🛵 출근하기</button>
     <div class="start-hint">왼쪽 조이스틱으로 조향 · 오른쪽 <b>가속</b> / <b>브레이크</b><br>건물 앞에서 <b>[입장]</b>, <b>[하차]</b>하면 걸어 다닐 수 있어요<br><b>화면을 드래그</b>하면 캐릭터를 360° 돌려볼 수 있어요</div>
@@ -254,15 +280,16 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261227c"></script>
-<script src="audio.js?v=20261227c"></script>
-<script src="data.js?v=20261227c"></script>
-<script src="actors.js?v=20261227c"></script>
-<script src="world.js?v=20261227c"></script>
-<script src="interiors.js?v=20261227c"></script>
-<script src="main.js?v=20261227c"></script>
-<script src="chat-config.js?v=20261227c"></script>
-<script src="chat.js?v=20261227c"></script>
-<script src="minigames.js?v=20261227c"></script>
+<script src="util.js?v=20261227d"></script>
+<script src="audio.js?v=20261227d"></script>
+<script src="data.js?v=20261227d"></script>
+<script src="actors.js?v=20261227d"></script>
+<script src="world.js?v=20261227d"></script>
+<script src="interiors.js?v=20261227d"></script>
+<script src="main.js?v=20261227d"></script>
+<script src="chat-config.js?v=20261227d"></script>
+<script src="chat.js?v=20261227d"></script>
+<script src="minigames.js?v=20261227d"></script>
+<script src="multiplayer.js?v=20261227d"></script>
 </body>
 </html>

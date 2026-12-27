@@ -670,3 +670,139 @@ body.filming .zone-badge, body.filming .zone-banner{opacity:0;}
 .qr-bot .btn.sm{min-height:30px; padding:0 10px; font-size:11px; border-radius:10px;}
 .qr-done{color:var(--mint); font-weight:800; font-size:11px;}
 .qr-wait{opacity:.75;}
+
+/* ============================================================
+   v9 — 🎒 내 보관함 · 💎 다이아 캐시 · 🌐 동시접속 멀티플레이
+   ============================================================ */
+/* ---- 상단 HUD: 💎 다이아 잔액 (현금 옆) ---- */
+.hud-cash .gem-row{display:inline-flex; align-items:center; gap:3px; margin-top:2px; padding:2px 9px 2px 7px; border-radius:999px;
+  background:linear-gradient(135deg, rgba(120,90,255,.34), rgba(92,225,230,.22)); border:1px solid rgba(170,150,255,.55);
+  box-shadow:0 0 10px rgba(140,120,255,.22); pointer-events:auto; transition:transform .08s;}
+.hud-cash .gem-row:active{transform:scale(.94);}
+.hud-cash .gem-row span{font-size:11px; margin:0; line-height:1;}
+.hud-cash .gem-row b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; font-weight:700; letter-spacing:.02em;
+  background:none; -webkit-background-clip:initial; background-clip:initial; color:#efeaff; white-space:nowrap; line-height:1.15;}
+.hud-cash .gem-row i{font-style:normal; font-size:8.5px; font-weight:800; color:#d9d2ff; opacity:.9; letter-spacing:.02em;}
+
+/* ---- 🌐 동시접속 배지 (상단 우측 미니맵 아래) ---- */
+.mp-badge{pointer-events:auto; align-self:flex-end; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 10px 0 8px;
+  border-radius:999px; background:rgba(6,20,16,.82); border:1px solid rgba(94,230,168,.55); color:#d9ffe9;
+  font-size:11px; font-weight:800; letter-spacing:.01em; white-space:nowrap; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  box-shadow:0 4px 14px rgba(0,0,0,.4), 0 0 12px rgba(94,230,168,.22); animation:popIn .25s;}
+.mp-badge b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; color:#9dffcf;}
+.mp-badge .mp-dot{width:7px; height:7px; border-radius:50%; background:#3ee68b; box-shadow:0 0 8px #3ee68b; animation:blink 1.2s infinite;}
+.mp-badge.near{border-color:rgba(94,230,168,.95); box-shadow:0 0 16px rgba(94,230,168,.5), 0 4px 14px rgba(0,0,0,.4);}
+.mp-badge:active{transform:scale(.95);}
+
+/* ---- 💎 캐시 전용 배지들 ---- */
+.cash-badge{display:inline-block; font-size:9px; font-weight:800; letter-spacing:.02em; padding:2px 6px; border-radius:999px;
+  background:linear-gradient(135deg, rgba(255,209,102,.28), rgba(140,100,255,.34)); border:1px solid rgba(255,209,102,.65); color:#fff0c2; vertical-align:middle;}
+.vc-price.gem,.ic-price.gem{color:#dcd2ff;}
+.vchip.gem{background:linear-gradient(135deg, rgba(255,209,102,.22), rgba(140,100,255,.28)); border-color:rgba(255,220,140,.6); color:#fff1c9;}
+.veh-card.cash{border-color:rgba(255,209,102,.5); background:linear-gradient(160deg, rgba(255,209,102,.1), rgba(120,80,255,.12));}
+.veh-card.cash.owned{border-color:rgba(94,230,168,.5);}
+.veh-card.cash.using{border-color:rgba(255,209,102,.9); box-shadow:0 0 18px rgba(255,190,80,.28) inset;}
+.btn.buy.gem{background:linear-gradient(135deg,#8f6bff,#ff4d8d 55%,#ffb04d); box-shadow:0 4px 14px rgba(150,100,255,.4);}
+.btn.buy.gem.short{opacity:.72;}
+.gem-strip{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; padding:8px 10px; border-radius:14px;
+  background:linear-gradient(90deg, rgba(140,100,255,.22), rgba(255,209,102,.14)); border:1px solid rgba(190,160,255,.45); font-size:11px; color:#f2ecff;}
+.gem-strip b{color:#ffe7a6;}
+
+/* ---- 🎒 내 보관함 시트 ---- */
+.inv-hero{padding:11px 13px 10px;}
+.gem-inline{display:inline-flex; align-items:center; gap:3px; margin-left:4px; padding:2px 9px; border-radius:999px; font-size:10.5px; font-weight:800;
+  background:linear-gradient(135deg, rgba(140,100,255,.45), rgba(255,209,102,.28)); border:1px solid rgba(190,165,255,.65); color:#fff2c7; vertical-align:middle;}
+.gem-inline:active{transform:scale(.95);}
+.inv-tabs{display:flex; gap:6px; margin:2px 0 10px; padding:4px; border-radius:16px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.09);}
+.inv-tab{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:4px; height:40px; border-radius:12px;
+  font-size:11.5px; font-weight:800; color:var(--muted); white-space:nowrap; transition:transform .08s, background .15s, color .15s; position:relative;}
+.inv-tab span{font-size:15px; line-height:1;}
+.inv-tab i{font-style:normal; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; font-weight:700; padding:0 4px; border-radius:999px;
+  background:rgba(255,255,255,.12); color:#dbe6ff; line-height:15px;}
+.inv-tab.on{color:#fff6dd; background:linear-gradient(160deg, rgba(255,209,102,.26), rgba(92,225,230,.14)); box-shadow:inset 0 0 0 1px rgba(255,209,102,.6);}
+.inv-tab.gem.on{background:linear-gradient(160deg, rgba(255,209,102,.28), rgba(140,100,255,.32)); box-shadow:inset 0 0 0 1px rgba(255,220,140,.75);}
+.inv-tab:active{transform:scale(.96);}
+.dealer-tabs .inv-tab{font-size:12.5px;}
+.inv-panel{padding-bottom:4px;}
+.inv-row{padding:8px 9px; margin-bottom:6px;}
+.inv-row .ic-big .sw{width:26px; height:26px; border-radius:8px; display:block; border:2px solid rgba(255,255,255,.38); box-shadow:0 2px 8px rgba(0,0,0,.4);}
+.inv-state{font-size:10.5px; font-weight:800; color:#ffe9b3; white-space:nowrap;}
+.inv-grid{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:7px; margin-bottom:4px;}
+.inv-card{display:flex; flex-direction:column; gap:4px; padding:9px 9px 8px; border-radius:15px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.1); min-width:0;}
+.inv-card.on{border-color:rgba(255,209,102,.65); background:rgba(255,209,102,.08);}
+.inv-card.gem{border-color:rgba(255,209,102,.42); background:linear-gradient(160deg, rgba(255,209,102,.09), rgba(120,80,255,.12));}
+.inv-card .ic-card-top{display:flex; align-items:center; gap:5px; min-width:0; flex-wrap:wrap;}
+.inv-card .ic-emoji{font-size:19px; line-height:1;}
+.inv-card .ic-swatch{width:19px; height:19px; border-radius:6px; display:inline-block; border:2px solid rgba(255,255,255,.4); flex:0 0 auto;}
+.inv-card .ic-name{font-size:11.5px; font-weight:800; line-height:1.25; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;}
+.inv-card .ic-sub{font-size:9.5px; color:var(--muted); line-height:1.35; min-height:2.4em;}
+.inv-card .ic-row{display:flex; align-items:center; justify-content:space-between; gap:5px; margin-top:auto; flex-wrap:wrap;}
+.inv-card .ic-price{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; font-weight:700; color:var(--gold); white-space:nowrap;}
+.inv-card .ic-price.gem{color:#dcd2ff;}
+.inv-card .btn.sm{min-height:30px; padding:0 8px; font-size:10.5px; border-radius:10px; white-space:nowrap;}
+.inv-cta{margin:0 0 8px;}
+.inv-sub-hero{margin-top:2px;}
+.empty-line{padding:14px 12px; border-radius:14px; background:rgba(255,255,255,.04); border:1px dashed rgba(255,255,255,.16);
+  font-size:11.5px; color:var(--muted); line-height:1.55; text-align:center; margin-bottom:6px;}
+
+/* ---- 💎 다이아 충전소 ---- */
+.gem-hero{background:linear-gradient(135deg, rgba(140,100,255,.26), rgba(255,209,102,.14)); border-color:rgba(190,165,255,.5);}
+.testbadge{display:inline-block; font-size:9px; font-weight:800; padding:2px 7px; border-radius:999px; vertical-align:middle; margin-left:4px;
+  background:rgba(255,90,110,.2); border:1px solid rgba(255,120,140,.6); color:#ffd7de; letter-spacing:.02em;}
+.gem-notice{border-radius:15px; padding:10px 12px; margin-bottom:8px; font-size:11px; line-height:1.55; color:#ffe9ee;
+  background:rgba(255,70,100,.12); border:1px solid rgba(255,110,130,.45);}
+.gem-notice b{color:#fff5d6;}
+.gem-packs{display:flex; flex-direction:column; gap:7px; margin-bottom:4px;}
+.gem-pack{display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:11px 12px; border-radius:16px;
+  background:linear-gradient(110deg, rgba(140,100,255,.24), rgba(92,225,230,.1)); border:1px solid rgba(190,165,255,.5); transition:transform .08s;}
+.gem-pack:active{transform:scale(.97); bottom:0;}
+.gem-pack .gp-ico{font-size:24px; line-height:1;}
+.gem-pack .gp-tx{flex:1; min-width:0; display:flex; flex-direction:column;}
+.gem-pack .gp-tx b{font-size:14.5px; font-weight:800; color:#fff5da;}
+.gem-pack .gp-tx i{font-style:normal; font-size:10px; color:var(--muted); margin-top:1px;}
+.gem-pack .gp-go{font-size:11.5px; font-weight:800; padding:7px 11px; border-radius:11px; background:linear-gradient(135deg,#ffd166,#ffa61c); color:#211505; white-space:nowrap;}
+.qr-gem{font-style:normal; font-size:12px; color:#d9ccff; margin-left:2px;}
+
+/* ---- 🌐 동시접속 라이더 목록 ---- */
+.mp-hero{background:linear-gradient(135deg, rgba(94,230,168,.16), rgba(92,225,230,.1)); border-color:rgba(94,230,168,.45);}
+.mp-status{font-weight:800;}
+.mp-status.live{color:#9dffcf;}
+.mp-status.connecting,.mp-status.reconnecting{color:#ffd28a;}
+.mp-status.error{color:#ff9fb0;}
+.mp-row{padding:8px 8px; margin-bottom:6px; gap:6px;}
+.mp-row .ic-big{width:36px; height:36px; font-size:19px;}
+.mp-row .ib .nm{font-size:13px;}
+.mp-row .ib .sub{font-size:9.5px;}
+.mp-row .btn.sm{min-height:32px; padding:0 8px; font-size:10.5px; border-radius:10px; white-space:nowrap; flex:0 0 auto;}
+
+/* ---- v9 UGC: 채팅 이용 규칙 동의 모달 · 신고 접수 안내 ---- */
+.chat-terms-bar{display:flex; align-items:center; gap:6px; padding:7px 8px 7px 12px; margin:0 12px 6px; border-radius:12px;
+  background:linear-gradient(90deg, rgba(255,209,102,.2), rgba(140,100,255,.16)); border:1px solid rgba(255,209,102,.5);
+  font-size:10px; color:#fff1cf; line-height:1.35; flex:0 0 auto;}
+.chat-terms-bar span{flex:1; min-width:0;}
+.chat-terms-bar button{flex:0 0 auto; padding:6px 9px; border-radius:9px; background:linear-gradient(135deg,#ffd166,#ffa61c);
+  color:#211505; font-weight:800; font-size:10px; white-space:nowrap;}
+.chat-form input[readonly]{opacity:.62;}
+.chat-send.locked, .chat-send[disabled]{opacity:.42; pointer-events:none;}
+.chat-report-notice{display:flex; align-items:flex-start; gap:6px; padding:8px 9px; margin:0 12px 6px; border-radius:12px;
+  background:rgba(255,70,100,.16); border:1px solid rgba(255,110,130,.6); font-size:10.5px; line-height:1.45; color:#ffe4e9; flex:0 0 auto;}
+.chat-report-notice .crn-ic{flex:0 0 auto; font-size:13px;}
+.chat-report-notice .crn-tx{flex:1; min-width:0;}
+.chat-report-notice a{color:#ffd166; font-weight:800; text-decoration:underline; word-break:break-all;}
+.chat-report-notice .crn-x{flex:0 0 auto; width:24px; height:24px; border-radius:50%; background:rgba(255,255,255,.08); color:#fff; font-size:11px;}
+.chat-modal{position:absolute; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; padding:14px;
+  background:rgba(4,6,14,.8); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);}
+.chat-modal.hidden{display:none !important;}
+.ct-card{width:100%; max-width:380px; max-height:100%; overflow-y:auto; border-radius:18px; padding:14px 14px 12px;
+  background:linear-gradient(180deg, rgba(30,26,58,.99), rgba(12,14,30,.99)); border:1px solid rgba(255,209,102,.5);
+  box-shadow:0 14px 40px rgba(0,0,0,.6); touch-action:pan-y;}
+.ct-title{font-family:Jua, Pretendard, sans-serif; font-size:18px; color:#fff3d0; margin-bottom:8px;}
+.ct-body{font-size:11.5px; line-height:1.55; color:#dfe6ff;}
+.ct-body p{margin:0 0 7px;}
+.ct-body ul{margin:0 0 8px; padding-left:18px;}
+.ct-body li{margin-bottom:3px;}
+.ct-body b{color:#ffe7a6;}
+.ct-note{font-size:10.5px; color:var(--muted); line-height:1.5; border-top:1px solid rgba(255,255,255,.12); padding-top:7px;}
+.ct-note a{color:#ffd166; font-weight:700; text-decoration:underline;}
+.ct-btns{display:flex; gap:7px; margin-top:9px;}
+.ct-btns .btn{flex:1; min-height:40px;}

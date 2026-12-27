@@ -70,7 +70,7 @@ function lsSet(k, v){ try{ localStorage.setItem('sr3d.chat.' + k, JSON.stringify
 /* ---------- 상태 ---------- */
 const S = {
   open:false, tab:'all',
-  nick:'', blocked:[], reports:{}, messages:[], seen:{}, unread:0,
+  uid:'', nick:'', termsAccepted:false, blocked:[], reports:{}, messages:[], seen:{}, unread:0,
   lastSent:0, lastZoneId:'',
   status: LIVE ? 'connecting' : 'demo',
   ws:null, wsReady:false, retry:0, retryTimer:null, hbTimer:null, wsRef:0,
@@ -85,10 +85,62 @@ function newId(){
   });
 }
 function randNick(){ return '명동라이더' + (10 + Math.floor(Math.random() * 90)); }
+
+/* ---------- 📜 채팅 이용 규칙 동의 (첫 전송 전 1회 모달 · Google Play UGC 정책) ---------- */
+const TERMS_KEY = 'sr3d.chatTermsAccepted';
+let pendingSend = null;
+function readTermsAccepted(){ try{ const v = localStorage.getItem(TERMS_KEY); return v === '1' || v === 'true' || v === '"1"'; }catch(e){ return false; } }
+function acceptTerms(){ S.termsAccepted = true; try{ localStorage.setItem(TERMS_KEY, '1'); }catch(e){} applyTermsGate(); }
+function openTermsModal(pending){
+  pendingSend = pending || null;
+  const m = $('chatTerms'); if(!m) return;
+  m.classList.remove('hidden'); m.setAttribute('aria-hidden', 'false');
+  try{ const inp = $('chatInput'); if(inp && document.activeElement === inp) inp.blur(); }catch(e){}
+}
+function closeTermsModal(){ const m = $('chatTerms'); if(!m) return; m.classList.add('hidden'); m.setAttribute('aria-hidden', 'true'); }
+function applyTermsGate(){
+  const ok = !!S.termsAccepted;
+  const inp = $('chatInput'), btn = $('chatSend'), bar = $('chatTermsBar');
+  if(inp){ inp.readOnly = !ok; inp.setAttribute('aria-readonly', ok ? 'false' : 'true'); inp.placeholder = ok ? '메시지 입력 (최대 140자)' : '📜 채팅 이용 규칙에 동의하면 입력할 수 있어요'; }
+  if(btn){ btn.disabled = !ok; btn.classList.toggle('locked', !ok); }
+  if(bar){
+    bar.classList.toggle('hidden', ok);
+    if(!ok){
+      bar.textContent = '';
+      const span = document.createElement('span'); span.textContent = '📜 첫 채팅 전 이용 규칙 동의가 필요해요 · 욕설·불법·광고·개인정보 금지';
+      const b = document.createElement('button'); b.type = 'button'; b.id = 'chatTermsOpen'; b.textContent = '이용 규칙 보기 · 동의';
+      b.addEventListener('click', ()=>{ sfx('tap'); openTermsModal(null); });
+      bar.append(span, b);
+    }
+  }
+}
+function onTermsAgree(){
+  const p = pendingSend; pendingSend = null;
+  acceptTerms(); closeTermsModal(); sfx('ok');
+  if(p && typeof p.raw === 'string' && p.raw.trim()){
+    if(sendMessage(p.raw)){
+      const inp = $('chatInput');
+      if(inp && p.fromInput && inp.value === p.raw){ inp.value = ''; inp.dispatchEvent(new Event('input')); }
+    }
+  } else {
+    flashHint('✅ 채팅 이용 규칙에 동의했어요. 이제 메시지를 보낼 수 있어요.', 2200);
+  }
+}
+function onTermsDecline(){
+  pendingSend = null;
+  closeTermsModal();
+  flashHint('📜 채팅 이용 규칙에 동의하지 않으면 메시지를 보낼 수 없어요.', 2600);
+}
 function loadNick(){
   let n = lsGet('nick', '');
   if(typeof n !== 'string' || n.length < 2){ n = randNick(); lsSet('nick', n); }
   return n;
+}
+/* 실시간 멀티플레이(multiplayer.js)와 공유하는 라이더 고유 ID — 채팅 닉네임과 함께 같은 id·nick 사용 */
+function loadUid(){
+  let u = lsGet('uid', '');
+  if(typeof u !== 'string' || u.length < 8){ u = newId(); lsSet('uid', u); }
+  return u;
 }
 
 /* ---------- 필터 (욕설 · 스팸) ---------- */
@@ -361,7 +413,7 @@ function msgRow(m){
   row.append(top, bubble);
 
   if(S.reports[m.id]){
-    const note = document.createElement('div'); note.className = 'cm-note'; note.textContent = '✓ 신고 기록됨 (이 기기)';
+    const note = document.createElement('div'); note.className = 'cm-note'; note.textContent = '✓ 신고 접수됨 · 이 기기에 기록';
     row.append(note);
   }
   if(m.failed){
@@ -448,6 +500,7 @@ function updateHeader(){
   const zt = $('chatZoneTab'); if(zt) zt.textContent = z.name;
   const here = $('chatHere'); if(here) here.textContent = '📍 내 위치: ' + z.name;
   setStatus(S.status);
+  applyTermsGate();
   updateBadge();
   updateBlockedBar();
 }
@@ -475,6 +528,8 @@ function closeChat(){
   if(!S.open) return;
   S.open = false;
   closeNickEdit();
+  closeTermsModal(); pendingSend = null;
+  hideReportNotice();
   const w = $('chatWrap');
   w.classList.add('hidden'); w.setAttribute('aria-hidden', 'true');
   sync();
@@ -509,9 +564,30 @@ function reportMsg(m){
   if(!m || m.mine) return;
   S.reports[m.id] = Date.now();
   lsSet('reports', S.reports);
-  flashHint('🚨 신고를 기록했어요. 이 기기에 저장돼요.', 2600);
   renderList(false);
+  showReportNotice();
+  flashHint('🚨 신고가 접수됐습니다. 추가 조치가 필요하면 rkdgkrud2@gmail.com 으로 알려 주세요.', 4500);
+  sfx('tap');
 }
+/* 🚨 신고 안내 — 이메일 링크 포함 명확 노출 */
+function showReportNotice(){
+  const box = $('chatReportNotice'); if(!box) return;
+  box.textContent = '';
+  const ic = document.createElement('span'); ic.className = 'crn-ic'; ic.textContent = '🚨';
+  const tx = document.createElement('span'); tx.className = 'crn-tx';
+  tx.append(document.createTextNode('신고가 접수됐습니다. 추가 조치가 필요하면 '));
+  const a = document.createElement('a');
+  const subj = '[서울 배달 라이더 3D] 채팅 신고 추가 조치 요청';
+  const body = '안녕하세요. 채팅 신고와 관련해 추가 조치를 요청합니다.\n\n- 신고한 닉네임: \n- 문제 메시지 내용: \n- 대략적 시각: \n';
+  a.href = 'mailto:rkdgkrud2@gmail.com?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
+  a.textContent = 'rkdgkrud2@gmail.com';
+  tx.append(a, document.createTextNode(' 으로 알려 주세요.'));
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'crn-x'; x.setAttribute('aria-label', '신고 안내 닫기'); x.textContent = '✕';
+  x.addEventListener('click', hideReportNotice);
+  box.append(ic, tx, x);
+  box.classList.remove('hidden');
+}
+function hideReportNotice(){ const box = $('chatReportNotice'); if(box){ box.classList.add('hidden'); box.textContent = ''; } }
 function blockUser(nick){
   if(!nick || nick === S.nick) return;
   if(S.blocked.indexOf(nick) < 0){ S.blocked.push(nick); lsSet('blocked', S.blocked); }
@@ -521,6 +597,12 @@ function blockUser(nick){
 
 /* ---------- 보내기 ---------- */
 function sendMessage(raw){
+  if(!S.termsAccepted){
+    const inp = $('chatInput');
+    openTermsModal({raw: raw, fromInput: !!(typeof raw === 'string' && inp && inp.value === raw)});
+    flashHint('📜 채팅 이용 규칙에 동의한 뒤 메시지를 보낼 수 있어요.', 2400);
+    return false;
+  }
   const res = filterOutgoing(raw);
   if(!res.ok){ flashHint(res.msg || '보낼 수 없어요.'); return false; }
   const now = Date.now();
@@ -689,6 +771,15 @@ function bindUI(){
   }
 
   const nickBtn = $('chatNickBtn'); if(nickBtn) nickBtn.addEventListener('click', openNickEdit);
+  // 📜 이용 규칙 동의 모달 버튼 + 미동의 시 입력 잠금
+  const tAgree = $('chatTermsAgree'), tDecline = $('chatTermsDecline');
+  if(tAgree) tAgree.addEventListener('click', onTermsAgree);
+  if(tDecline) tDecline.addEventListener('click', onTermsDecline);
+  const chatInp = $('chatInput');
+  if(chatInp){
+    chatInp.addEventListener('focus', ()=>{ if(!S.termsAccepted){ chatInp.blur(); openTermsModal(null); } });
+    chatInp.addEventListener('click', ()=>{ if(!S.termsAccepted){ openTermsModal(null); } });
+  }
   const nickCancel = $('chatNickCancel'); if(nickCancel) nickCancel.addEventListener('click', closeNickEdit);
   const nickForm = $('chatNickForm');
   if(nickForm) nickForm.addEventListener('submit', (e)=>{
@@ -783,6 +874,8 @@ function sync(){
 /* ---------- 시작 ---------- */
 function init(){
   S.nick = loadNick();
+  S.uid = loadUid();
+  S.termsAccepted = readTermsAccepted();
   const bl = lsGet('blocked', []);
   S.blocked = Array.isArray(bl) ? bl.filter((x)=>typeof x === 'string').slice(0, 50) : [];
   const rp = lsGet('reports', {});
@@ -827,7 +920,9 @@ SR.Chat = {
   render: ()=>renderList(true),
   filterOutgoing: filterOutgoing,
   filterNick: filterNick,
-  getStatus: ()=>S.status
+  getStatus: ()=>S.status,
+  terms: {accepted: ()=>!!S.termsAccepted, accept: acceptTerms, open: openTermsModal, key: TERMS_KEY},
+  report: reportMsg
 };
 
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

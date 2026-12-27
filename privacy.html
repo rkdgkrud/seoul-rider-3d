@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a18">
+<meta name="description" content="서울 배달 라이더 3D(와이파트너스 Y PARTNERS) 개인정보처리방침">
+<title>개인정보처리방침 · 서울 배달 라이더 3D</title>
+<!--
+  ■ 게시 전 운영자 확인용 메모 (이 주석은 화면에 보이지 않습니다)
+  1) 시행일: 2026년 12월 27일(아래 본문·푸터와 동일). 변경 시 두 곳 모두 수정하세요.
+  2) Supabase 프로젝트 리전: Supabase Dashboard > Project Settings > General 에서
+     데이터센터 리전을 확인해 제6조 국외 이전 국가를 확정하세요(현재는 "프로젝트가 생성된 데이터센터 소재 국가"로 기재).
+  3) 사업자등록번호·사업장 주소: 푸터에 선택적으로 추가할 수 있습니다(법정 필수 기재 항목은 아님).
+  4) 게시 위치 예시: https://rkdgkrud.github.io/seoul-rider-3d/privacy.html
+     (데이터 삭제 요청 안내: https://rkdgkrud.github.io/seoul-rider-3d/privacy.html#delete)
+  5) 본 방침은 외부 폰트·스크립트·이미지 없이 단일 HTML 파일로 동작합니다.
+-->
+<style>
+  :root{
+    --bg:#070a18; --bg2:#0c1128; --card:#111834; --line:rgba(255,255,255,.12);
+    --tx:#e9eefb; --sub:#a7b1cf; --muted:#7f8ab0;
+    --cyan:#5ce1e6; --pink:#ff6b9d; --gold:#ffd166; --green:#6ff0a8;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:
+      radial-gradient(900px 500px at 90% -10%, rgba(255,107,157,.20), transparent 60%),
+      radial-gradient(800px 500px at -10% 10%, rgba(92,225,230,.18), transparent 60%),
+      linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%);
+    background-repeat:no-repeat;
+    background-size:100% 100%;
+    color:var(--tx);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic","맑은 고딕",sans-serif;
+    font-size:16px; line-height:1.78; -webkit-text-size-adjust:100%;
+    word-break:keep-all; overflow-wrap:anywhere;
+  }
+  .wrap{max-width:900px; margin:0 auto; padding:28px 18px 64px}
+  header.hero{
+    padding:30px 24px 26px; border-radius:22px; border:1px solid var(--line);
+    background:linear-gradient(135deg, rgba(92,225,230,.10), rgba(255,107,157,.10) 60%, rgba(255,209,102,.08));
+    box-shadow:0 18px 50px rgba(0,0,0,.35);
+  }
+  .kicker{display:inline-block; font-size:13px; letter-spacing:.06em; color:var(--cyan);
+    border:1px solid rgba(92,225,230,.45); border-radius:999px; padding:3px 12px; margin-bottom:12px}
+  h1{margin:0 0 8px; font-size:30px; line-height:1.3; letter-spacing:-.02em}
+  h1 em{font-style:normal; color:var(--cyan)}
+  .hero p{margin:6px 0 0; color:var(--sub); font-size:15px}
+  .hero .meta{margin-top:14px; display:flex; flex-wrap:wrap; gap:8px 10px}
+  .pill{font-size:13px; color:var(--tx); background:rgba(255,255,255,.07); border:1px solid var(--line);
+    padding:4px 12px; border-radius:999px}
+  nav.toc{margin:22px 0 0; padding:18px 20px; border-radius:18px; border:1px solid var(--line); background:rgba(17,24,52,.72)}
+  nav.toc b{display:block; font-size:14px; color:var(--gold); margin-bottom:8px}
+  nav.toc ol{margin:0; padding-left:20px; columns:2; column-gap:28px}
+  nav.toc li{margin:2px 0; break-inside:avoid}
+  nav.toc a{color:var(--tx); text-decoration:none; border-bottom:1px dotted rgba(255,255,255,.25)}
+  nav.toc a:hover{color:var(--cyan); border-bottom-color:var(--cyan)}
+  main{margin-top:22px}
+  section{
+    margin:16px 0; padding:22px 22px 20px; border-radius:18px;
+    border:1px solid var(--line); background:rgba(17,24,52,.74);
+  }
+  h2{font-size:20px; margin:0 0 12px; line-height:1.4; letter-spacing:-.01em}
+  h2 .no{display:inline-block; min-width:30px; height:30px; line-height:30px; text-align:center;
+    border-radius:9px; background:linear-gradient(135deg,var(--cyan),var(--pink)); color:#06101f;
+    font-weight:800; font-size:15px; margin-right:9px; vertical-align:2px}
+  h3{font-size:16.5px; margin:18px 0 6px; color:var(--gold)}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0; padding-left:22px}
+  li{margin:4px 0}
+  strong{color:#fff}
+  .sub{color:var(--sub)}
+  .small{font-size:14px; color:var(--muted)}
+  table{width:100%; border-collapse:collapse; margin:10px 0 6px; font-size:14.5px}
+  th,td{border:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top}
+  th{background:rgba(92,225,230,.10); color:var(--cyan); font-weight:700; white-space:nowrap}
+  td b{color:#fff}
+  .note{margin:12px 0 0; padding:12px 14px; border-radius:12px; font-size:14.5px;
+    background:rgba(255,209,102,.09); border:1px solid rgba(255,209,102,.35); color:#ffe7b0}
+  .ok{margin:12px 0 0; padding:12px 14px; border-radius:12px; font-size:14.5px;
+    background:rgba(111,240,168,.08); border:1px solid rgba(111,240,168,.35); color:#c8ffe0}
+  .tldr{margin:18px 0 0; padding:16px 18px; border-radius:16px; border:1px solid rgba(92,225,230,.35);
+    background:rgba(92,225,230,.07)}
+  .tldr b{color:var(--cyan)}
+  .tldr ul{margin:6px 0 0}
+  a{color:var(--cyan)}
+  .btn{display:inline-block; margin:8px 8px 0 0; padding:9px 16px; border-radius:12px; text-decoration:none;
+    font-weight:700; color:#06101f; background:linear-gradient(135deg,var(--cyan),var(--gold))}
+  footer{margin-top:26px; text-align:center; color:var(--muted); font-size:13.5px; line-height:1.9}
+  footer .op{color:var(--sub)}
+  @media (max-width:560px){
+    .wrap{padding:18px 12px 48px}
+    header.hero{padding:22px 16px 20px}
+    h1{font-size:24px}
+    section{padding:18px 15px 16px}
+    nav.toc ol{columns:1}
+    table{font-size:13.5px}
+    th{white-space:normal}
+  }
+  @media print{
+    body{background:#fff; color:#000}
+    .wrap{max-width:none; padding:0}
+    header.hero,nav.toc,section,footer{box-shadow:none; border-color:#bbb; background:#fff; color:#000}
+    h2 .no{background:#eee; color:#000}
+    .kicker,.pill,a,strong,h3,.tldr b{color:#000}
+    nav.toc a{border:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">PRIVACY POLICY · 개인정보처리방침</span>
+    <h1>서울 배달 라이더 <em>3D</em> 개인정보처리방침</h1>
+    <p>와이파트너스(Y PARTNERS)는 이용자의 개인정보를 소중히 여기며, 「개인정보 보호법」 등 관련 법령을 준수합니다.
+       본 방침은 모바일 게임 <strong>서울 배달 라이더 3D</strong>(이하 “게임”)에 적용됩니다.</p>
+    <div class="meta">
+      <span class="pill">운영자: 와이파트너스(Y PARTNERS)</span>
+      <span class="pill">시행일: 2026년 12월 27일</span>
+      <span class="pill">버전: 1.0</span>
+      <span class="pill">문의: rkdgkrud2@gmail.com</span>
+    </div>
+  </header>
+
+  <div class="tldr" aria-label="핵심 요약">
+    <b>한눈에 보기</b>
+    <ul>
+      <li>회원가입·로그인·실명 확인 없이 바로 플레이할 수 있으며, <strong>이름·전화번호·이메일·연락처·사진·실제 위치 정보는 수집하지 않습니다.</strong></li>
+      <li>서버로 전송되는 정보는 <strong>실시간 채팅</strong>을 이용할 때 입력하는 <strong>닉네임·메시지 내용·게임 내 구역명</strong>뿐입니다.</li>
+      <li>게임 진행 상황(현금·아이템·설정 등)은 이용자의 <strong>기기 저장소(localStorage)</strong>에만 저장됩니다.</li>
+      <li>광고·분석 도구·추적 SDK를 사용하지 않으며, 개인정보를 제3자에게 판매하거나 제공하지 않습니다.</li>
+      <li>채팅 데이터의 삭제는 <a href="#delete">이메일(rkdgkrud2@gmail.com)로 요청</a>할 수 있습니다.</li>
+    </ul>
+  </div>
+
+  <nav class="toc" aria-label="목차">
+    <b>목차</b>
+    <ol>
+      <li><a href="#s1">수집하는 개인정보 항목 및 수집 방법</a></li>
+      <li><a href="#s2">개인정보의 처리 목적</a></li>
+      <li><a href="#s3">개인정보의 보유 및 이용 기간</a></li>
+      <li><a href="#s4">개인정보의 제3자 제공</a></li>
+      <li><a href="#s5">개인정보 처리의 위탁 및 국외 이전</a></li>
+      <li><a href="#s6">개인정보의 파기 절차 및 방법</a></li>
+      <li><a href="#s7">이용자의 권리·의무 및 행사 방법</a></li>
+      <li><a href="#s8">개인정보의 안전성 확보조치</a></li>
+      <li><a href="#s9">아동의 개인정보 보호</a></li>
+      <li><a href="#s10">자동 수집 장치(쿠키·저장소)</a></li>
+      <li><a href="#s11">개인정보 보호책임자 및 문의처</a></li>
+      <li><a href="#s12">권익침해 구제방법</a></li>
+      <li><a href="#s13">방침의 변경</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- 1 -->
+    <section id="s1">
+      <h2><span class="no">1</span>수집하는 개인정보 항목 및 수집 방법</h2>
+      <p>게임은 서비스 제공에 꼭 필요한 최소한의 정보만 수집합니다. 계정을 만들지 않으며, <strong>회원가입 절차가 없습니다.</strong></p>
+
+      <h3>가. 서버로 전송·저장되는 정보 (선택: 채팅 기능 이용 시)</h3>
+      <table>
+        <thead><tr><th>구분</th><th>항목</th><th>수집 방법</th></tr></thead>
+        <tbody>
+          <tr><td><b>채팅</b></td><td>이용자가 직접 입력한 <b>닉네임</b>(2~12자, 입력하지 않으면 무작위로 자동 생성), <b>채팅 메시지 내용</b>(최대 140자), <b>메시지 전송 당시 게임 내 구역명</b>(명동·성수동·홍대·연남·강남·역삼 등), 메시지 식별자(UUID), 전송 시각</td><td>이용자가 채팅 메시지를 전송할 때</td></tr>
+          <tr><td><b>동시접속</b></td><td>닉네임, 게임 속 캐릭터의 위치·방향·탈것·성별·구역 등 게임 내 상태 정보</td><td>실시간 접속자 간 동기화를 위해 접속 중 일시적으로 중계(서버 데이터베이스에 저장하지 않음)</td></tr>
+          <tr><td><b>접속 기록</b></td><td>IP 주소, 브라우저·기기 정보(User-Agent), 접속 시각 등 네트워크 통신 과정에서 자동 생성되는 정보</td><td>채팅 서비스 인프라(Supabase)의 실시간 연결·보안 로그로 자동 기록될 수 있음</td></tr>
+        </tbody>
+      </table>
+      <p class="small">※ 채팅을 이용하지 않으면 위의 닉네임·메시지·구역 정보는 서버로 전송되지 않습니다. 다만 게임을 실행하는 동안에는 앱의 네트워크 연결 자체가 인프라 로그에 남을 수 있습니다.</p>
+
+      <h3>나. 이용자 기기에만 저장되는 정보 (서버로 전송되지 않음)</h3>
+      <p>게임 진행 상황(보유 게임 머니·캐시(다이아), 보유 탈것·의상·가구·주택, 퀘스트 진행도, 주식 보유 현황, 배고픔·기력, 캐릭터 성별, 설정값 등), 채팅 닉네임, 최근 채팅 기록(최대 80개), 채팅 이용 규칙 동의 여부, 차단한 닉네임 목록, 신고 기록은 이용자 기기의 앱 저장소(<code>localStorage</code>)에만 저장되며 운영자의 서버로 전송되지 않습니다.</p>
+
+      <h3>다. 수집하지 않는 정보</h3>
+      <ul>
+        <li>이름, 전화번호, 이메일 주소, 주소, 생년월일, 성별(실제 성별), 연락처, 사진, 통화·문자 기록 등 <strong>이용자를 직접 식별할 수 있는 정보</strong></li>
+        <li>기기의 <strong>실제 위치 정보</strong> — 게임 내 “GPS 미니맵”과 길 안내는 게임 속 가상 도시 지도이며, 기기의 위치 권한을 요청하거나 위치를 수집하지 않습니다.</li>
+        <li>결제 정보 — 게임은 현재 <strong>실제 결제(인앱 결제)를 제공하지 않습니다.</strong> 게임 안의 현금·캐시(다이아)는 모두 게임용 가상 재화이며, 다이아 충전은 체험용(테스트 모드)으로 실제 돈이 청구되지 않습니다.</li>
+        <li>광고 식별자(ADID), 분석·트래킹 SDK를 통한 행태 정보</li>
+      </ul>
+    </section>
+
+    <!-- 2 -->
+    <section id="s2">
+      <h2><span class="no">2</span>개인정보의 처리 목적</h2>
+      <ul>
+        <li><strong>실시간 채팅 제공</strong>: 이용자가 입력한 닉네임·메시지·구역명을 다른 접속자에게 표시하고 최근 대화를 불러오기 위해</li>
+        <li><strong>동시접속(멀티플레이) 제공</strong>: 같은 시간 접속한 다른 라이더의 캐릭터와 닉네임을 실시간으로 표시하기 위해</li>
+        <li><strong>서비스 안전과 운영</strong>: 부적절한 메시지·닉네임 신고 처리, 부정 이용·스팸 방지, 장애 대응, 이용자 문의 응대</li>
+        <li><strong>법령상 의무 이행</strong>: 관계 법령에 따른 보존·제출이 필요한 경우</li>
+      </ul>
+      <p>수집한 정보는 위 목적 외로 이용하지 않으며, <strong>광고·마케팅·프로파일링에 사용하지 않습니다.</strong></p>
+    </section>
+
+    <!-- 3 -->
+    <section id="s3">
+      <h2><span class="no">3</span>개인정보의 보유 및 이용 기간</h2>
+      <table>
+        <thead><tr><th>항목</th><th>보유 기간</th></tr></thead>
+        <tbody>
+          <tr><td><b>채팅 메시지·닉네임·구역명</b></td><td>원칙적으로 게시일로부터 <b>24시간</b>이 지나면 지체 없이 삭제합니다. 다만 신고·분쟁 처리 또는 법령상 보존이 필요한 경우 해당 처리 기간 동안 보관할 수 있습니다.</td></tr>
+          <tr><td><b>동시접속 상태 정보</b></td><td>실시간 중계용으로만 일시 처리되며, 접속 종료 후 저장되지 않습니다.</td></tr>
+          <tr><td><b>접속 로그(IP·User-Agent 등)</b></td><td>인프라 제공자의 보안·장애 대응 목적의 표준 보존 기간에 따라 보관 후 자동 파기됩니다.</td></tr>
+          <tr><td><b>기기 저장 데이터</b></td><td>이용자 기기에 남아 있으며, 앱 삭제 또는 게임 내 [설정 → 초기화]로 언제든지 삭제할 수 있습니다.</td></tr>
+        </tbody>
+      </table>
+      <div class="note">보유 기간이 지나거나 처리 목적이 달성된 정보는 지체 없이 파기합니다.</div>
+    </section>
+
+    <!-- 4 -->
+    <section id="s4">
+      <h2><span class="no">4</span>개인정보의 제3자 제공</h2>
+      <p>운영자는 이용자의 개인정보를 제3자에게 판매하거나 제공하지 않습니다. 다만 다음의 경우에는 예외로 합니다.</p>
+      <ul>
+        <li>이용자가 사전에 동의한 경우</li>
+        <li>법령의 규정에 의하거나, 수사 목적으로 법령에 정해진 절차와 방법에 따라 수사기관의 요구가 있는 경우</li>
+      </ul>
+      <p class="small">※ 게임 내 <strong>채팅 메시지와 닉네임은 서비스 특성상 게임을 이용하는 다른 이용자 모두에게 공개</strong>됩니다. 실명·연락처 등 개인을 식별할 수 있는 정보는 채팅에 입력하지 마세요.</p>
+    </section>
+
+    <!-- 5 -->
+    <section id="s5">
+      <h2><span class="no">5</span>개인정보 처리의 위탁 및 국외 이전</h2>
+      <p>운영자는 실시간 채팅·동시접속 기능을 무료로 안정적으로 제공하기 위해 아래와 같이 개인정보 처리 업무를 위탁하고 있으며, 관련 정보가 국외로 이전될 수 있습니다.</p>
+      <table>
+        <thead><tr><th>구분</th><th>내용</th></tr></thead>
+        <tbody>
+          <tr><td><b>수탁자</b></td><td>Supabase Inc. (미국) — 클라우드 데이터베이스 및 실시간 메시징 서비스</td></tr>
+          <tr><td><b>이전되는 항목</b></td><td>채팅 닉네임, 채팅 메시지 내용, 게임 내 구역명, 메시지 식별자·전송 시각, 동시접속 상태 정보, 접속 로그(IP·User-Agent)</td></tr>
+          <tr><td><b>이전 국가</b></td><td>미국 등 Supabase 프로젝트가 생성된 데이터센터 소재 국가</td></tr>
+          <tr><td><b>이전 일시 및 방법</b></td><td>이용자가 채팅을 전송하거나 게임에 접속하는 시점에 암호화된 네트워크(HTTPS·WSS)를 통해 전송</td></tr>
+          <tr><td><b>이전 목적</b></td><td>채팅 메시지 저장·조회 및 실시간 중계, 동시접속 상태 동기화, 서비스 보안·장애 대응</td></tr>
+          <tr><td><b>보유·이용 기간</b></td><td>본 방침 제3조의 보유 기간과 동일</td></tr>
+          <tr><td><b>수탁자 연락처</b></td><td>Supabase Inc. · <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer">supabase.com/privacy</a></td></tr>
+        </tbody>
+      </table>
+      <p class="small">※ 국외 이전의 근거는 「개인정보 보호법」 제28조의8 제1항 제3호(계약 이행 및 서비스 제공을 위한 처리 위탁·보관)에 따릅니다. 운영자는 위탁 계약 시 개인정보 보호 관련 사항을 문서로 정하고 수탁자가 안전하게 처리하도록 감독합니다.</p>
+      <p class="small">※ 웹 버전(게임 페이지)은 GitHub Pages(GitHub, Inc., 미국)의 정적 호스팅을 이용하며, 해당 페이지 접속 시 GitHub가 IP 주소·브라우저 정보 등 접속 로그를 자체 정책에 따라 수집할 수 있습니다.</p>
+    </section>
+
+    <!-- 6 -->
+    <section id="s6">
+      <h2><span class="no">6</span>개인정보의 파기 절차 및 방법</h2>
+      <ol>
+        <li><strong>파기 절차</strong>: 보유 기간이 지나거나 처리 목적이 달성된 개인정보는 내부 방침에 따라 지체 없이 파기합니다. 이용자의 삭제 요청이 접수되면 본인 확인 후 채팅 기록에서 해당 닉네임·메시지를 삭제합니다.</li>
+        <li><strong>파기 방법</strong>:
+          <ul>
+            <li>전자적 파일 형태: 데이터베이스에서 삭제하여 복구할 수 없도록 처리</li>
+            <li>기기 저장 데이터: 이용자가 앱 삭제 또는 게임 내 [설정 → 초기화]를 통해 직접 삭제</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <!-- 7 -->
+    <section id="s7">
+      <h2><span class="no">7</span>이용자의 권리·의무 및 행사 방법</h2>
+      <p>이용자(또는 법정대리인)는 언제든지 개인정보의 열람, 정정·삭제, 처리 정지를 요청할 수 있습니다.</p>
+      <ul>
+        <li><strong>채팅 이용 규칙 동의</strong>: 첫 채팅 메시지를 보내기 전에 욕설·불법·광고·개인정보 입력 금지 등을 담은 <strong>채팅 이용 규칙에 동의</strong>해야 하며, 동의하지 않으면 메시지를 보낼 수 없습니다.</li>
+        <li><strong>채팅 내 차단·신고</strong>: 채팅 메시지를 길게 누르면 해당 이용자를 <strong>차단</strong>하거나 메시지를 <strong>신고</strong>할 수 있습니다. 차단한 닉네임의 메시지는 해당 기기에서 표시되지 않습니다. 신고 시 “신고가 접수됐습니다. 추가 조치가 필요하면 <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a>으로 알려 주세요.” 안내가 표시되며, 신고 기록은 해당 기기에 저장되고 추가 조치가 필요한 경우 운영자가 이메일로 접수받아 확인·조치합니다.</li>
+        <li><strong>기기 저장 데이터 삭제</strong>: 게임 내 [설정 → 초기화] 또는 앱 삭제</li>
+        <li><strong>서버 저장 채팅 데이터 삭제·열람 요청</strong>: 아래 이메일로 닉네임(또는 문제 메시지 내용·대략적 전송 시각)을 적어 보내 주시면 확인 후 지체 없이 처리해 드립니다.</li>
+      </ul>
+      <p>운영자는 요청을 받은 경우 본인 또는 정당한 대리인인지 확인한 뒤 처리하며, 다른 법률에 특별한 규정이 있거나, 다른 사람의 생명·신체·재산 등 권리를 침해할 우려가 있는 경우에는 요청을 거절하거나 제한할 수 있고 그 사유를 알려 드립니다.</p>
+    </section>
+
+    <!-- 8 -->
+    <section id="s8">
+      <h2><span class="no">8</span>개인정보의 안전성 확보조치</h2>
+      <ul>
+        <li><strong>전송 구간 암호화</strong>: 채팅 데이터는 HTTPS 및 WSS(암호화된 웹소켓)로 전송됩니다.</li>
+        <li><strong>접근 권한 최소화</strong>: 채팅 데이터베이스는 익명 공개 키로 조회·등록만 가능하도록 접근 정책(RLS)을 적용하여, 제3자가 기존 메시지를 수정·삭제할 수 없습니다.</li>
+        <li><strong>최소 수집</strong>: 계정·실명·연락처 등을 수집하지 않으며, 채팅은 닉네임과 140자 이내 메시지로 제한합니다.</li>
+        <li><strong>유해 콘텐츠 대응</strong>: 첫 채팅 전 이용 규칙 동의(욕설·불법·광고·개인정보 금지), 비속어 마스킹, 링크 차단, 도배(동일 문자 반복) 제한, 이용자 차단·신고 기능을 제공합니다.</li>
+        <li><strong>보관 최소화</strong>: 채팅 메시지는 정기적으로 삭제하여 장기 보관하지 않습니다.</li>
+      </ul>
+    </section>
+
+    <!-- 9 -->
+    <section id="s9">
+      <h2><span class="no">9</span>아동의 개인정보 보호</h2>
+      <ul>
+        <li>게임은 <strong>만 14세 미만 아동을 주 대상으로 하지 않으며</strong>, 아동으로부터 고의로 개인정보를 수집하지 않습니다.</li>
+        <li>만 14세 미만 아동이 채팅 기능을 이용하려면 법정대리인의 동의가 필요합니다. 법정대리인은 채팅 이용을 제한하거나, 아동이 입력한 닉네임·메시지의 열람·삭제를 이메일로 요청할 수 있습니다.</li>
+        <li>아동의 개인정보 침해(부적절한 메시지, 괴롭힘 등)가 의심되는 경우 <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a>으로 알려 주시면 즉시 확인하여 해당 메시지 삭제·이용 제한 등 필요한 조치를 취하겠습니다.</li>
+        <li>채팅에는 비속어 필터와 차단 기능이 기본 제공되며, 유해한 내용이 확인되면 운영자가 해당 메시지를 삭제하고 재발 방지를 위한 조치를 합니다.</li>
+      </ul>
+    </section>
+
+    <!-- 10 -->
+    <section id="s10">
+      <h2><span class="no">10</span>자동 수집 장치(쿠키·저장소)의 사용</h2>
+      <ul>
+        <li>게임은 쿠키(cookie)를 사용하지 않으며, 광고·분석·추적 도구를 탑재하지 않습니다.</li>
+        <li>게임 진행 상황 등은 이용자 기기의 <strong>로컬 저장소(localStorage)</strong>에 저장됩니다. 이는 서버로 전송되지 않으며, 앱 삭제 또는 [설정 → 초기화]로 삭제할 수 있습니다.</li>
+        <li>실시간 채팅은 채팅 서비스와의 연결 유지를 위해 네트워크 통신만 사용합니다.</li>
+      </ul>
+    </section>
+
+    <!-- 11 -->
+    <section id="s11">
+      <h2><span class="no">11</span>개인정보 보호책임자 및 문의처</h2>
+      <p>개인정보 처리에 관한 문의, 불만 처리, 피해 구제 요청은 아래로 연락해 주세요.</p>
+      <table>
+        <tbody>
+          <tr><th>운영자</th><td><b>와이파트너스(Y PARTNERS)</b></td></tr>
+          <tr><th>개인정보 보호책임자</th><td><b>강하경</b> (대표)</td></tr>
+          <tr><th>이메일</th><td><a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></td></tr>
+          <tr><th>처리 시간</th><td>평일 기준 접수 후 7일 이내 회신 (영업일 기준)</td></tr>
+        </tbody>
+      </table>
+      <p id="delete" style="scroll-margin-top:18px"><strong>▶ 데이터 삭제 요청 바로가기</strong></p>
+      <p>아래 버튼을 누르면 제목과 양식이 채워진 이메일이 열립니다. 채팅에서 사용한 닉네임(또는 삭제할 메시지 내용·대략적 전송 시각)을 적어 보내 주세요.</p>
+      <a class="btn" href="mailto:rkdgkrud2@gmail.com?subject=%5B%EC%84%9C%EC%9A%B8%20%EB%B0%B0%EB%8B%AC%20%EB%9D%BC%EC%9D%B4%EB%8D%94%203D%5D%20%EC%B1%84%ED%8C%85%20%EB%8D%B0%EC%9D%B4%ED%84%B0%20%EC%82%AD%EC%A0%9C%20%EC%9A%94%EC%B2%AD&amp;body=%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94.%20%EC%84%9C%EC%9A%B8%20%EB%B0%B0%EB%8B%AC%20%EB%9D%BC%EC%9D%B4%EB%8D%94%203D%20%EC%B1%84%ED%8C%85%20%EB%8D%B0%EC%9D%B4%ED%84%B0%20%EC%82%AD%EC%A0%9C%EB%A5%BC%20%EC%9A%94%EC%B2%AD%ED%95%A9%EB%8B%88%EB%8B%A4.%0A%0A-%20%EB%8B%89%EB%84%A4%EC%9E%84%3A%20%0A-%20%EC%82%AD%EC%A0%9C%ED%95%A0%20%EB%A9%94%EC%8B%9C%EC%A7%80%20(%EB%98%90%EB%8A%94%20%EB%8C%80%EB%9E%B5%EC%A0%81%20%EC%A0%84%EC%86%A1%20%EC%8B%9C%EA%B0%81)%3A%20%0A-%20%EC%9A%94%EC%B2%AD%20%EC%82%AC%EC%9C%A0%3A%20%0A%0A%EA%B0%90%EC%82%AC%ED%95%A9%EB%8B%88%EB%8B%A4.">✉️ 채팅 데이터 삭제 요청 메일 보내기</a>
+    </section>
+
+    <!-- 12 -->
+    <section id="s12">
+      <h2><span class="no">12</span>권익침해 구제방법</h2>
+      <p>이용자는 개인정보 침해로 인한 구제를 받기 위해 아래 기관에 분쟁 해결이나 상담을 신청할 수 있습니다.</p>
+      <ul>
+        <li>개인정보분쟁조정위원회: 1833-6972 (www.kopico.go.kr)</li>
+        <li>개인정보침해신고센터: 118 (privacy.kisa.or.kr)</li>
+        <li>대검찰청: 1301 (www.spo.go.kr)</li>
+        <li>경찰청: 182 (ecrm.cyber.go.kr)</li>
+      </ul>
+      <p class="small">운영자는 이용자의 개인정보와 관련한 문의에 대해 지체 없이 답변 및 처리를 하겠습니다.</p>
+    </section>
+
+    <!-- 13 -->
+    <section id="s13">
+      <h2><span class="no">13</span>방침의 변경</h2>
+      <ul>
+        <li>이 개인정보처리방침은 <strong>2026년 12월 27일</strong>부터 시행됩니다.</li>
+        <li>내용이 변경되는 경우에는 시행일 최소 7일 전부터 본 페이지 또는 게임 내 공지를 통해 안내하며, 이용자 권리에 중요한 변경은 시행일 30일 전에 공지합니다.</li>
+        <li>변경 이력: 2026-12-27 최초 제정 (버전 1.0)</li>
+      </ul>
+      <div class="note">게임 안의 현금·캐시(다이아)·보석은 모두 게임용 가상 재화로 실제 화폐·현금으로 교환할 수 없으며, 게임은 현재 실제 결제(인앱 결제) 기능을 제공하지 않습니다. 캐시 전용 탈것은 게임 내 다이아로만 구매하며, 다이아 충전은 체험용(테스트 모드)으로 실제 결제가 없습니다. 향후 유료 결제 기능이 추가되면 본 방침을 개정하고 결제·환불 관련 사항을 명확히 안내하겠습니다.</div>
+    </section>
+
+  </main>
+
+  <footer>
+    <div class="op"><strong>서울 배달 라이더 3D</strong> · 운영: 와이파트너스(Y PARTNERS) · 개인정보 보호책임자: 강하경</div>
+    <div>문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div>
+    <div>시행일 2026년 12월 27일 · 버전 1.0</div>
+  </footer>
+
+</div>
+</body>
+</html>
