@@ -810,6 +810,72 @@ W.updateBeacon = function(t, dt){
   beacon.spark.scale.setScalar(3.4 + pulse*1.6);
 };
 
+/* ---------- Y 모터스 탈것 전시장 (오토바이 · 슈퍼카 · 옥상 헬리패드) ---------- */
+let showTick = null;
+function buildShowroom(){
+  const cx = -12.5, cz = -11.5, w = 14, d = 9, h = 6.3;
+  const steel = SR.mat(0x1a1e2a, 0x0a0c12, 0.5);
+  const dark = SR.mat(0x111420);
+  const lime = SR.matBasic(0xc6ff4d, {fog:false});
+  const cyan = SR.matBasic(0x5ce1e6, {fog:false});
+  // 바닥 슬래브 + 네온 라인
+  addBox(scene, SR.mat(0x161a26, 0x0a0c14, 0.5), cx, 0.09, cz, w+0.4, 0.18, d+0.4);
+  addBox(scene, lime, cx, 0.2, cz + d/2 + 0.12, w+0.3, 0.04, 0.08);
+  addBox(scene, lime, cx, 6.25, cz + d/2 + 0.1, w+0.4, 0.08, 0.1);
+  // 뒷벽 · 옆벽 · 지붕 캐노피
+  addBox(scene, steel, cx, h/2, cz - d/2 - 0.05, w+0.4, h, 0.42);
+  addBox(scene, steel, cx - w/2 - 0.02, h/2, cz - 0.9, 0.4, h, d-1.8);
+  addBox(scene, steel, cx + w/2 + 0.02, h/2, cz - 0.9, 0.4, h, d-1.8);
+  addBox(scene, SR.mat(0x1e2333, 0x0c0e16, 0.5), cx, h+0.12, cz, w+1.0, 0.3, d+1.0);
+  addCollider(cx, cz - d/2 - 0.05, w+0.4, 0.5);
+  addCollider(cx - w/2 - 0.02, cz - 0.9, 0.45, d-1.8);
+  addCollider(cx + w/2 + 0.02, cz - 0.9, 0.45, d-1.8);
+  // 앞쪽 기둥 2개
+  for(const s of [-1, 1]){
+    addBox(scene, steel, cx + s*(w/2 - 0.1), h/2, cz + d/2 - 0.25, 0.5, h, 0.5);
+    addCollider(cx + s*(w/2 - 0.1), cz + d/2 - 0.25, 0.55, 0.55);
+  }
+  // 간판 (정면 캐노피 + 뒷벽)
+  addSign(scene, {x:cx, y:h+0.95, z:cz + d/2 + 0.42, w:12.5, h:1.7, ry:0, text:'Y 모터스', color:'#c6ff4d', sub:'오토바이 · 슈퍼카 · 헬리콥터 · 무료 시승', tw:1024, th:160});
+  addSign(scene, {x:cx, y:4.5, z:cz - d/2 + 0.17, w:13, h:3.4, ry:0, text:'탈것 전시장', color:'#5ce1e6', sub:'DRIVE YOUR DREAM · Y MOTORS', tw:1024, th:256});
+  addSign(scene, {x:cx - w/2 - 0.26, y:3.6, z:cz - 0.6, w:4.6, h:1.3, ry:-Math.PI/2, text:'SUPERCAR', color:'#ffd166', tw:512, th:140});
+  addSign(scene, {x:cx + w/2 + 0.26, y:3.6, z:cz - 0.6, w:4.6, h:1.3, ry:Math.PI/2, text:'SUPERBIKE', color:'#ff5c8a', tw:512, th:140});
+  // 전시 플랫폼 (회전 턴테이블)
+  const plat1 = new THREE.Group(); plat1.position.set(-16.4, 0.2, -12.0); scene.add(plat1);
+  addBox(plat1, SR.mat(0x222838, 0x10121a, 0.5), 0, 0.1, 0, 2.6, 0.22, 4.4);
+  addBox(plat1, cyan, 0, 0.22, 2.2, 2.5, 0.04, 0.07); addBox(plat1, cyan, 0, 0.22, -2.2, 2.5, 0.04, 0.07);
+  const bikeShow = A.buildBike(0xe63946, 0x5ce1e6); bikeShow.scale.setScalar(1.25); bikeShow.position.y = 0.24; plat1.add(bikeShow);
+  addCollider(-16.4, -12.0, 3.0, 4.8);
+  const plat2 = new THREE.Group(); plat2.position.set(-10.2, 0.2, -11.6); scene.add(plat2);
+  addBox(plat2, SR.mat(0x222838, 0x10121a, 0.5), 0, 0.1, 0, 4.6, 0.22, 5.6);
+  addBox(plat2, lime, 0, 0.22, 2.8, 4.5, 0.04, 0.07); addBox(plat2, lime, 0, 0.22, -2.8, 4.5, 0.04, 0.07);
+  const carShow = A.buildSupercar(0xa8e619, 0xd8ff3c); carShow.position.y = 0.24; carShow.rotation.y = 0.0; plat2.add(carShow);
+  addCollider(-10.2, -11.6, 4.9, 5.9);
+  // 옥상 헬리패드 + 전시 헬기
+  const padY = h + 0.27;
+  addCyl(scene, SR.mat(0x141822, 0x0a0c12, 0.5), cx, padY + 0.04, cz, 3.1, 0.08);
+  const padRing = new THREE.Mesh(G.ring, lime); padRing.rotation.x = -Math.PI/2; padRing.position.set(cx, padY + 0.1, cz); padRing.scale.set(3.0, 3.0, 1); scene.add(padRing);
+  const hTex = T.label('H', 'HELIPAD', '#c6ff4d');
+  const hMat = new THREE.MeshBasicMaterial({map:hTex, transparent:true, depthWrite:false, toneMapped:false, fog:false, side:THREE.DoubleSide});
+  const hp = new THREE.Mesh(G.plane, hMat); hp.rotation.x = -Math.PI/2; hp.position.set(cx, padY + 0.1, cz); hp.scale.set(4.6, 1.55, 1); scene.add(hp);
+  const heliShow = A.buildHeli(0x1d2436, 0xffd166); heliShow.position.set(cx, padY + 0.1, cz); heliShow.rotation.y = 0.35; scene.add(heliShow);
+  // 조명
+  const pl1 = new THREE.PointLight(0xc6ff4d, 1.5, 26, 2); pl1.position.set(-12.5, 4.4, -8.4); scene.add(pl1); W.lampCount++;
+  const pl2 = new THREE.PointLight(0xff5c8a, 1.1, 18, 2); pl2.position.set(-16.4, 3.0, -10.4); scene.add(pl2); W.lampCount++;
+  const pl3 = new THREE.PointLight(0x5ce1e6, 1.0, 18, 2); pl3.position.set(-9.0, 3.0, -9.0); scene.add(pl3); W.lampCount++;
+  // 포탈 링
+  addPortalVisual({id:'showroom', x:-12.5, z:-6.2, r:2.8, color:'#c6ff4d', labelY:9.1, label:'Y 모터스 탈것 전시장', sub:'오토바이 · 슈퍼카 · 헬리콥터'});
+  // 턴테이블 & 전시 로터 애니메이션
+  showTick = (dt, t)=>{
+    plat1.rotation.y = Math.sin(t*0.35)*0.5;
+    plat2.rotation.y = Math.sin(t*0.28 + 1.2)*0.55;
+    const hr = heliShow.userData.refs;
+    if(hr){ hr.mainRotor.rotation.y += dt*4.5; hr.tailRotor.rotation.x += dt*9; if(hr.navLg) hr.navLg.material.opacity = 0.5 + 0.5*Math.abs(Math.sin(t*3)); if(hr.navRg) hr.navRg.material.opacity = 0.5 + 0.5*Math.abs(Math.sin(t*3 + 1)); }
+    const cr = carShow.userData.refs;
+    if(cr && cr.flames) for(let i=0;i<cr.flames.length;i++){ cr.flames[i].material.opacity = 0; }
+  };
+}
+
 /* ---------- 초기화 ---------- */
 W.build = function(sc){
   scene = sc; scene.fog = new THREE.FogExp2(0x070b1e, 0.0062);
@@ -835,6 +901,7 @@ W.build = function(sc){
   buildDept();
   buildRestaurant();
   buildInnerShops();
+  buildShowroom();
   buildOuter();
   buildLamps();
   buildPlaza();
@@ -852,6 +919,7 @@ W.update = function(dt, t, camPos){
   updatePeds(dt, t);
   if(camPos) updateSnow(dt, t, camPos.x, camPos.z);
   W.updateBeacon(t, dt);
+  if(showTick) showTick(dt, t);
   // portal pulse
   for(const p of W.portals){
     const s = 1 + Math.sin(t*2.4 + p.def.x)*0.06;

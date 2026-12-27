@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261226a">
+<link rel="stylesheet" href="style.css?v=20261227a">
 </head>
 <body>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
@@ -58,6 +58,13 @@
         <button class="qbtn" id="qRest" aria-label="명동칼국수 바로 입장"><i>🍜</i>식당</button>
         <button class="qnav" id="nRest" aria-label="명동칼국수 길 안내">📍</button>
       </div>
+      <div class="qrow">
+        <button class="qbtn" id="qShow" aria-label="Y 모터스 탈것 전시장 · 내 차고 열기"><i>🏎️</i>전시장</button>
+        <button class="qnav" id="nShow" aria-label="Y 모터스 탈것 전시장 길 안내">📍</button>
+      </div>
+      <div class="qrow">
+        <button class="qbtn" id="qArcade" aria-label="신명백화점 8F 오락실 바로 입장"><i>🎮</i>오락실</button>
+      </div>
     </div>
   </div>
 
@@ -94,6 +101,17 @@
   </div>
 </div>
 
+<!-- ===== 무료 피팅 배너 (입어보기 · 아직 구매 전) ===== -->
+<div id="tryonBar" class="fit-bar fit-try hidden" role="status">
+  <div class="fb-info"><span class="fb-badge">👕 피팅 중 · 아직 구매 전</span><span class="fb-name" id="tryonName">아이보리 자켓</span><span class="fb-note">잔액 차감 0원</span></div>
+  <div class="fb-btns"><button id="tryonBuy" class="btn buy sm">💳 구매하기 · <b id="tryonPrice">₩0</b></button><button id="tryonRevert" class="btn ghost sm">↩ 원래 옷으로 되돌리기</button></div>
+</div>
+<!-- ===== 무료 시승 배너 (시승 중 · 아직 구매 전) ===== -->
+<div id="trialBar" class="fit-bar fit-trial hidden" role="status">
+  <div class="fb-info"><span class="fb-badge">🏁 시승 중 · 아직 구매 전</span><span class="fb-name" id="trialName">🏍️ 서울 RR-1000</span><span class="fb-note">남은 시간 <b id="trialTime">20초</b> · 무료</span></div>
+  <div class="fb-btns"><button id="trialBuy" class="btn buy sm">💳 구매하기 · <b id="trialPrice">₩0</b></button><button id="trialRevert" class="btn ghost sm">↩ 내 탈것으로</button></div>
+</div>
+
 <div id="toasts" aria-live="polite"></div>
 
 <div id="filmBar" class="film-bar hidden">
@@ -116,6 +134,8 @@
   </div>
   <div id="btns">
     <div class="btn-col">
+      <button id="bUp" class="pill sky hidden">▲ 상승</button>
+      <button id="bDown" class="pill sky hidden">▼ 하강</button>
       <button id="bInterior" class="pill gold hidden">🏬 입장</button>
       <button id="bAction" class="pill cyan hidden">🅿️ 하차</button>
       <button id="bShop" class="pill hidden">🛍 매장</button>
@@ -189,6 +209,24 @@
   </section>
 </div>
 
+<!-- ===== 🎮 오락실 미니게임 오버레이 (인형뽑기 · 사격 · 농구 · 라이딩) ===== -->
+<div id="mgWrap" class="hidden" aria-hidden="true">
+  <div id="mgBg"></div>
+  <section id="mgPanel" role="dialog" aria-modal="true" aria-label="오락실 미니게임">
+    <header class="mg-head">
+      <div class="mg-title"><b id="mgTitle">🎮 오락실</b><span id="mgSub">1회 ₩10,000</span></div>
+      <div class="mg-cashwrap"><span class="mg-cashlbl">현금</span><b id="mgCash">₩2,500,000</b></div>
+      <button id="mgClose" class="xbtn" type="button" aria-label="게임 닫기">✕</button>
+    </header>
+    <div class="mg-stage">
+      <canvas id="mgCanvas" width="720" height="960"></canvas>
+      <div id="mgResult" class="mg-result hidden"></div>
+    </div>
+    <div id="mgControls" class="mg-controls"></div>
+    <div id="mgInfo" class="mg-info"></div>
+  </section>
+</div>
+
 <!-- ===== 시작 화면 ===== -->
 <div id="start">
   <div class="start-card">
@@ -196,7 +234,7 @@
     <h1>서울 배달 라이더 <em>3D</em></h1>
     <p class="start-sub">진짜 3D 오픈월드 체험판</p>
     <div class="start-feats">
-      <span>🛵 오토바이 질주</span><span>🚶 하차 도보</span><span>🏬 백화점 13층</span><span>🎬 영화관</span><span>🏠 집 사기</span><span>📈 주식</span><span>🎄 대형 트리</span>
+      <span>🛵 스쿠터</span><span>🏍️ 슈퍼바이크</span><span>🏎️ 슈퍼카</span><span>🚁 헬기 비행</span><span>🏬 백화점 13층</span><span>🎮 오락실 미니게임</span><span>👕 무료 입어보기</span><span>🏠 집 사기</span><span>📈 주식</span>
     </div>
     <button id="bStart">🛵 출근하기</button>
     <div class="start-hint">왼쪽 조이스틱으로 조향 · 오른쪽 <b>가속</b> / <b>브레이크</b><br>건물 앞에서 <b>[입장]</b>, <b>[하차]</b>하면 걸어 다닐 수 있어요<br><b>화면을 드래그</b>하면 캐릭터를 360° 돌려볼 수 있어요</div>
@@ -207,13 +245,14 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261226a"></script>
-<script src="data.js?v=20261226a"></script>
-<script src="actors.js?v=20261226a"></script>
-<script src="world.js?v=20261226a"></script>
-<script src="interiors.js?v=20261226a"></script>
-<script src="main.js?v=20261226a"></script>
-<script src="chat-config.js?v=20261226a"></script>
-<script src="chat.js?v=20261226a"></script>
+<script src="util.js?v=20261227a"></script>
+<script src="data.js?v=20261227a"></script>
+<script src="actors.js?v=20261227a"></script>
+<script src="world.js?v=20261227a"></script>
+<script src="interiors.js?v=20261227a"></script>
+<script src="main.js?v=20261227a"></script>
+<script src="chat-config.js?v=20261227a"></script>
+<script src="chat.js?v=20261227a"></script>
+<script src="minigames.js?v=20261227a"></script>
 </body>
 </html>

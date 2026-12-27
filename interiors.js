@@ -414,6 +414,30 @@ function boutiqueWindow(sc, x, z, ry, brand, c1, c2, items){
   glow(sc, '#ffe2a8', x + Math.sin(ry||0)*0.7, 3.0, z + Math.cos(ry||0)*0.7, 2.4, 0.2);
   return g;
 }
+/* 오락실 게임기 캐비닛 (사격 · 농구 · 라이딩) */
+function arcadeCab(sc, x, z, ry, color, title, sub){
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; sc.add(g);
+  const body = m(new THREE.Color(color).getHex(), 0x111111, 0.3);
+  const dark = m(0x161a26);
+  bx(g, body, 0, 1.0, 0, 1.5, 2.0, 0.86);
+  bx(g, dark, 0, 2.06, 0.02, 1.56, 0.2, 0.92);
+  bx(g, m(0x0c0e16), 0, 1.34, 0.44, 1.3, 0.78, 0.06);
+  const tex = T.board(title, {color:'#fff', bg:'#0a0c18', border:color, sub:sub, w:512, h:256, size:58, glow:10});
+  const scr = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:tex, toneMapped:false, fog:false})); scr.position.set(0, 1.36, 0.48); scr.scale.set(1.2, 0.66, 1); g.add(scr);
+  // 마퀴 간판
+  const mq = T.board(title, {color:'#fff', bg:'#1a1030', border:color, w:512, h:96, size:46, glow:10});
+  const mqm = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:mq, toneMapped:false, fog:false})); mqm.position.set(0, 2.06, 0.5); mqm.scale.set(1.32, 0.26, 1); g.add(mqm);
+  // 조작대 · 조이스틱 · 버튼
+  bx(g, dark, 0, 0.98, 0.56, 1.3, 0.12, 0.38);
+  cylp(g, m(0x101218), -0.32, 1.12, 0.58, 0.03, 0.24);
+  sph(g, mb(0xff4d6d), -0.32, 1.27, 0.58, 0.075);
+  sph(g, mb(0xffd166), 0.18, 1.07, 0.58, 0.065);
+  sph(g, mb(0x5ce1e6), 0.38, 1.07, 0.58, 0.065);
+  // 사이드 네온 스트립
+  for(const sx of [-1, 1]) bx(g, mb(new THREE.Color(color).getHex()), sx*0.72, 1.1, 0.1, 0.04, 1.5, 0.06);
+  glow(sc, U.hex(color), x + Math.sin(ry||0)*0.6, 1.5, z + Math.cos(ry||0)*0.6, 2.2, 0.3);
+  return g;
+}
 /* 인형뽑기 기계 */
 function clawMachine(sc, x, z, ry, color){
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; sc.add(g);
@@ -851,6 +875,14 @@ function buildDeptFloor(fk){
       box(sc, m(0xffffff), 8.2, bxS/2 + (i===2?0.55:0), -1.8 + (i===2?0.1:-1.2 + i*0.9), bxS*1.02, bxS*0.14, bxS*1.02, i*0.3);
     }
     meta.spots.push({x:0, z:0.55, r:1.65, label:'👀 장난감 구경', action:'look'});
+    // 🎮 오락실 미니게임 4종: 인형뽑기 2대(기존) + 사격 · 농구 · 라이딩 캐비닛 추가
+    arcadeCab(sc, 2.2, -7.15, 0, '#ff4d6d', '사격', 'SHOOTING · 10/10 → ₩1,000,000');
+    arcadeCab(sc, 4.4, -7.15, 0, '#ff9f1c', '농구', 'BASKET · 10점 → ₩1,000,000');
+    arcadeCab(sc, 6.6, -7.15, 0, '#5ce1e6', '라이딩', 'RACING · 무충돌 완주 → ₩1,000,000');
+    meta.spots.push({x:-6.3, z:2.6, r:1.9, label:'🧸 인형뽑기 참여', action:'mg', game:'claw'});
+    meta.spots.push({x:2.2, z:-6.0, r:1.45, label:'🎯 사격 게임 참여', action:'mg', game:'shoot'});
+    meta.spots.push({x:4.4, z:-6.0, r:1.45, label:'🏀 농구 게임 참여', action:'mg', game:'basket'});
+    meta.spots.push({x:6.6, z:-6.0, r:1.45, label:'🏍 라이딩 게임 참여', action:'mg', game:'ride'});
     meta.dock = {kind:'toys'};
   }
   else if(kind === 'cafe'){
@@ -1538,8 +1570,37 @@ function buildHome(homeId){
       }
     };
   }
+  decorateHome(meta);
   return meta;
 }
+
+/* ---------- 인형뽑기 경품 가구를 내 집에 실제 배치 ---------- */
+const HOME_FUR_ANCHORS = {
+  goshiwon:[{x:-1.55,z:1.6,s:0.5,ry:0.3},{x:0.55,z:1.7,s:0.46,ry:0.5},{x:1.7,z:0.35,s:0.46,ry:-0.6},{x:-0.55,z:-1.6,s:0.46,ry:0.1},{x:0.4,z:-0.85,s:0.44,ry:0.2},{x:1.7,z:-1.0,s:0.46,ry:-0.3}],
+  oneroom:[{x:0.35,z:-2.1,s:0.72,ry:0.2},{x:-0.4,z:1.85,s:0.72,ry:0.4},{x:1.0,z:2.05,s:0.72,ry:-0.4},{x:0.9,z:-0.8,s:0.7,ry:0.1},{x:-3.0,z:0.5,s:0.7,ry:0.5},{x:3.0,z:-0.7,s:0.7,ry:-0.5}],
+  officetel:[{x:0.8,z:-0.9,s:0.85,ry:0.2},{x:1.2,z:1.2,s:0.85,ry:-0.3},{x:-0.2,z:2.55,s:0.85,ry:0.1},{x:1.3,z:-2.5,s:0.85,ry:0.4},{x:4.0,z:-0.5,s:0.85,ry:-0.5},{x:-4.2,z:0.4,s:0.85,ry:0.5}],
+  banpo:[{x:0.3,z:-0.7,s:1.0,ry:0.2},{x:1.5,z:2.0,s:1.0,ry:-0.4},{x:-1.0,z:2.6,s:1.0,ry:0.3},{x:0.7,z:-2.6,s:1.0,ry:0.1},{x:5.6,z:-1.4,s:1.0,ry:-0.5},{x:5.5,z:-0.1,s:1.0,ry:-0.6}],
+  trimage:[{x:0.7,z:-2.1,s:1.1,ry:0.2},{x:0.8,z:2.3,s:1.1,ry:-0.3},{x:3.2,z:-1.2,s:1.1,ry:0.4},{x:1.6,z:3.6,s:1.1,ry:-0.2},{x:6.3,z:-1.0,s:1.1,ry:-0.5},{x:6.5,z:1.5,s:1.1,ry:-0.6}]
+};
+function decorateHome(meta){
+  if(!meta || meta.type !== 'home') return;
+  const ST = SR.G; if(!ST) return;
+  const owned = ST.furniture || [];
+  const anchors = HOME_FUR_ANCHORS[meta.homeId] || HOME_FUR_ANCHORS.oneroom;
+  meta._fur = meta._fur || {};
+  for(const fid of owned){
+    if(meta._fur[fid]) continue;
+    const f = D.furniture.find(x=>x.id===fid); if(!f) continue;
+    const a = anchors[D.furniture.indexOf(f) % anchors.length];
+    const g = SR.Actors.buildFurniture(f, a.s || 1);
+    g.position.set(a.x, 0.02, a.z); g.rotation.y = a.ry || 0;
+    meta.scene.add(g); meta._fur[fid] = g;
+  }
+}
+I.decorateHome = decorateHome;
+I.refreshFurniture = function(){
+  for(const k in I.cache){ const mm = I.cache[k]; if(mm && mm.type === 'home') decorateHome(mm); }
+};
 
 /* ============================================================
    열기 / 영화 / 업데이트

@@ -505,3 +505,89 @@ body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
   background:linear-gradient(135deg,#5ce1e6,#4dabf7); box-shadow:0 4px 14px rgba(77,171,247,.3);}
 .chat-send:active{transform:scale(.95);}
 @media (max-height:700px){ #chatPanel{height:min(82vh, 560px);} }
+
+/* ==========================================================================
+   v6 — 입어보기/시승 배너 · 탈것 전시장 · 오락실 미니게임
+   ========================================================================== */
+.pill.sky{background:rgba(70,130,255,.46); border-color:rgba(150,200,255,.7); color:#eef6ff;}
+.pill.sky.active{filter:brightness(1.4); transform:scale(.94);}
+
+.fit-bar{position:fixed; z-index:63; left:10px; right:10px; max-width:430px; margin:0 auto; top:calc(var(--safe-t) + 112px);
+  display:flex; flex-direction:column; gap:7px; padding:9px 11px 10px; border-radius:16px;
+  background:rgba(10,12,28,.9); border:1px solid rgba(255,255,255,.2);
+  box-shadow:0 10px 30px rgba(0,0,0,.5), 0 0 22px rgba(255,120,170,.16); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  animation:popIn .22s ease;}
+.fit-bar.fit-try{border-color:rgba(255,126,182,.65);}
+.fit-bar.fit-trial{border-color:rgba(198,255,77,.65); box-shadow:0 10px 30px rgba(0,0,0,.5), 0 0 22px rgba(198,255,77,.16);}
+.fit-bar .fb-info{display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
+.fit-bar .fb-badge{font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:999px; background:rgba(255,126,182,.22); border:1px solid rgba(255,126,182,.6); color:#ffe3ef; white-space:nowrap;}
+.fit-bar.fit-trial .fb-badge{background:rgba(198,255,77,.18); border-color:rgba(198,255,77,.6); color:#f0ffd0;}
+.fit-bar .fb-name{font-size:13px; font-weight:800; color:#fff;}
+.fit-bar .fb-note{font-size:10.5px; color:var(--muted); font-weight:600; margin-left:auto; white-space:nowrap;}
+.fit-bar .fb-note b{color:var(--gold);}
+.fit-bar .fb-btns{display:flex; gap:6px;}
+.fit-bar .fb-btns .btn{flex:1; min-height:40px; font-size:12.5px; padding:0 8px;}
+.fit-bar .fb-btns .btn b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px;}
+
+.dcard.fitting{border-color:rgba(92,225,230,.7); background:rgba(92,225,230,.1);}
+.dcard.fitting .pr{color:#b9f6ff;}
+.dcard.arc{border-color:rgba(255,209,102,.32); background:linear-gradient(160deg, rgba(255,77,141,.12), rgba(255,209,102,.06));}
+.dcard.arc .pr{color:#ffe08a;}
+.order-row.using{border-color:rgba(255,209,102,.7); background:rgba(255,209,102,.09);}
+.order-row.fitting{border-color:rgba(92,225,230,.7); background:rgba(92,225,230,.09);}
+.order-row.fitting .pr{color:#b9f6ff;}
+.order-row:disabled{opacity:.55;}
+
+/* 탈것 전시장 */
+.veh-list{display:flex; flex-direction:column; gap:8px;}
+.veh-card{border-radius:18px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.1); padding:11px 12px; display:flex; flex-direction:column; gap:6px;}
+.veh-card.owned{border-color:rgba(94,230,168,.35);}
+.veh-card.using{border-color:rgba(255,209,102,.75); background:rgba(255,209,102,.08);}
+.veh-card.show{border-color:rgba(198,255,77,.32); background:linear-gradient(160deg, rgba(198,255,77,.08), rgba(92,225,230,.05));}
+.veh-card .vc-top{display:flex; align-items:center; gap:9px;}
+.veh-card .vc-ic{font-size:28px; line-height:1; flex:0 0 auto; filter:drop-shadow(0 4px 10px rgba(0,0,0,.5));}
+.veh-card .vc-tt{flex:1; min-width:0;}
+.veh-card .vc-nm{font-size:14.5px; font-weight:800; line-height:1.25;}
+.veh-card .vc-sub{font-size:10.5px; color:var(--muted); margin-top:1px;}
+.veh-card .vc-price{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:20px; font-weight:700; color:var(--gold); white-space:nowrap;}
+.veh-card .vc-desc{font-size:11px; color:#dbe4ff; line-height:1.45;}
+.veh-card .vc-spec{display:flex; flex-wrap:wrap; gap:4px;}
+.vchip{font-size:10px; font-weight:700; padding:3px 8px; border-radius:999px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); color:#e6ecff; white-space:nowrap;}
+.veh-card .vc-btns{display:flex; gap:6px; margin-top:2px;}
+.veh-card .vc-btns .btn{flex:1; min-height:40px; font-size:12px; padding:0 6px;}
+
+/* 🎮 오락실 미니게임 */
+#mgWrap{position:fixed; inset:0; z-index:66; display:flex; align-items:flex-end; justify-content:center;}
+#mgBg{position:absolute; inset:0; background:rgba(3,5,12,.8);}
+#mgPanel{position:relative; width:100%; max-width:430px; max-height:96vh; display:flex; flex-direction:column;
+  background:linear-gradient(180deg, rgba(26,20,52,.98) 0%, rgba(10,10,24,.99) 55%, rgba(7,8,18,1) 100%);
+  border-radius:24px 24px 0 0; border-top:1px solid rgba(255,255,255,.2);
+  box-shadow:0 -14px 46px rgba(0,0,0,.65); animation:sheetUp .26s cubic-bezier(.2,.8,.2,1); overflow:hidden;}
+.mg-head{display:flex; align-items:center; gap:8px; padding:11px 14px 8px; flex:0 0 auto;}
+.mg-title{display:flex; flex-direction:column; min-width:0; flex:1;}
+.mg-title b{font-family:Jua, Pretendard, sans-serif; font-weight:400; font-size:19px; line-height:1.15;}
+.mg-title span{font-size:10.5px; color:var(--gold); font-weight:700; margin-top:2px;}
+.mg-cashwrap{display:flex; flex-direction:column; align-items:flex-end; line-height:1.05;}
+.mg-cashlbl{font-size:9px; color:var(--muted); letter-spacing:.04em;}
+#mgCash{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:21px; color:#fff3d0; font-weight:700;}
+.mg-stage{position:relative; align-self:center; width:min(100% - 24px, calc((100vh - 320px) * 0.75), 360px); aspect-ratio:3 / 4; margin:0 auto;
+  border-radius:16px; overflow:hidden; border:1px solid rgba(255,255,255,.18); background:#060810;
+  box-shadow:inset 0 0 34px rgba(0,0,0,.65), 0 8px 24px rgba(0,0,0,.45); flex:0 0 auto;}
+#mgCanvas{display:block; width:100%; height:100%; touch-action:none;}
+.mg-result{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; text-align:center; padding:16px 14px;
+  background:rgba(6,8,18,.88); animation:popIn .22s ease;}
+.mg-result .mr-ico{font-size:46px; line-height:1; filter:drop-shadow(0 6px 16px rgba(255,180,80,.45));}
+.mg-result .mr-title{font-family:Jua, Pretendard, sans-serif; font-size:23px; color:#fff3d0;}
+.mg-result .mr-sub{font-size:12.5px; color:#dbe6ff; font-weight:700; line-height:1.45;}
+.mg-result .mr-amount{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:34px; color:var(--gold); font-weight:700; line-height:1;}
+.mg-result .mr-note{font-size:10.5px; color:var(--muted); line-height:1.5;}
+.mg-controls{display:flex; gap:8px; padding:10px 12px 2px; flex-wrap:wrap; justify-content:center; flex:0 0 auto;}
+.mg-controls:empty{display:none;}
+.mg-controls .btn{flex:1; min-width:84px; min-height:48px; font-size:14px; padding:0 10px; border-radius:15px; touch-action:none;}
+.mg-controls .btn.hold{user-select:none; -webkit-user-select:none;}
+.mg-info{padding:6px 14px calc(var(--safe-b) + 12px); font-size:10.5px; color:var(--muted); line-height:1.5; text-align:center; flex:0 0 auto;}
+.mg-info b{color:#ffe9b8;}
+@media (max-height:700px){
+  .fit-bar{top:calc(var(--safe-t) + 98px);}
+  .mg-stage{width:min(100% - 24px, calc((100vh - 300px) * 0.75), 340px);}
+}

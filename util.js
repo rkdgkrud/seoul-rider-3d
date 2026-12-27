@@ -871,15 +871,21 @@ SR.Audio = {
   },
   resume(){ if(this.ctx && this.ctx.state==='suspended'){ try{ this.ctx.resume(); }catch(e){} } },
   setMuted(m){ this.muted = !!m; if(this.master) this.master.gain.value = this.muted ? 0 : 0.55; },
-  engine(ratio, active){
+  engine(ratio, active, kind){
     if(!this.ready) return;
     const t = this.ctx.currentTime;
     const r = U.clamp(ratio, 0, 1.4);
+    const K = kind || 'scooter';
+    // 탈것별 엔진음 성격: 스쿠터(기본) · 바이크(높고 날카로운 배기) · 슈퍼카(V12 저음 포효) · 헬기(터빈+로터)
+    const f1 = K === 'bike' ? 72 + r*210 : K === 'super' ? 42 + r*170 : K === 'heli' ? 88 + r*55 : 48 + r*110;
+    const f2 = K === 'bike' ? 36 + r*105 : K === 'super' ? 21 + r*85 : K === 'heli' ? 44 + r*180 : 24 + r*55;
+    const cut = K === 'bike' ? 420 + r*1700 : K === 'super' ? 220 + r*950 : K === 'heli' ? 520 + r*700 : 280 + r*1100;
+    const lv = K === 'super' ? 0.055 + r*0.06 : K === 'bike' ? 0.045 + r*0.055 : K === 'heli' ? 0.035 + r*0.03 : 0.035 + r*0.045;
     try{
-      this.eng.o1.frequency.setTargetAtTime(48 + r*110, t, 0.08);
-      this.eng.o2.frequency.setTargetAtTime(24 + r*55, t, 0.08);
-      this.engFilter.frequency.setTargetAtTime(280 + r*1100, t, 0.1);
-      this.engGain.gain.setTargetAtTime(active && !this.muted ? 0.035 + r*0.045 : 0, t, 0.12);
+      this.eng.o1.frequency.setTargetAtTime(f1, t, 0.08);
+      this.eng.o2.frequency.setTargetAtTime(f2, t, 0.08);
+      this.engFilter.frequency.setTargetAtTime(cut, t, 0.1);
+      this.engGain.gain.setTargetAtTime(active && !this.muted ? lv : 0, t, 0.12);
     }catch(e){}
   },
   tone(freq, t0, dur, type, vol, slide){
@@ -905,6 +911,12 @@ SR.Audio = {
     else if(name==='honk'){ this.tone(392, c, 0.16, 'square', 0.07); this.tone(330, c, 0.16, 'square', 0.07); }
     else if(name==='chime'){ this.tone(1568, c, 0.14, 'sine', 0.1); this.tone(2093, c+0.13, 0.2, 'sine', 0.1); }
     else if(name==='warp'){ this.tone(300, c, 0.25, 'sine', 0.1, 900); }
+    else if(name==='drop'){ this.tone(240, c, 0.25, 'sine', 0.1, 90); }
+    else if(name==='hit'){ this.tone(980, c, 0.07, 'square', 0.09, 1400); this.tone(520, c+0.04, 0.1, 'triangle', 0.08); }
+    else if(name==='coin'){ this.tone(1320, c, 0.05, 'square', 0.07); this.tone(1760, c+0.05, 0.09, 'square', 0.07); }
+    else if(name==='win'){ [784,988,1175,1568].forEach((f,i)=>this.tone(f, c+i*0.09, 0.2, 'triangle', 0.13)); }
+    else if(name==='lose'){ this.tone(392, c, 0.18, 'sawtooth', 0.08, 220); this.tone(294, c+0.15, 0.3, 'sawtooth', 0.08, 140); }
+    else if(name==='whistle'){ this.tone(1800, c, 0.5, 'sine', 0.08, 2100); }
   }
 };
 

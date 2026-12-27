@@ -142,11 +142,40 @@ const D = SR.DATA = {
     {id:'seongsu', name:'성수엔터', icon:'🎬', color:'#b197fc', price:21500, vol:0.024, drift:-0.0002, desc:'K-콘텐츠 스튜디오'}
   ],
 
+  /* ---- 탈것 전시장 (Y 모터스) ---- */
+  vehicles:[
+    {id:'scooter', kind:'scooter', icon:'🛵', name:'기본 배달 스쿠터', sub:'기본 보유 · 무료', desc:'배달의 시작! B1 튜닝샵에서 속도·배달통을 업그레이드할 수 있어요.', price:0, max:14, accel:9.0, turn:2.0, brake:19, stars:1},
+    {id:'bike', kind:'bike', icon:'🏍️', name:'서울 RR-1000 슈퍼바이크', sub:'스포츠 바이크 · 듀얼 헤드라이트', desc:'낮게 깔린 스포츠 포즈, 울리는 배기음! 기본 스쿠터보다 훨씬 빠른 가속과 최고속도.', price:1800000, max:38, accel:16, turn:1.75, brake:22, stars:3, color:'#e63946', accent:'#5ce1e6'},
+    {id:'super', kind:'super', icon:'🏎️', name:'불로 SVJ', sub:'람보르기니 스타일 V12 슈퍼카', desc:'쐐기형 낮은 차체 · 대형 리어 윙 · 배기 불꽃! 서울 한복판을 가르는 압도적 V12 속도감.', price:12000000, max:56, accel:22, turn:1.55, brake:26, stars:5, color:'#a8e619', accent:'#d8ff3c'},
+    {id:'heli', kind:'heli', icon:'🚁', name:'스카이원 H1 헬리콥터', sub:'하늘을 나는 비행 탈것', desc:'메인·테일 로터가 돌아가는 진짜 비행 헬기! ▲상승 ▼하강으로 강남·명동 야경 위를 날고, 착륙하면 하차할 수 있어요.', price:50000000, max:36, accel:13, turn:1.7, brake:18, stars:5, fly:true, color:'#1d2436', accent:'#ffd166'}
+  ],
+  vehicleTrialSec:20,
+
+  /* ---- 인형뽑기 경품: 캐릭터 얼굴·스킨 코스메틱 ---- */
+  cosmetics:[
+    {id:'cos_pink', name:'핑크 볼터치', icon:'🌸', icon3:'', desc:'발그레 핑크 볼터치', color:'#ff7fae'},
+    {id:'cos_star', name:'별빛 스티커', icon:'⭐', desc:'볼에 반짝이는 별 스티커', color:'#ffe066'},
+    {id:'cos_cat', name:'고양이 귀 밴드', icon:'🐱', desc:'말랑 고양이 귀 + 수염', color:'#ffb3d1'},
+    {id:'cos_ribbon', name:'핑크 리본 헤어핀', icon:'🎀', desc:'큰 리본 헤어핀', color:'#ff5c9a'},
+    {id:'cos_sparkle', name:'반짝 별빛 눈', icon:'✨', desc:'눈가에 반짝이는 별빛', color:'#9ff0ff'},
+    {id:'cos_halo', name:'천사 링', icon:'😇', desc:'머리 위 반짝 후광', color:'#fff2a8'}
+  ],
+  /* ---- 인형뽑기 경품: 아파트 랜덤 가구 ---- */
+  furniture:[
+    {id:'fur_neon', name:'네온 무드등', icon:'💜', desc:'핑크·시안 네온 조명', color:'#ff5c9a', kind:'neon'},
+    {id:'fur_bear', name:'대형 곰인형', icon:'🧸', desc:'안아주고 싶은 대형 곰돌이', color:'#c49a6a', kind:'bear'},
+    {id:'fur_rug', name:'별빛 러그', icon:'🌌', desc:'은하수 러그', color:'#5c6bd6', kind:'rug'},
+    {id:'fur_plant', name:'행운의 몬스테라', icon:'🪴', desc:'싱그러운 대형 화분', color:'#2f9e6a', kind:'plant'},
+    {id:'fur_chair', name:'게이밍 체어', icon:'🪑', desc:'레드 게이밍 의자', color:'#e63946', kind:'chair'},
+    {id:'fur_juke', name:'레트로 주크박스', icon:'🎵', desc:'네온 주크박스', color:'#ffb454', kind:'juke'}
+  ],
+
   /* ---- 입장 포탈 ---- */
   portals:[
     {id:'dept', x:20, z:-6.9, r:3.0, name:'신명백화점', sub:'B1 ~ 13F · 바로 입장', color:'#ffd166', labelY:7.4},
     {id:'restaurant', x:-24, z:-17.4, r:2.7, name:'명동칼국수', sub:'칼국수 · 만두', color:'#ffb454', labelY:6.4},
-    {id:'realty', x:15, z:7.3, r:2.7, name:'한빛부동산', sub:'집 사기 · 모델하우스', color:'#5ce1e6', labelY:6.2}
+    {id:'realty', x:15, z:7.3, r:2.7, name:'한빛부동산', sub:'집 사기 · 모델하우스', color:'#5ce1e6', labelY:6.2},
+    {id:'showroom', x:-12.5, z:-6.2, r:2.8, name:'Y 모터스 탈것 전시장', sub:'오토바이 · 슈퍼카 · 헬리콥터', color:'#c6ff4d', labelY:8.6}
   ],
 
   /* ---- 배달 픽업/배달지 ---- */
