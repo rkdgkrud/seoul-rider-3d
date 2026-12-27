@@ -277,8 +277,27 @@ function sheetOpen(){ return !$('sheetWrap').classList.contains('hidden'); }
 /* ============ HUD ============ */
 const hudEls = {
   clock:$('hClock'), date:$('hDate'), cash:$('hCash'), gems:$('hGems'), sub:$('hSub'), hunger:$('gHunger'), energy:$('gEnergy'),
-  call:$('callCard'), route:$('routeChip'), receipt:$('receipt'), buffs:$('buffs'), modePill:$('modePill'), modeLabel:$('modeLabel')
+  call:$('callCard'), route:$('routeChip'), receipt:$('receipt'), buffs:$('buffs'), modePill:$('modePill'), modeLabel:$('modeLabel'),
+  mcDest:$('mcDest'), speedo:$('speedo'), spVal:$('spVal'), spFill:$('spFill')
 };
+/* v13 — 우하단 디지털 속도계 (매 프레임 부드럽게 갱신) */
+let _spKmh = -1, _spRatio = -1;
+function updateSpeedo(){
+  const el = hudEls.speedo; if(!el) return;
+  const show = G.started && G.mode === 'drive' && !G.fading;
+  if(el.classList.contains('hidden') === show) el.classList.toggle('hidden', !show);
+  if(!show) return;
+  const vid = activeVehId(), V = vehById(vid) || D.vehicles[0];
+  const maxS = (V.kind === 'scooter' ? D.scooterLevels[Math.max(0, (G.scooterLv||1)-1)].max : V.max) || 14;
+  const kmh = Math.abs(G.speed) < 0.05 ? 0 : Math.round(Math.abs(G.speed) * 3.6);
+  if(kmh !== _spKmh){ _spKmh = kmh; if(hudEls.spVal) hudEls.spVal.textContent = kmh; }
+  const ratio = clamp(Math.abs(G.speed) / maxS, 0, 1);
+  if(Math.abs(ratio - _spRatio) > 0.008){ _spRatio = ratio; if(hudEls.spFill) hudEls.spFill.style.width = Math.round(ratio * 100) + '%'; }
+  el.classList.toggle('fast', ratio > 0.85);
+  // v13 — 주행 중에는 바로가기 바를 접어 시야를 확보 (정지하면 다시 나타남)
+  const qb = $('quickBar');
+  if(qb){ const driving = G.mode === 'drive' && Math.abs(G.speed) > 1.2; if(qb.classList.contains('driving') !== driving) qb.classList.toggle('driving', driving); }
+}
 function updateHUD(){
   const tm = Math.floor(G.timeMin) % 1440;
   hudEls.clock.textContent = String(Math.floor(tm/60)).padStart(2,'0') + ':' + String(tm%60).padStart(2,'0');
@@ -318,6 +337,16 @@ function updateHUD(){
     const camYaw = G.mode === 'drive' ? G.pos.yaw : chase.yaw;
     const rel = U.angDiff(camYaw, bearing);
     $('routeArrow').style.transform = 'rotate(' + (-(rel + Math.PI/2)) + 'rad)';
+    // v13 — GTA풍 미션 카드 둘째 줄 (임무 설명)
+    if(hudEls.mcDest){
+      const dd2 = G.delivery; let line;
+      if(dd2 && dd2.stage === 'pickup') line = '🏪 ' + dd2.store.name + '에서 픽업 → ' + dd2.drop.name;
+      else if(dd2) line = '📦 ' + dd2.drop.name + ' 고객에게 배달' + (dd2.dist ? ' (' + Math.round(dd2.dist) + 'm)' : '');
+      else if(G.call) line = '📞 새 배달 콜이 왔어요 — 확인해 주세요';
+      else if(G.navTarget) line = '📍 ' + tg.name + '까지 ' + rem + 'm 이동';
+      else line = '🛵 자유주행 중 · 콜 대기';
+      if(hudEls.mcDest.textContent !== line) hudEls.mcDest.textContent = line;
+    }
   } else {
     hudEls.route.classList.add('hidden');
   }
@@ -2449,7 +2478,8 @@ function updateDrive(dt, t){
     if(refs.rider.torso) refs.rider.torso.rotation.z = -lean * 0.45;
     if(refs.rider.headPivot) refs.rider.headPivot.rotation.z = lean * 0.5;
   }
-  if(refs.tailGlow) refs.tailGlow.material.opacity = braking ? 1.0 : 0.55;
+  if(refs.tailGlow) refs.tailGlow.material.opacity = braking ? 1.0 : 0.62;
+  if(refs.tailStreak) refs.tailStreak.material.opacity = braking ? 0.66 : 0.4;
   if(refs.tailMat) refs.tailMat.color.setHex(braking ? 0xff1738 : 0xff2d4a);
   if(refs.under) refs.under.material.opacity = 0.35 + clamp(Math.abs(G.speed)/(maxS||1), 0, 1)*0.35;
   if(refs.flames){
@@ -2479,7 +2509,7 @@ function updateDrive(dt, t){
   const ratioN = clamp(Math.abs(G.speed) / (kind === 'super' ? 42 : kind === 'bike' ? 28 : 24), 0, 1.25);
   if(Math.abs(G.speed) > 0.8 && (nowT - orbit.lastDrag) > 0.7) orbit.yaw = U.dampAngle(orbit.yaw, 0, 3.0, dt);
   else if(Math.abs(G.speed) < 0.4 && (nowT - orbit.lastDrag) > 12) orbit.yaw = U.dampAngle(orbit.yaw, 0, 0.7, dt);
-  const targetFov = 60 + ratioN*(kind === 'super' ? 20 : 16) + (braking ? 1.5 : 0);
+  const targetFov = 56 + ratioN*(kind === 'super' ? 22 : 20) + (braking ? 1.5 : 0);   // v13 — 속도감 있는 미세한 FOV 줌
   if(twoWheel && G.handleView){
     const eyeY = 1.84, eyeZ = kind === 'bike' ? 0.0 : -0.06;
     const yawOff = kind === 'bike' ? 0.40 : 0.28, pit = kind === 'bike' ? 1.9 : 0.6;
@@ -2488,7 +2518,7 @@ function updateDrive(dt, t){
     cam.position.set(ex, gy + eyeY, ez);
     cam.lookAt(ex + Math.sin(lookYaw)*10, gy + eyeY - pit, ez + Math.cos(lookYaw)*10);
     cam.rotateZ(-lean * 0.55);
-    cam.fov = U.damp(cam.fov, 86 + ratioN*10 + (braking ? 1 : 0), 8, dt); cam.updateProjectionMatrix();
+    cam.fov = U.damp(cam.fov, 84 + ratioN*12 + (braking ? 1 : 0), 8, dt); cam.updateProjectionMatrix();
     chase.init = false; chase.x = cam.position.x; chase.y = cam.position.y; chase.z = cam.position.z;
   } else {
     const camAng = G.pos.yaw + Math.PI + orbit.yaw;
@@ -2498,8 +2528,8 @@ function updateDrive(dt, t){
     chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
     cam.position.set(chase.x, chase.y, chase.z);
     const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
-    const lookAhead = 2.4*orbK + 0.3;
-    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : 1.52, 1-orbK) + (kind === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+    const lookAhead = 2.9*orbK + 0.3;
+    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : 1.86, 1-orbK) + (kind === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
     cam.rotateZ(-scooterSteerVisual * 0.055 * clamp(Math.abs(G.speed)/14, 0, 1));
     cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
   }
@@ -3611,7 +3641,7 @@ function frame(ms){
 
   // 타이틀 화면
   if(G.mode === 'title'){
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.02;
     const sway = Math.sin(t*0.13)*2.4;
     titleCam.position.set(-20 + sway, 12.2 + Math.sin(t*0.3)*0.6, 35.5 + Math.sin(t*0.07)*1.8);
     titleCam.lookAt(-20 + sway*0.5, 9.6, 12);
@@ -3690,7 +3720,7 @@ function frame(ms){
   if(G.mode !== 'interior'){
     updateDelivery(dt, t);
     W.update(dt, t, cam.position);
-    renderer.toneMappingExposure = G.mode === 'foot' ? 1.15 : 1.15;
+    renderer.toneMappingExposure = G.mode === 'foot' ? 1.02 : 1.02;
     renderer.render(worldScene, cam);
   } else {
     renderer.toneMappingExposure = G.filmOn ? 1.05 : 0.98;
@@ -3700,6 +3730,7 @@ function frame(ms){
   // HUD 갱신 (8Hz)
   hudAcc += dt;
   if(hudAcc > 0.12){ hudAcc = 0; updateHUD(); }
+  updateSpeedo();   // v13 — 속도계는 매 프레임 부드럽게
   radarAcc += dt;
   if(radarAcc > 0.1){ radarAcc = 0; drawRadar(); }
 }
@@ -3759,6 +3790,7 @@ function boot(){
     openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
     zoneAt:D.zoneAt, phoneNavi:()=>SR.Phone, updatePhoneNavi:updatePhoneNavi, setHandleBtn:setHandleBtn,
     openAttendance:openAttendance, claimAttendance:claimAttendance, attendNextDay:attendNextDay, attendClaimedToday:attendClaimedToday, updateAttendBadge:updateAttendBadge,
+    updateSpeedo:updateSpeedo,
     buyGemStore:buyGemStore, claimDailyAdGem:claimDailyAdGem, dailyAdClaimed:dailyAdClaimed, claimReceiptAdDouble:claimReceiptAdDouble, claimTrialAdExt:claimTrialAdExt, renderTrialBar:renderTrialBar, hideReceipt:hideReceipt, maybeDeliveryInterstitial:maybeDeliveryInterstitial, updateHUD:updateHUD,
     openMinigame(id){ if(SR.MG) SR.MG.open(id); }};
 }

@@ -103,14 +103,15 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .navi-dest b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; color:var(--cyan);}
 body.filming .navi-wrap{opacity:0; pointer-events:none;}
 body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
-.hud-btns{display:flex; gap:6px; pointer-events:auto;}
+.hud-btns{display:flex; flex-direction:column; gap:6px; pointer-events:auto;}
 .hbtn{width:36px; height:36px; border-radius:50%; background:var(--glass); border:1px solid var(--line);
   backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:16px; display:flex; align-items:center; justify-content:center;
   box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s;}
 .hbtn:active{transform:scale(.9);}
 .hbtn.on{border-color:rgba(255,209,102,.7); box-shadow:0 0 14px rgba(255,209,102,.4);}
-/* 바로가기 바 (도시 화면 전용 · 상단 우측 hud-btns 아래) */
-.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:5px; pointer-events:auto;}
+/* 바로가기 바 (도시 화면 전용 · 상단 우측 hud-btns 아래) — 주행 중에는 숨기고 정지하면 나타남 (GTA 클린 HUD) */
+.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:5px; pointer-events:auto; transition:opacity .25s ease, transform .25s ease;}
+.quick-bar.driving{opacity:0; pointer-events:none; transform:translateX(16px);}
 .qrow{display:flex; align-items:center; gap:4px;}
 .qbtn{display:flex; align-items:center; justify-content:center; gap:5px; min-width:80px; max-width:100%; height:36px; padding:0 10px;
   border-radius:999px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
@@ -124,7 +125,7 @@ body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .qnav:active{transform:scale(.9);}
 .qnav.on{opacity:1; border-color:rgba(255,209,102,.85); background:rgba(255,209,102,.2); box-shadow:0 0 14px rgba(255,209,102,.4);}
 
-.buffs{position:absolute; top:calc(var(--safe-t) + 124px); left:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-start;}
+.buffs{position:absolute; top:calc(var(--safe-t) + 156px); left:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-start;}
 .buff{font-size:10.5px; font-weight:600; padding:4px 9px; border-radius:999px; background:rgba(92,225,230,.16);
   border:1px solid rgba(92,225,230,.4); color:#d9fbff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); white-space:nowrap;}
 
@@ -144,18 +145,39 @@ body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .call-timer{height:3px; border-radius:2px; background:rgba(255,255,255,.1); margin-top:8px; overflow:hidden;}
 .call-timer i{display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--gold),var(--pink)); transform-origin:left;}
 
-.route{position:absolute; top:calc(var(--safe-t) + 84px); left:10px; max-width:calc(100vw - 122px); display:flex; align-items:center; gap:6px;
-  padding:7px 11px 7px 7px; border-radius:999px; background:var(--glass); border:1px solid var(--line);
-  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); box-shadow:0 4px 16px rgba(0,0,0,.35); font-size:13px; animation:popIn .25s;}
-.route-tag{font-size:10.5px; font-weight:800; padding:4px 8px; border-radius:999px; background:var(--gold); color:#221605; letter-spacing:.02em;}
+/* v13 — 좌상단 GTA풍 미션/배달 카드 (다크 반투명 · ◆ 배달 임무) */
+.route{position:absolute; top:calc(var(--safe-t) + 84px); left:10px; width:min(256px, calc(100vw - 134px)); display:flex; flex-direction:column; align-items:stretch; gap:3px;
+  padding:7px 12px 8px 11px; border-radius:14px; background:linear-gradient(180deg, rgba(8,12,24,.74), rgba(8,12,24,.56));
+  border:1px solid rgba(255,255,255,.11); border-left:3px solid var(--gold);
+  backdrop-filter:blur(14px) saturate(140%); -webkit-backdrop-filter:blur(14px) saturate(140%);
+  box-shadow:0 8px 22px rgba(0,0,0,.4); font-size:13px; animation:popIn .25s;}
+.route.mission-card{text-align:left;}
+.mc-head{display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:800; letter-spacing:.07em; color:var(--gold); line-height:1.1;}
+.mc-dia{font-size:9px; color:var(--gold); text-shadow:0 0 8px rgba(255,209,102,.85);}
+.mc-main{display:flex; align-items:center; gap:6px; min-width:0;}
+.mc-main #routeName{font-weight:800; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px;}
+.mc-main #routeArrow{font-style:normal; font-size:11px; color:var(--gold); display:inline-block; transition:transform .12s;}
+.mc-main #routeDist{margin-left:auto; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:19px; color:var(--cyan); font-weight:700; letter-spacing:.01em; white-space:nowrap;}
+.mc-sub{font-size:10.5px; color:rgba(230,238,255,.8); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.25;}
+.route-tag{flex:0 0 auto; font-size:10px; font-weight:800; padding:3px 7px; border-radius:999px; background:var(--gold); color:#221605; letter-spacing:.02em; line-height:1.1;}
 .route-tag.drop{background:var(--mint); color:#06251a;}
 .route-tag.cake{background:var(--pink); color:#fff;}
-.route-tag.nav{background:var(--cyan); color:#06252a; padding:4px 7px;}
-body.call-on .route{top:calc(var(--safe-t) + 250px);}
-body.call-on .buffs{top:calc(var(--safe-t) + 300px);}
-.route b{font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:110px;}
-.route i{font-style:normal; font-size:11px; color:var(--gold); display:inline-block; transition:transform .12s;}
-.route span:last-child{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:var(--cyan); font-weight:700;}
+.route-tag.nav{background:var(--cyan); color:#06252a; padding:3px 7px;}
+body.call-on .route{top:calc(var(--safe-t) + 252px);}
+body.call-on .buffs{top:calc(var(--safe-t) + 332px);}
+
+/* v13 — 우하단 디지털 속도계 + 게이지 바 (가속/브레이크 버튼 위, 겹침 없음) */
+.speedo{position:absolute; right:14px; bottom:calc(var(--safe-b) + 170px); display:flex; flex-direction:column; align-items:flex-end; gap:5px; pointer-events:none;
+  filter:drop-shadow(0 4px 14px rgba(0,0,0,.6)); transition:opacity .25s;}
+.sp-row{display:flex; align-items:baseline; gap:5px; line-height:1;}
+#spVal{font-family:"Barlow Condensed", Pretendard, sans-serif; font-style:italic; font-weight:700; font-size:48px; letter-spacing:.01em; color:#ffffff;
+  text-shadow:0 0 16px rgba(120,190,255,.55), 0 2px 0 rgba(0,0,0,.55); font-variant-numeric:tabular-nums; min-width:58px; text-align:right;}
+.sp-unit{font-family:"Barlow Condensed", Pretendard, sans-serif; font-style:italic; font-weight:700; font-size:13px; letter-spacing:.14em; color:rgba(222,236,255,.88);}
+.sp-bar{width:104px; height:5px; border-radius:4px; background:rgba(255,255,255,.16); overflow:hidden; box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);}
+.sp-bar i{display:block; height:100%; width:0%; border-radius:4px; background:linear-gradient(90deg,#5ce1e6,#7fb8ff 55%,#ffd166 82%,#ff4d8d);}
+.speedo.fast #spVal{color:#fff6d8; text-shadow:0 0 18px rgba(255,170,90,.65), 0 2px 0 rgba(0,0,0,.55);}
+.speedo.fast .sp-bar{box-shadow:inset 0 0 0 1px rgba(255,255,255,.16), 0 0 10px rgba(255,170,90,.45);}
+body.filming .speedo{opacity:0;}
 
 .receipt{pointer-events:auto; position:absolute; left:50%; transform:translateX(-50%); bottom:calc(var(--safe-b) + 196px);
   width:min(300px, 82vw); background:rgba(16,18,38,.94); border:1px solid rgba(255,209,102,.5); border-radius:20px;

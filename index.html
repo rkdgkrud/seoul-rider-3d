@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#070a18">
+<meta name="theme-color" content="#16223f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
 <link rel="preload" as="image" href="icon_512.png">
-<link rel="stylesheet" href="style.css?v=20261227g">
+<link rel="stylesheet" href="style.css?v=20261227h">
 </head>
 <body>
 <!-- ===== 네이티브 브랜드 스플래시 (첫 프레임 준비 전 빈 화면 방지 · 0.5~1.2초 후 페이드아웃) ===== -->
@@ -105,11 +105,15 @@
     <div class="call-timer"><i id="callTimer"></i></div>
   </div>
 
-  <div id="routeChip" class="route hidden">
-    <span class="route-tag" id="routeTag">픽업</span>
-    <b id="routeName">명동칼국수</b>
-    <i id="routeArrow">➤</i>
-    <span id="routeDist">0m</span>
+  <div id="routeChip" class="route mission-card hidden">
+    <div class="mc-head"><span class="mc-dia">◆</span>배달 임무</div>
+    <div class="mc-main">
+      <span id="routeTag" class="route-tag">픽업</span>
+      <b id="routeName">명동칼국수</b>
+      <i id="routeArrow">➤</i>
+      <span id="routeDist">0m</span>
+    </div>
+    <div class="mc-sub"><span id="mcDest">🛵 자유주행 중 · 콜 대기</span></div>
   </div>
 
   <div id="receipt" class="receipt hidden">
@@ -124,6 +128,12 @@
   <div id="modePill" class="mode-pill hidden">
     <span id="modeLabel">🏬 신명백화점 3F</span>
     <button id="bExit" class="pill sm">🚪 나가기</button>
+  </div>
+
+  <!-- ===== 🏁 v13 우하단 디지털 속도계 ===== -->
+  <div id="speedo" class="speedo hidden" aria-label="속도계">
+    <div class="sp-row"><b id="spVal">0</b><span class="sp-unit">KM/H</span></div>
+    <div class="sp-bar"><i id="spFill"></i></div>
   </div>
 </div>
 
@@ -304,18 +314,18 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261227g"></script>
-<script src="audio.js?v=20261227g"></script>
-<script src="data.js?v=20261227g"></script>
-<script src="ads.js?v=20261227g"></script>
-<script src="native.js?v=20261227g"></script>
-<script src="actors.js?v=20261227g"></script>
-<script src="world.js?v=20261227g"></script>
-<script src="interiors.js?v=20261227g"></script>
-<script src="main.js?v=20261227g"></script>
-<script src="chat-config.js?v=20261227g"></script>
-<script src="chat.js?v=20261227g"></script>
-<script src="minigames.js?v=20261227g"></script>
-<script src="multiplayer.js?v=20261227g"></script>
+<script src="util.js?v=20261227h"></script>
+<script src="audio.js?v=20261227h"></script>
+<script src="data.js?v=20261227h"></script>
+<script src="ads.js?v=20261227h"></script>
+<script src="native.js?v=20261227h"></script>
+<script src="actors.js?v=20261227h"></script>
+<script src="world.js?v=20261227h"></script>
+<script src="interiors.js?v=20261227h"></script>
+<script src="main.js?v=20261227h"></script>
+<script src="chat-config.js?v=20261227h"></script>
+<script src="chat.js?v=20261227h"></script>
+<script src="minigames.js?v=20261227h"></script>
+<script src="multiplayer.js?v=20261227h"></script>
 </body>
 </html>

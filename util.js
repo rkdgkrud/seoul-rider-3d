@@ -220,42 +220,57 @@ T.windows = function(opt){
   return T.tex(c);
 };
 
-/* wet asphalt — fine grain + aggregate patches + hairline cracks (512) */
+/* wet asphalt (blue hour v13) — fine grain + aggregate + wet mottling + hairline cracks + worn tyre lanes (512) */
 T.asphalt = function(){
   const S = 512;
   const {c,x} = T.cnv(S,S);
-  x.fillStyle = '#0b0f1e'; x.fillRect(0,0,S,S);
-  // aggregate blotches (lighter worn patches)
-  for(let i=0;i<26;i++){
-    const g = x.createRadialGradient(Math.random()*S, Math.random()*S, 0, Math.random()*S, Math.random()*S, 30+Math.random()*70);
-    g.addColorStop(0,'rgba(34,42,70,.16)'); g.addColorStop(1,'rgba(34,42,70,0)');
+  x.fillStyle = '#151d31'; x.fillRect(0,0,S,S);
+  // broad wet mottling: dark water-soaked patches vs lighter sky-sheen patches
+  for(let i=0;i<16;i++){
+    const px = Math.random()*S, py = Math.random()*S, rr = 70+Math.random()*130;
+    const dark = Math.random() < 0.55;
+    const g = x.createRadialGradient(px,py,0,px,py,rr);
+    g.addColorStop(0, dark ? 'rgba(7,12,24,.52)' : 'rgba(92,120,178,.22)');
+    g.addColorStop(1, dark ? 'rgba(7,12,24,0)' : 'rgba(92,120,178,0)');
     x.fillStyle = g; x.fillRect(0,0,S,S);
   }
+  // aggregate blotches (lighter worn patches)
+  for(let i=0;i<28;i++){
+    const g = x.createRadialGradient(Math.random()*S, Math.random()*S, 0, Math.random()*S, Math.random()*S, 30+Math.random()*70);
+    g.addColorStop(0,'rgba(52,68,104,.18)'); g.addColorStop(1,'rgba(52,68,104,0)');
+    x.fillStyle = g; x.fillRect(0,0,S,S);
+  }
+  // worn tyre lanes (steel-blue sheen bands)
+  for(const tx of [0.24*S, 0.76*S]){
+    const g = x.createLinearGradient(tx-52, 0, tx+52, 0);
+    g.addColorStop(0,'rgba(120,150,205,0)'); g.addColorStop(0.5,'rgba(120,150,205,.13)'); g.addColorStop(1,'rgba(120,150,205,0)');
+    x.fillStyle = g; x.fillRect(tx-52, 0, 104, S);
+  }
   // fine grain speckles
-  for(let i=0;i<9000;i++){
-    const g = 10+Math.floor(Math.random()*46);
-    x.fillStyle = 'rgba('+g+','+(g+5)+','+(g+18)+','+(0.18+Math.random()*0.42)+')';
+  for(let i=0;i<11000;i++){
+    const g = 18+Math.floor(Math.random()*52);
+    x.fillStyle = 'rgba('+g+','+(g+9)+','+(g+28)+','+(0.16+Math.random()*0.42)+')';
     const s = Math.random()<0.85 ? 1 : 2;
     x.fillRect(Math.random()*S, Math.random()*S, s, s);
   }
   // bright mica flecks
-  for(let i=0;i<220;i++){
-    x.fillStyle = 'rgba(180,200,245,'+(0.05+Math.random()*0.12)+')';
+  for(let i=0;i<340;i++){
+    x.fillStyle = 'rgba(196,218,255,'+(0.05+Math.random()*0.17)+')';
     x.fillRect(Math.random()*S, Math.random()*S, 1, 1);
   }
   // hairline cracks
-  for(let i=0;i<10;i++){
-    x.strokeStyle = 'rgba(4,6,14,.55)'; x.lineWidth = 0.8+Math.random()*1.2;
+  for(let i=0;i<12;i++){
+    x.strokeStyle = 'rgba(4,7,16,.55)'; x.lineWidth = 0.8+Math.random()*1.2;
     let px = Math.random()*S, py = Math.random()*S;
     x.beginPath(); x.moveTo(px,py);
     for(let k=0;k<5;k++){ px += (Math.random()-0.5)*70; py += 20+Math.random()*44; x.lineTo(px,py); }
     x.stroke();
-    x.strokeStyle = 'rgba(120,140,190,.06)'; x.lineWidth = 0.8;
+    x.strokeStyle = 'rgba(150,176,226,.07)'; x.lineWidth = 0.8;
     x.beginPath(); x.moveTo(px+1,py); x.lineTo(px+1, py-8); x.stroke();
   }
-  // wet sheen streaks
-  for(let i=0;i<16;i++){
-    x.strokeStyle = 'rgba(140,165,225,.045)'; x.lineWidth = 1+Math.random()*2.5;
+  // wet sheen streaks (long soft reflections running down the road)
+  for(let i=0;i<18;i++){
+    x.strokeStyle = 'rgba(160,188,240,'+(0.04+Math.random()*0.05)+')'; x.lineWidth = 1.5+Math.random()*3.5;
     x.beginPath(); const sx=Math.random()*S; x.moveTo(sx,0); x.bezierCurveTo(sx+Math.random()*60-30, 170, sx+Math.random()*60-30, 340, sx+Math.random()*44-22, 512); x.stroke();
   }
   return T.tex(c, {repeat:[1,1]});
@@ -508,32 +523,45 @@ T.paving = function(){
   return T.tex(c, {repeat:[1,1]});
 };
 
-/* night sky equirect for sky dome */
+/* v13 blue-hour dusk sky equirect for sky dome — cobalt zenith → violet → warm horizon afterglow */
 T.sky = function(){
   const {c,x} = T.cnv(1024,512);
   const g = x.createLinearGradient(0,0,0,512);
-  g.addColorStop(0.0,'#03051a');
-  g.addColorStop(0.35,'#070b28');
-  g.addColorStop(0.58,'#141238');
-  g.addColorStop(0.72,'#2c1b4a');
-  g.addColorStop(0.80,'#4a2a52');
-  g.addColorStop(0.84,'#1a1328');
-  g.addColorStop(1.0,'#060812');
+  g.addColorStop(0.00,'#0b1a46');
+  g.addColorStop(0.10,'#12285f');
+  g.addColorStop(0.22,'#1d3a80');
+  g.addColorStop(0.33,'#2e529e');
+  g.addColorStop(0.42,'#4b6ab4');
+  g.addColorStop(0.465,'#7d7ebe');
+  g.addColorStop(0.492,'#c497a8');
+  g.addColorStop(0.506,'#7b6c98');
+  g.addColorStop(0.545,'#2c3964');
+  g.addColorStop(0.70,'#1b2540');
+  g.addColorStop(1.00,'#141c32');
   x.fillStyle=g; x.fillRect(0,0,1024,512);
-  // stars
-  for(let i=0;i<260;i++){
-    const sy = Math.random()*330;
-    x.fillStyle = 'rgba(255,255,255,'+(0.25+Math.random()*0.7)+')';
+  // warm sunset afterglow patches around the horizon band
+  const glowAt = (gx, gw, gh, col0)=>{
+    x.save(); x.translate(gx, 240); x.scale(1, gh/gw);
+    const rg = x.createRadialGradient(0,0,0,0,0,gw);
+    rg.addColorStop(0,col0); rg.addColorStop(1,'rgba(0,0,0,0)');
+    x.fillStyle=rg; x.fillRect(-gw,-gw,gw*2,gw*2); x.restore();
+  };
+  glowAt(300, 320, 120, 'rgba(255,150,104,.55)');
+  glowAt(840, 270, 100, 'rgba(255,118,150,.36)');
+  glowAt(560, 230, 80, 'rgba(164,176,255,.26)');
+  // thin dusk cloud streaks lit by the afterglow
+  for(let i=0;i<30;i++){
+    const cy = 170 + Math.random()*76, cw = 70 + Math.random()*250, chh = 2.5 + Math.random()*7;
+    x.save(); x.globalAlpha = 0.05 + Math.random()*0.13;
+    x.fillStyle = cy < 222 ? '#cbb8ea' : '#ffc4a6';
+    x.beginPath(); x.ellipse(Math.random()*1024, cy, cw, chh, 0, 0, Math.PI*2); x.fill(); x.restore();
+  }
+  // first faint evening stars, high up only
+  for(let i=0;i<80;i++){
+    const sy = Math.random()*150;
+    x.fillStyle = 'rgba(232,240,255,'+(0.12+Math.random()*0.4)+')';
     const s = Math.random()<0.9 ? 1 : 2;
     x.fillRect(Math.random()*1024, sy, s, s);
-  }
-  // city glow near horizon
-  for(let i=0;i<5;i++){
-    const gx = 120 + i*200 + Math.random()*40;
-    const rg = x.createRadialGradient(gx, 400, 0, gx, 400, 190);
-    rg.addColorStop(0, i%2? 'rgba(255,140,90,.20)':'rgba(255,90,150,.16)');
-    rg.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = rg; x.fillRect(0,200,1024,312);
   }
   const t = T.tex(c); t.mapping = THREE.EquirectangularReflectionMapping;
   return t;
@@ -625,22 +653,27 @@ T.skyline = function(opt){
   return T.tex(c);
 };
 
-/* environment cube (wet reflections) */
+/* environment cube (wet reflections — v13 blue-hour sky + warm street glow) */
 T.envCube = function(){
   const faces = [];
   const mk = (kind)=>{
-    const {c,x} = T.cnv(64,64);
-    if(kind==='top'){ x.fillStyle='#0b1236'; x.fillRect(0,0,64,64); }
-    else if(kind==='bottom'){ x.fillStyle='#04050c'; x.fillRect(0,0,64,64); }
+    const {c,x} = T.cnv(128,128);
+    if(kind==='top'){
+      const g = x.createLinearGradient(0,0,0,128); g.addColorStop(0,'#1c3c86'); g.addColorStop(1,'#4a6dba');
+      x.fillStyle=g; x.fillRect(0,0,128,128);
+    }
+    else if(kind==='bottom'){ x.fillStyle='#121a2e'; x.fillRect(0,0,128,128); }
     else {
-      const g = x.createLinearGradient(0,0,0,64);
-      g.addColorStop(0,'#0a1030'); g.addColorStop(0.5,'#1c1b4c'); g.addColorStop(0.72,'#5a2a5a'); g.addColorStop(1,'#0d0e20');
-      x.fillStyle=g; x.fillRect(0,0,64,64);
-      const blobs = [['#ff4d8d',0.2,14],['#ffd166',0.45,12],['#5ce1e6',0.7,12],['#ff9f1c',0.9,10]];
+      const g = x.createLinearGradient(0,0,0,128);
+      g.addColorStop(0,'#22407f'); g.addColorStop(0.34,'#4b67ac'); g.addColorStop(0.48,'#b48fa8');
+      g.addColorStop(0.55,'#3c4a7e'); g.addColorStop(0.74,'#1b2540'); g.addColorStop(1,'#131a2e');
+      x.fillStyle=g; x.fillRect(0,0,128,128);
+      // warm / neon street glow along the horizon
+      const blobs = [['#ffb46a',0.18,22],['#ff7fb0',0.42,18],['#8fd8ff',0.66,18],['#ffd98a',0.88,20]];
       for(const b of blobs){
-        const rg = x.createRadialGradient(b[1]*64, 42, 0, b[1]*64, 42, b[2]*1.6);
+        const rg = x.createRadialGradient(b[1]*128, 78, 0, b[1]*128, 78, b[2]*1.9);
         rg.addColorStop(0, b[0]); rg.addColorStop(1, 'rgba(0,0,0,0)');
-        x.fillStyle=rg; x.fillRect(0,0,64,64);
+        x.globalAlpha = 0.5; x.fillStyle=rg; x.fillRect(0,24,128,104); x.globalAlpha = 1;
       }
     }
     return c;
@@ -842,6 +875,236 @@ T.drawFilm = function(x, W, H, t, dur){
   }
   // film bars top/bottom
   x.fillStyle='#000'; x.fillRect(0,0,W,14); x.fillRect(0,H-14,W,14);
+};
+
+/* ============================================================
+   v13 — GTA 명동 리얼리즘 텍스처 (도로표지판 · 지하철 출구 · 커튼월 · LED 광고 · 번호판 · 페인트 마모)
+   ============================================================ */
+
+/* worn road paint (crosswalk / lane lines) */
+T.paintWear = function(tint){
+  const {c,x} = T.cnv(128,128);
+  x.fillStyle = tint || '#eef3ff'; x.fillRect(0,0,128,128);
+  // scuffed-off patches (subtle wear)
+  for(let i=0;i<150;i++){
+    x.fillStyle = 'rgba(30,40,66,'+(0.08+Math.random()*0.2)+')';
+    x.fillRect(Math.random()*128, Math.random()*128, 1+Math.random()*6, 1+Math.random()*2.2);
+  }
+  // tyre scrub bands
+  for(let i=0;i<5;i++){
+    const g = x.createLinearGradient(0, i*26, 0, i*26+18);
+    g.addColorStop(0,'rgba(24,33,56,0)'); g.addColorStop(0.5,'rgba(24,33,56,.14)'); g.addColorStop(1,'rgba(24,33,56,0)');
+    x.fillStyle = g; x.fillRect(0, i*26, 128, 18);
+  }
+  return T.tex(c);
+};
+
+/* Korean blue road-direction sign — "명동8길 ↑ / Myeongdong 8-gil" */
+T.roadSign = function(ko, en){
+  ko = ko || '명동8길'; en = en || 'Myeongdong 8-gil';
+  const Wd = 512, Ht = 256; const {c,x} = T.cnv(Wd,Ht);
+  const g = x.createLinearGradient(0,0,0,Ht); g.addColorStop(0,'#1d63cc'); g.addColorStop(1,'#11448f');
+  x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+  // subtle panel sheen
+  const sh = x.createLinearGradient(0,0,Wd,Ht); sh.addColorStop(0,'rgba(255,255,255,.10)'); sh.addColorStop(0.5,'rgba(255,255,255,0)');
+  x.fillStyle = sh; x.fillRect(0,0,Wd,Ht);
+  x.strokeStyle = '#f4f8ff'; x.lineWidth = 10; T.roundRect(x, 9,9, Wd-18, Ht-18, 24); x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.32)'; x.lineWidth = 2; T.roundRect(x, 22,22, Wd-44, Ht-44, 16); x.stroke();
+  x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#ffffff';
+  x.font = '900 100px '+KFONT; x.fillText(ko, 40, 94);
+  x.font = '700 42px '+BFONT; x.fillText(en, 42, 186);
+  // big white up arrow
+  x.save(); x.translate(428, 132); x.strokeStyle = '#ffffff'; x.lineWidth = 24; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(0, 70); x.lineTo(0, -26); x.stroke();
+  x.beginPath(); x.moveTo(-42, 12); x.lineTo(0, -48); x.lineTo(42, 12); x.stroke();
+  x.restore();
+  return T.tex(c);
+};
+
+/* subway exit sign — "명동역 · Myeongdong Station · 8 출구 Exit" (dark panel, yellow accent) */
+T.subwaySign = function(){
+  const Wd = 768, Ht = 256; const {c,x} = T.cnv(Wd,Ht);
+  x.fillStyle = '#14161d'; x.fillRect(0,0,Wd,Ht);
+  const g = x.createLinearGradient(0,0,0,Ht); g.addColorStop(0,'rgba(90,104,132,.28)'); g.addColorStop(0.5,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.4)');
+  x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+  x.fillStyle = '#f7c948'; x.fillRect(0, Ht-12, Wd, 12);
+  // yellow subway icon tile
+  x.fillStyle = '#f7c948'; T.roundRect(x, 30, 60, 136, 136, 26); x.fill();
+  x.fillStyle = '#14161d'; T.roundRect(x, 56, 84, 84, 68, 12); x.fill();
+  x.fillStyle = '#f7c948'; T.roundRect(x, 66, 95, 27, 23, 4); x.fill(); T.roundRect(x, 103, 95, 27, 23, 4); x.fill();
+  x.fillStyle = '#14161d'; x.beginPath(); x.arc(73, 160, 9, 0, 6.3); x.fill(); x.beginPath(); x.arc(123, 160, 9, 0, 6.3); x.fill();
+  x.fillStyle = '#14161d'; x.fillRect(64, 152, 68, 7);
+  // station name
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = '#ffffff';
+  x.font = '900 96px '+KFONT; x.fillText('명동역', 190, 142);
+  x.font = '700 38px '+BFONT; x.fillStyle = '#e6ecf6'; x.fillText('Myeongdong Station', 194, 198);
+  // exit 8
+  x.fillStyle = '#f7c948'; x.textAlign = 'right'; x.font = '900 138px '+BFONT; x.fillText('8', 648, 160);
+  x.textAlign = 'left'; x.font = '900 46px '+KFONT; x.fillText('출구', 660, 116);
+  x.font = '700 34px '+BFONT; x.fillText('Exit', 662, 166);
+  return T.tex(c);
+};
+
+/* glass curtain-wall tile (blue-hour sky reflection + lit interiors + thin mullions) */
+T.curtainWall = function(opt){
+  opt = opt || {};
+  const Wd = 256, Ht = 384; const {c,x} = T.cnv(Wd,Ht);
+  const cols = opt.cols || 4, rows = opt.rows || 6;
+  const cw = Wd/cols, ch = Ht/rows;
+  const g = x.createLinearGradient(0,0,0,Ht);
+  g.addColorStop(0,'#2e4f8f'); g.addColorStop(0.42,'#1f386c'); g.addColorStop(1,'#152446');
+  x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+  let s = opt.seed || 17;
+  const rnd = ()=>{ s = (s*9301+49297)%233280; return s/233280; };
+  for(let r=0;r<rows;r++) for(let cc=0;cc<cols;cc++){
+    const px = cc*cw, py = r*ch, v = rnd();
+    if(v < (opt.lit==null?0.2:opt.lit)){
+      x.fillStyle = ['rgba(255,214,150,.88)','rgba(255,234,196,.82)','rgba(188,220,255,.78)'][Math.floor(rnd()*3)];
+      x.fillRect(px+2, py+3, cw-4, ch-5);
+    } else if(v < 0.5){
+      x.fillStyle = 'rgba(158,196,255,'+(0.07+rnd()*0.17)+')'; x.fillRect(px+2, py+3, cw-4, ch-5);
+    }
+    const pg = x.createLinearGradient(0, py, 0, py+ch);
+    pg.addColorStop(0,'rgba(8,14,30,.38)'); pg.addColorStop(0.35,'rgba(8,14,30,0)'); pg.addColorStop(1,'rgba(8,14,30,.2)');
+    x.fillStyle = pg; x.fillRect(px+2, py+3, cw-4, ch-5);
+  }
+  // mullions & slabs
+  x.fillStyle = 'rgba(9,14,28,.95)';
+  for(let cc=0;cc<=cols;cc++) x.fillRect(cc*cw-2, 0, 4, Ht);
+  for(let r=0;r<=rows;r++) x.fillRect(0, r*ch-3, Wd, 6);
+  x.fillStyle = 'rgba(172,204,244,.18)';
+  for(let cc=1;cc<cols;cc++) x.fillRect(cc*cw-2, 0, 1.5, Ht);
+  return T.tex(c, {repeat:[1,1]});
+};
+
+/* original LED billboard ad (trademark-safe fictional brands) */
+T.billboard = function(kind){
+  const Wd = 512, Ht = 288; const {c,x} = T.cnv(Wd,Ht);
+  x.textBaseline = 'alphabetic';
+  if(kind === 'beauty'){
+    const g = x.createLinearGradient(0,0,Wd,Ht);
+    g.addColorStop(0,'#f8c7de'); g.addColorStop(0.45,'#e59aca'); g.addColorStop(1,'#8a67cf');
+    x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+    const rg = x.createRadialGradient(120,60,10,120,60,280); rg.addColorStop(0,'rgba(255,255,255,.5)'); rg.addColorStop(1,'rgba(255,255,255,0)');
+    x.fillStyle = rg; x.fillRect(0,0,Wd,Ht);
+    // stylized model portrait (right)
+    x.save(); x.translate(356, 126);
+    x.fillStyle = '#e8bfa8'; x.beginPath(); x.ellipse(-14, 132, 74, 62, 0, 0, 6.3); x.fill();
+    x.fillStyle = '#f3d2c0'; x.beginPath(); x.ellipse(0, 6, 72, 94, -0.08, 0, 6.3); x.fill();
+    x.fillStyle = '#3b241c'; x.beginPath(); x.ellipse(-6, -30, 92, 102, 0.04, Math.PI*0.93, Math.PI*2.06); x.fill();
+    x.beginPath(); x.ellipse(-72, 44, 30, 92, 0.1, 0, 6.3); x.fill();
+    x.strokeStyle = 'rgba(186,124,92,.55)'; x.lineWidth = 7; x.beginPath(); x.arc(-6,-26,78, Math.PI*0.72, Math.PI*1.02); x.stroke();
+    x.fillStyle = '#2d1a14'; x.beginPath(); x.ellipse(-24, 2, 16, 6.5, -0.12, 0, 6.3); x.fill();
+    x.fillStyle = '#c95d74'; x.beginPath(); x.ellipse(-26, 58, 21, 9, 0.02, 0, 6.3); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(-28, 54, 9, 2.5, 0, 0, 6.3); x.fill();
+    x.restore();
+    x.textAlign = 'left'; x.fillStyle = '#ffffff';
+    x.font = 'italic 700 54px Georgia, "Times New Roman", serif'; x.fillText('Better', 26, 120); x.fillText('You', 88, 180);
+    x.fillStyle = 'rgba(18,58,40,.94)'; T.roundRect(x, 22, 218, 262, 46, 12); x.fill();
+    x.fillStyle = '#eaffdd'; x.font = '900 30px '+KFONT; x.fillText('올리브그린', 36, 252);
+    x.fillStyle = '#a8e07a'; x.font = '700 20px '+BFONT; x.fillText('OLIVE GREEN', 186, 251);
+  } else if(kind === 'mascot'){
+    const g = x.createLinearGradient(0,0,Wd,Ht); g.addColorStop(0,'#ffe6f1'); g.addColorStop(0.6,'#ffb3d3'); g.addColorStop(1,'#ff7fb6');
+    x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+    for(let i=0;i<30;i++){ x.fillStyle = 'rgba(255,255,255,'+(0.3+Math.random()*0.5)+')'; x.beginPath(); x.arc(Math.random()*Wd, Math.random()*Ht, 2+Math.random()*5, 0, 6.3); x.fill(); }
+    x.save(); x.translate(256, 140);
+    x.fillStyle = '#fff4fa'; x.beginPath(); x.arc(-64,-60,34,0,6.3); x.fill(); x.beginPath(); x.arc(64,-60,34,0,6.3); x.fill();
+    x.fillStyle = '#ffb8d6'; x.beginPath(); x.arc(-64,-60,18,0,6.3); x.fill(); x.beginPath(); x.arc(64,-60,18,0,6.3); x.fill();
+    x.fillStyle = '#ffd3e6'; x.beginPath(); x.ellipse(0, 96, 56, 38, 0, 0, 6.3); x.fill();
+    x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(0, 0, 88, 80, 0, 0, 6.3); x.fill();
+    x.fillStyle = '#3a2030'; x.beginPath(); x.arc(-31,-8,9,0,6.3); x.fill(); x.beginPath(); x.arc(31,-8,9,0,6.3); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.arc(-34,-11,3,0,6.3); x.fill(); x.beginPath(); x.arc(28,-11,3,0,6.3); x.fill();
+    x.fillStyle = '#ff8fb6'; x.beginPath(); x.arc(-52,16,13,0,6.3); x.fill(); x.beginPath(); x.arc(52,16,13,0,6.3); x.fill();
+    x.fillStyle = '#ff6f9c'; x.beginPath(); x.ellipse(0,24,12,8,0,0,6.3); x.fill();
+    x.restore();
+    x.textAlign = 'center'; x.fillStyle = '#ffffff'; x.shadowColor = '#ff4f96'; x.shadowBlur = 14;
+    x.font = '900 42px '+KFONT; x.fillText('몽글몽글 스튜디오', 256, 266);
+    x.shadowBlur = 0;
+  } else if(kind === 'studio'){
+    const g = x.createLinearGradient(0,0,Wd,Ht); g.addColorStop(0,'#0f2f7a'); g.addColorStop(0.55,'#1c6ea8'); g.addColorStop(1,'#3fd0d8');
+    x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+    x.fillStyle = 'rgba(255,255,255,.12)'; x.beginPath(); x.moveTo(250,0); x.lineTo(400,0); x.lineTo(220,Ht); x.lineTo(70,Ht); x.closePath(); x.fill();
+    // red accent block
+    x.fillStyle = '#e0364a'; x.fillRect(0, 232, Wd, 56);
+    x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.font = '900 40px '+KFONT; x.fillText('스튜디오 S · 연말 세일 ~50%', Wd/2, 270);
+    x.textAlign = 'left'; x.font = '900 86px '+BFONT; x.fillText('STUDIO S', 26, 118);
+    x.font = '700 30px '+BFONT; x.fillStyle = '#bfeaff'; x.fillText('MYEONGDONG · SEOUL', 30, 162);
+    x.font = '700 26px '+KFONT; x.fillStyle = '#ffffff'; x.fillText('올겨울 새로운 스타일', 30, 206);
+  } else {
+    // 'sale' — warm gold cosmetics ad
+    const g = x.createLinearGradient(0,0,Wd,Ht); g.addColorStop(0,'#3a1d4f'); g.addColorStop(0.55,'#8a2f7a'); g.addColorStop(1,'#ff8a5c');
+    x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+    x.fillStyle = 'rgba(255,230,180,.9)'; x.beginPath(); x.arc(392, 130, 76, 0, 6.3); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.22)'; x.beginPath(); x.arc(380, 118, 40, 0, 6.3); x.fill();
+    x.textAlign = 'left'; x.fillStyle = '#ffffff'; x.font = '900 64px '+KFONT; x.fillText('모아뷰티', 26, 112);
+    x.font = '700 30px '+BFONT; x.fillStyle = '#ffe2a8'; x.fillText('MOA BEAUTY · GLOW FESTA', 28, 160);
+    x.font = '900 46px '+KFONT; x.fillText('전 품목 30% OFF', 26, 236);
+  }
+  // LED dot-matrix grid
+  x.fillStyle = 'rgba(0,0,0,.10)';
+  for(let gx=0; gx<Wd; gx+=4) x.fillRect(gx, 0, 1, Ht);
+  for(let gy=0; gy<Ht; gy+=4) x.fillRect(0, gy, Wd, 1);
+  return T.tex(c);
+};
+
+/* bright ground-floor storefront window (glass tower base) */
+T.storefront = function(name, accent){
+  name = name || '올리브그린'; accent = accent || '#4fb04a';
+  const Wd = 512, Ht = 256; const {c,x} = T.cnv(Wd,Ht);
+  const g = x.createLinearGradient(0,0,0,Ht); g.addColorStop(0,'#fffdf6'); g.addColorStop(0.55,'#fff1d2'); g.addColorStop(1,'#e3d2b0');
+  x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+  for(let i=0;i<7;i++){ const rg = x.createRadialGradient(40+i*72, 16, 0, 40+i*72, 16, 62); rg.addColorStop(0,'rgba(255,255,255,.95)'); rg.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle = rg; x.fillRect(i*72-22,0,126,96); }
+  const cols = ['#ff8a5c','#ffd166','#5ce1e6','#ff6b9d','#7bd389','#b197fc','#ffffff'];
+  for(let r=0;r<3;r++){
+    const sy = 104 + r*50;
+    x.fillStyle = 'rgba(120,100,80,.4)'; x.fillRect(0, sy+32, Wd, 5);
+    x.globalAlpha = 0.92;
+    for(let i=0;i<26;i++){
+      x.fillStyle = cols[(i+r)%cols.length];
+      const pw = 8 + (i*7+r*3)%10, ph = 15 + (i*5+r*11)%16;
+      x.fillRect(10+i*19.4, sy+32-ph, pw, ph);
+    }
+    x.globalAlpha = 1;
+  }
+  // diagonal glass reflection
+  x.save(); x.globalAlpha = 0.16; x.fillStyle = '#ffffff';
+  for(let k=0;k<4;k++){ x.beginPath(); x.moveTo(60+k*150, Ht); x.lineTo(150+k*150, Ht); x.lineTo(250+k*150, 0); x.lineTo(160+k*150, 0); x.closePath(); x.fill(); }
+  x.restore();
+  // brand header strip
+  x.fillStyle = accent; x.fillRect(0, 0, Wd, 46);
+  x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '900 36px '+KFONT; x.fillText(name, Wd/2, 25);
+  // mullions
+  x.fillStyle = 'rgba(20,26,40,.85)'; for(let i=0;i<=4;i++) x.fillRect(i*128-3, 46, 6, Ht-46);
+  x.fillRect(0, 46, Wd, 5);
+  return T.tex(c);
+};
+
+/* vehicle license plate */
+T.plate = function(num, region){
+  const Wd = 256, Ht = 112; const {c,x} = T.cnv(Wd,Ht);
+  x.fillStyle = '#f5f7fb'; x.fillRect(0,0,Wd,Ht);
+  x.strokeStyle = '#15181f'; x.lineWidth = 9; T.roundRect(x, 5,5, Wd-10, Ht-10, 12); x.stroke();
+  x.fillStyle = '#14161c'; x.textBaseline = 'middle';
+  x.textAlign = 'left'; x.font = '800 26px '+KFONT; x.fillText(region || '서울', 20, 30);
+  x.textAlign = 'center'; x.font = '900 66px '+BFONT; x.fillText(num || '3726', 146, 62);
+  return T.tex(c);
+};
+
+/* subway stairs descending into the ground (fake depth texture) */
+T.stairs = function(){
+  const Wd = 256, Ht = 384; const {c,x} = T.cnv(Wd,Ht);
+  const g = x.createLinearGradient(0,0,0,Ht); g.addColorStop(0,'#070a12'); g.addColorStop(0.5,'#121828'); g.addColorStop(1,'#2b3350');
+  x.fillStyle = g; x.fillRect(0,0,Wd,Ht);
+  // warm interior glow deep at the top (far)
+  const rg = x.createRadialGradient(128, 40, 4, 128, 40, 150); rg.addColorStop(0,'rgba(255,224,170,.5)'); rg.addColorStop(1,'rgba(255,224,170,0)');
+  x.fillStyle = rg; x.fillRect(0,0,Wd,220);
+  for(let i=0;i<13;i++){
+    const f = i/13, y = Ht - f*Ht, w = Wd*(1 - f*0.44);
+    x.fillStyle = 'rgba(206,220,246,'+(0.26 - f*0.14)+')'; x.fillRect((Wd-w)/2, y-7, w, 3.5);
+    x.fillStyle = 'rgba(0,0,0,.42)'; x.fillRect((Wd-w)/2, y-3.5, w, 9);
+  }
+  x.fillStyle = 'rgba(196,210,236,.6)'; x.fillRect(14,0,6,Ht); x.fillRect(Wd-20,0,6,Ht);
+  return T.tex(c);
 };
 
 /* ---------- WebAudio ---------- */
