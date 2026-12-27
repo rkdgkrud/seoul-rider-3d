@@ -284,7 +284,8 @@ const hudEls = {
 let _spKmh = -1, _spRatio = -1;
 function updateSpeedo(){
   const el = hudEls.speedo; if(!el) return;
-  const show = G.started && G.mode === 'drive' && !G.fading;
+  // v13.1 — 주행 중(속도 > 1.2 m/s)에만 표시: 정지 시 속도계가 바로가기 바(🍜 식당 등)를 덮지 않도록
+  const show = G.started && G.mode === 'drive' && !G.fading && Math.abs(G.speed) > 1.2;
   if(el.classList.contains('hidden') === show) el.classList.toggle('hidden', !show);
   if(!show) return;
   const vid = activeVehId(), V = vehById(vid) || D.vehicles[0];

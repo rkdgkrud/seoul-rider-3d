@@ -82,7 +82,11 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
   background:linear-gradient(180deg,#fff,#ffe6a8); -webkit-background-clip:text; background-clip:text; color:transparent; white-space:nowrap;}
 .hud-cash span{font-size:10px; color:var(--muted); margin-top:1px; white-space:nowrap;}
 
-.hud-right{position:absolute; top:calc(var(--safe-t) + 66px); right:10px; display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none;}
+.hud-right{position:absolute; top:calc(var(--safe-t) + 96px); right:10px; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none;}
+/* 동시접속 배지가 떠서 세로가 모자랄 때만 아이콘 레일·바로가기를 살짝 압축해 버튼과 겹침 방지 */
+.hud-right:has(#mpBadge:not(.hidden)) .hbtn{width:30px; height:30px; font-size:13px;}
+.hud-right:has(#mpBadge:not(.hidden)) .qbtn, .hud-right:has(#mpBadge:not(.hidden)) .qnav{height:32px;}
+.hud-right:has(#mpBadge:not(.hidden)) .quick-bar{gap:3px;}
 /* GTA풍 GPS 미니맵 위젯 (넓은 다크 글래스 + 바로 아래 초슬림 안내 바) */
 .navi-wrap{display:flex; flex-direction:column; align-items:stretch; width:122px; pointer-events:auto; filter:drop-shadow(0 8px 18px rgba(0,0,0,.45));}
 .radar-btn{position:relative; width:122px; height:122px; padding:0; border-radius:24px; border:1.5px solid rgba(120,200,255,.5);
@@ -103,33 +107,33 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .navi-dest b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; color:var(--cyan);}
 body.filming .navi-wrap{opacity:0; pointer-events:none;}
 body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
-.hud-btns{display:flex; flex-direction:column; gap:6px; pointer-events:auto;}
-.hbtn{width:36px; height:36px; border-radius:50%; background:var(--glass); border:1px solid var(--line);
-  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:16px; display:flex; align-items:center; justify-content:center;
+.hud-btns{display:flex; flex-direction:column; gap:3px; pointer-events:auto;}
+.hbtn{width:34px; height:34px; border-radius:50%; background:var(--glass); border:1px solid var(--line);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:15px; display:flex; align-items:center; justify-content:center;
   box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s;}
 .hbtn:active{transform:scale(.9);}
 .hbtn.on{border-color:rgba(255,209,102,.7); box-shadow:0 0 14px rgba(255,209,102,.4);}
 /* 바로가기 바 (도시 화면 전용 · 상단 우측 hud-btns 아래) — 주행 중에는 숨기고 정지하면 나타남 (GTA 클린 HUD) */
-.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:5px; pointer-events:auto; transition:opacity .25s ease, transform .25s ease;}
-.quick-bar.driving{opacity:0; pointer-events:none; transform:translateX(16px);}
+.quick-bar{display:flex; flex-direction:column; align-items:stretch; gap:4px; pointer-events:auto; transition:opacity .25s ease, transform .25s ease;}
+.quick-bar.driving{opacity:0; pointer-events:none; transform:translateX(16px); display:none;}
 .qrow{display:flex; align-items:center; gap:4px;}
-.qbtn{display:flex; align-items:center; justify-content:center; gap:5px; min-width:80px; max-width:100%; height:36px; padding:0 10px;
+.qbtn{display:flex; align-items:center; justify-content:center; gap:5px; min-width:80px; max-width:100%; height:34px; padding:0 10px;
   border-radius:999px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
   font-size:12px; font-weight:700; color:var(--txt); white-space:nowrap; letter-spacing:.01em;
   box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s, filter .08s;}
 .qbtn i{font-style:normal; font-size:13px; line-height:1;}
 .qbtn:active{transform:scale(.93); filter:brightness(1.2);}
-.qnav{flex:0 0 auto; width:34px; height:36px; border-radius:999px; display:flex; align-items:center; justify-content:center;
+.qnav{flex:0 0 auto; width:34px; height:34px; border-radius:999px; display:flex; align-items:center; justify-content:center;
   background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
   font-size:13px; line-height:1; opacity:.72; box-shadow:0 4px 12px rgba(0,0,0,.3); transition:transform .08s, opacity .15s, border-color .15s, background .15s;}
 .qnav:active{transform:scale(.9);}
 .qnav.on{opacity:1; border-color:rgba(255,209,102,.85); background:rgba(255,209,102,.2); box-shadow:0 0 14px rgba(255,209,102,.4);}
 
-.buffs{position:absolute; top:calc(var(--safe-t) + 156px); left:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-start;}
+.buffs{position:absolute; top:calc(var(--safe-t) + 176px); left:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-start;}
 .buff{font-size:10.5px; font-weight:600; padding:4px 9px; border-radius:999px; background:rgba(92,225,230,.16);
   border:1px solid rgba(92,225,230,.4); color:#d9fbff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); white-space:nowrap;}
 
-.call{pointer-events:auto; position:absolute; top:calc(var(--safe-t) + 66px); left:10px; width:min(258px, calc(100vw - 122px));
+.call{pointer-events:auto; position:absolute; top:calc(var(--safe-t) + 98px); left:10px; width:min(240px, calc(100vw - 150px));
   background:rgba(14,16,36,.82); border:1px solid rgba(255,209,102,.45); border-radius:18px; padding:10px 12px 9px;
   backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 10px 30px rgba(0,0,0,.45), 0 0 24px rgba(255,180,80,.14);
   animation:popIn .28s cubic-bezier(.2,.9,.3,1.2);}
@@ -146,7 +150,7 @@ body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .call-timer i{display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--gold),var(--pink)); transform-origin:left;}
 
 /* v13 — 좌상단 GTA풍 미션/배달 카드 (다크 반투명 · ◆ 배달 임무) */
-.route{position:absolute; top:calc(var(--safe-t) + 84px); left:10px; width:min(256px, calc(100vw - 134px)); display:flex; flex-direction:column; align-items:stretch; gap:3px;
+.route{position:absolute; top:calc(var(--safe-t) + 98px); left:10px; width:min(240px, calc(100vw - 150px)); display:flex; flex-direction:column; align-items:stretch; gap:3px;
   padding:7px 12px 8px 11px; border-radius:14px; background:linear-gradient(180deg, rgba(8,12,24,.74), rgba(8,12,24,.56));
   border:1px solid rgba(255,255,255,.11); border-left:3px solid var(--gold);
   backdrop-filter:blur(14px) saturate(140%); -webkit-backdrop-filter:blur(14px) saturate(140%);
@@ -163,8 +167,8 @@ body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .route-tag.drop{background:var(--mint); color:#06251a;}
 .route-tag.cake{background:var(--pink); color:#fff;}
 .route-tag.nav{background:var(--cyan); color:#06252a; padding:3px 7px;}
-body.call-on .route{top:calc(var(--safe-t) + 252px);}
-body.call-on .buffs{top:calc(var(--safe-t) + 332px);}
+body.call-on .route{top:calc(var(--safe-t) + 296px);}
+body.call-on .buffs{top:calc(var(--safe-t) + 374px);}
 
 /* v13 — 우하단 디지털 속도계 + 게이지 바 (가속/브레이크 버튼 위, 겹침 없음) */
 .speedo{position:absolute; right:14px; bottom:calc(var(--safe-b) + 170px); display:flex; flex-direction:column; align-items:flex-end; gap:5px; pointer-events:none;
@@ -221,7 +225,7 @@ body.filming .speedo{opacity:0;}
 #btns{position:absolute; right:14px; bottom:calc(var(--safe-b) + 18px); display:flex; flex-direction:column; align-items:flex-end; gap:10px; pointer-events:none;}
 .btn-col{display:flex; flex-direction:column; align-items:flex-end; gap:8px;}
 .btn-row{display:flex; align-items:flex-end; gap:10px;}
-.big{border-radius:50%; font-weight:800; color:#fff; border:1.5px solid rgba(255,255,255,.28); touch-action:none;
+.big{pointer-events:auto; border-radius:50%; font-weight:800; color:#fff; border:1.5px solid rgba(255,255,255,.28); touch-action:none;
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); transition:transform .07s, filter .07s; display:flex; align-items:center; justify-content:center;}
 .big.accel{width:88px; height:88px; font-size:15px; background:radial-gradient(circle at 35% 25%, rgba(255,126,176,.92), rgba(186,28,88,.82));
   box-shadow:0 8px 26px rgba(255,60,130,.4), inset 0 1px 0 rgba(255,255,255,.4);}
@@ -278,6 +282,7 @@ body.filming .film-bar{top:calc(var(--safe-t) + 66px);}
 #sheet header{display:flex; align-items:center; justify-content:space-between; padding:15px 18px 8px;}
 #sheet header h3{margin:0; font-family:Jua, Pretendard, sans-serif; font-weight:400; font-size:21px; letter-spacing:.01em;}
 .xbtn{width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.09); font-size:14px; display:flex; align-items:center; justify-content:center;}
+#sheetClose{width:44px; height:44px; min-width:44px; min-height:44px; flex:0 0 auto; font-size:16px;}
 #sheetBody{overflow-y:auto; touch-action:pan-y; -webkit-overflow-scrolling:touch; padding:4px 16px calc(var(--safe-b) + 18px);}
 
 .sec-title{font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--muted); margin:12px 4px 7px;}
@@ -415,20 +420,20 @@ canvas.spark{width:64px; height:30px; flex:0 0 auto;}
 #start{position:fixed; inset:0; z-index:80; display:flex; align-items:flex-end; padding:calc(var(--safe-t) + 14px) 18px calc(var(--safe-b) + 30px);
   background:linear-gradient(180deg, rgba(3,5,14,.12) 0%, rgba(3,5,14,.22) 34%, rgba(3,5,14,.82) 72%, rgba(3,5,14,.96) 100%);}
 .start-card{width:100%; max-width:470px; margin:0 auto; animation:riseIn .7s cubic-bezier(.2,.8,.2,1) both;}
-.start-kicker{font-size:13px; font-weight:700; color:var(--gold); letter-spacing:.03em; margin-bottom:8px; text-shadow:0 2px 12px rgba(0,0,0,.6);}
+.start-kicker{font-size:13px; font-weight:700; color:var(--gold); letter-spacing:.03em; margin-bottom:8px; text-shadow:0 2px 12px rgba(0,0,0,.6); word-break:keep-all;}
 .start-card h1{margin:0; font-family:Jua, Pretendard, sans-serif; font-weight:400; font-size:clamp(36px, 10.4vw, 50px); line-height:1.02; letter-spacing:-.01em;
   text-shadow:0 4px 26px rgba(0,0,0,.65);}
 .start-card h1 em{font-style:normal; background:linear-gradient(135deg,#ff6b9d,#ffd166 70%); -webkit-background-clip:text; background-clip:text; color:transparent;
   filter:drop-shadow(0 0 18px rgba(255,110,150,.45));}
-.start-sub{margin:7px 0 12px; font-size:15px; color:rgba(236,240,255,.85); font-weight:600; letter-spacing:.01em;}
+.start-sub{margin:7px 0 12px; font-size:15px; color:rgba(236,240,255,.85); font-weight:600; letter-spacing:.01em; word-break:keep-all;}
 .start-feats{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;}
-.start-feats span{font-size:11.5px; font-weight:600; padding:5px 10px; border-radius:999px; background:rgba(255,255,255,.1);
+.start-feats span{font-size:11.5px; font-weight:600; padding:5px 10px; border-radius:999px; background:rgba(255,255,255,.1); word-break:keep-all;
   border:1px solid rgba(255,255,255,.15); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);}
 #bStart{width:100%; height:60px; border-radius:22px; font-family:Jua, Pretendard, sans-serif; font-size:23px; color:#fff;
   background:linear-gradient(135deg,#ff4d8d 0%,#ff6f61 55%,#ffa61c 100%); border:1px solid rgba(255,255,255,.35);
   box-shadow:0 10px 34px rgba(255,70,120,.45), inset 0 1px 0 rgba(255,255,255,.4); transition:transform .1s, filter .1s;}
 #bStart:active{transform:scale(.975); filter:brightness(1.1);}
-.start-hint{margin-top:11px; font-size:11.5px; color:rgba(225,232,255,.68); line-height:1.65; text-align:center;}
+.start-hint{margin-top:11px; font-size:11.5px; color:rgba(225,232,255,.68); line-height:1.65; text-align:center; word-break:keep-all;}
 .start-hint b{color:#fff;}
 
 /* ---------- fade ---------- */
@@ -645,7 +650,7 @@ body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
 
 
 /* ---------- 🗺️ 서울 4구역 배지 · 진입 배너 ---------- */
-.zone-badge{position:absolute; top:calc(var(--safe-t) + 54px); left:10px; display:flex; align-items:center; gap:5px; height:24px; padding:0 9px 0 6px; border-radius:999px;
+.zone-badge{position:absolute; top:calc(var(--safe-t) + 66px); left:10px; display:flex; align-items:center; gap:5px; height:24px; padding:0 9px 0 6px; border-radius:999px;
   background:rgba(8,12,28,.82); border:1px solid var(--zc, #ffd166); box-shadow:0 0 14px rgba(255,209,102,.28), 0 4px 12px rgba(0,0,0,.35);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); pointer-events:none; animation:popIn .3s;}
 .zone-badge .zb-ico{font-size:12px; line-height:1;}
