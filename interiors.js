@@ -876,9 +876,9 @@ function buildDeptFloor(fk){
     }
     meta.spots.push({x:0, z:0.55, r:1.65, label:'👀 장난감 구경', action:'look'});
     // 🎮 오락실 미니게임 4종: 인형뽑기 2대(기존) + 사격 · 농구 · 라이딩 캐비닛 추가
-    arcadeCab(sc, 2.2, -7.15, 0, '#ff4d6d', '사격', 'SHOOTING · 10/10 → ₩1,000,000');
-    arcadeCab(sc, 4.4, -7.15, 0, '#ff9f1c', '농구', 'BASKET · 10점 → ₩1,000,000');
-    arcadeCab(sc, 6.6, -7.15, 0, '#5ce1e6', '라이딩', 'RACING · 무충돌 완주 → ₩1,000,000');
+    arcadeCab(sc, 2.2, -7.15, 0, '#ff4d6d', '사격', 'SHOOTING · 12/12 → ₩1M');
+    arcadeCab(sc, 4.4, -7.15, 0, '#ff9f1c', '농구', 'BASKET · 30점 → ₩1M');
+    arcadeCab(sc, 6.6, -7.15, 0, '#5ce1e6', '라이딩', 'RIDING · 무충돌 → ₩1M');
     meta.spots.push({x:-6.3, z:2.6, r:1.9, label:'🧸 인형뽑기 참여', action:'mg', game:'claw'});
     meta.spots.push({x:2.2, z:-6.0, r:1.45, label:'🎯 사격 게임 참여', action:'mg', game:'shoot'});
     meta.spots.push({x:4.4, z:-6.0, r:1.45, label:'🏀 농구 게임 참여', action:'mg', game:'basket'});
