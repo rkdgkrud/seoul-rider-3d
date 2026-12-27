@@ -1391,3 +1391,43 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-tx{margin-top:6px; padding:8px 9px; border-radius:12px; background:rgba(255,209,102,.07); border:1px solid rgba(255,209,102,.3); display:flex; flex-direction:column; gap:3px;}
 .lg-tx.warn{border-color:rgba(255,120,120,.5); background:rgba(255,90,110,.09);}
 .lg-ct-top b.good{color:#5ee6a8;}
+
+/* 🏠 v29 주택담보대출 현황 (예적금 탭·내 집 시트) + 가계부 주담대 D-N */
+.mt-term-row{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin:8px 0 2px;}
+.mt-term-row>span{grid-column:1/-1; font-size:10.5px; font-weight:800; color:#ffe9b0;}
+.mt-term{min-width:0; min-height:44px; border-radius:11px; padding:3px 4px; font-size:11.5px; font-weight:800; color:#dfe8ff; background:rgba(120,150,255,.12); border:1px solid rgba(140,165,255,.35); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; line-height:1.1;}
+.mt-term small{font-size:9px; font-weight:600; color:var(--muted);}
+.mt-term.on{background:rgba(94,230,168,.18); border-color:rgba(94,230,168,.65); color:#d9ffee;}
+.mt-card{margin-top:6px; border-radius:16px; padding:10px 11px 11px; background:linear-gradient(160deg, rgba(94,230,168,.14), rgba(255,209,102,.05)); border:1px solid rgba(94,230,168,.42); display:flex; flex-direction:column; gap:6px;}
+.mt-card.off{background:rgba(255,255,255,.035); border:1px dashed rgba(255,255,255,.16);}
+.mt-card.warn{border-color:rgba(255,120,120,.55); background:linear-gradient(160deg, rgba(255,90,110,.13), rgba(255,209,102,.05));}
+.mt-off-tx{font-size:12px; font-weight:800; color:#dfe8ff;}
+.mt-top{display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:800; color:#eef2ff;}
+.mt-top .mt-ic{font-size:20px; line-height:1;}
+.mt-top b{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.mt-top em{font-style:normal; font-size:10px; color:#ffe9b0; margin-left:auto; white-space:nowrap;}
+.mt-bal{display:flex; align-items:baseline; gap:5px; flex-wrap:wrap;}
+.mt-bal b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:22px; color:#fff3d0; line-height:1;}
+.mt-bal small{font-size:10px; color:var(--muted);}
+.mt-bar{height:8px; border-radius:5px; background:rgba(255,255,255,.09); overflow:hidden;}
+.mt-bar i{display:block; height:100%; border-radius:5px; background:linear-gradient(90deg,#5ee6a8,#5ce1e6);}
+.mt-grid{display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; font-size:10.5px; color:#cfd8ee;}
+.mt-grid span{min-width:0; word-break:keep-all;}
+.mt-grid b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; color:#fff3d0; white-space:nowrap;}
+.mt-grid b.bad{color:#ff9d9d;}
+.mt-grid small{font-size:9.5px; color:var(--muted);}
+.mt-warn{font-size:10.5px; line-height:1.45; color:#ffd0c8; background:rgba(255,90,110,.12); border:1px solid rgba(255,120,120,.4); border-radius:10px; padding:5px 7px; word-break:keep-all;}
+.mt-sub{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.mt-ops{display:flex; flex-direction:column; gap:5px; margin-top:2px;}
+.mt-pay{width:100%; min-width:0; min-height:44px; height:44px; border-radius:11px; padding:0 8px; font-size:11.5px; font-weight:800; color:#d9ffee; background:rgba(94,230,168,.18); border:1px solid rgba(94,230,168,.6); transition:transform .07s;}
+.mt-pay.ghost{color:#e6edff; background:rgba(120,150,255,.16); border-color:rgba(140,165,255,.55);}
+.mt-pay:active{transform:scale(.96);}
+.mt-pay[disabled]{opacity:.36; pointer-events:none;}
+.mt-note{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.lg-mt{margin-top:6px; padding:8px 9px; border-radius:12px; background:rgba(94,230,168,.07); border:1px solid rgba(94,230,168,.3); display:flex; flex-direction:column; gap:3px;}
+.lg-mt.warn{border-color:rgba(255,120,120,.5); background:rgba(255,90,110,.09);}
+.lg-mt .lg-ct-top{color:#d9ffee;}
+.lg-mt .lg-ct-top b{color:#9ff3c9;}
+.lg-mt.warn .lg-ct-top b{color:#ff9d9d;}
+.lg-mt-bar{height:6px; border-radius:4px; background:rgba(255,255,255,.09); overflow:hidden;}
+.lg-mt-bar i{display:block; height:100%; border-radius:4px; background:linear-gradient(90deg,#5ee6a8,#5ce1e6);}
