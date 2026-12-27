@@ -1361,3 +1361,33 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-ct-top b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:#ffd166; white-space:nowrap;}
 .lg-ct-sub{font-size:10px; color:var(--muted); line-height:1.4; word-break:keep-all;}
 .lg-ct-warn{font-size:10px; color:#ffd9a8; line-height:1.4; word-break:keep-all;}
+
+/* 🧾 v28 프리랜서 세금·건강보험 현황 (예적금 탭 하단 · 가계부) */
+.tx-card{margin-top:6px; border-radius:16px; padding:10px 11px 11px; background:linear-gradient(160deg, rgba(255,209,102,.13), rgba(94,230,168,.05)); border:1px solid rgba(255,209,102,.4); display:flex; flex-direction:column; gap:6px;}
+.tx-card.warn{border-color:rgba(255,120,120,.55); background:linear-gradient(160deg, rgba(255,90,110,.13), rgba(255,209,102,.05));}
+.tx-top{display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:800; color:#fff3d0;}
+.tx-top .tx-ic{font-size:20px; line-height:1;}
+.tx-top b{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tx-lines{display:flex; gap:5px; flex-wrap:wrap;}
+.tx-lines span{flex:1 1 0; min-width:0; font-size:10px; color:var(--muted); padding:4px 6px; border-radius:9px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.tx-lines b{display:block; font-size:11.5px; color:#fff3d0; margin-top:1px;}
+.tx-rows{display:flex; flex-direction:column; gap:3px;}
+.tx-row{display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:11.5px; font-weight:800; color:#ffe9b0;}
+.tx-row b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:#ffd166; white-space:nowrap;}
+.tx-row b.good{color:#5ee6a8;}
+.tx-row b.bad{color:#ff9d9d;}
+.tx-sub{font-size:10px; color:var(--muted); line-height:1.4; word-break:keep-all;}
+.tx-warn{font-size:10px; color:#ffd9a8; line-height:1.4; word-break:keep-all;}
+.tx-unpaid{margin-top:2px; padding:8px 9px; border-radius:12px; background:rgba(8,10,24,.4); border:1px solid rgba(255,255,255,.1); display:flex; flex-direction:column; gap:4px;}
+.tx-unpaid-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:11.5px; font-weight:800; color:#ffd0c8;}
+.tx-unpaid-top b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:#ff9d9d; white-space:nowrap;}
+.tx-none{font-size:11px; font-weight:800; color:#b9f3cf;}
+.tx-pay{width:100%; min-height:44px; height:44px; border-radius:11px; padding:0 6px; font-size:12px; font-weight:800; color:#fff3d0; background:rgba(255,209,102,.2); border:1px solid rgba(255,209,102,.6); transition:transform .07s;}
+.tx-pay:active{transform:scale(.96);}
+.tx-pay[disabled]{opacity:.36; pointer-events:none;}
+.tx-note{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.tx-note b{color:#ffe9b0;}
+/* 🧾 v28 가계부 세금·건강보험 */
+.lg-tx{margin-top:6px; padding:8px 9px; border-radius:12px; background:rgba(255,209,102,.07); border:1px solid rgba(255,209,102,.3); display:flex; flex-direction:column; gap:3px;}
+.lg-tx.warn{border-color:rgba(255,120,120,.5); background:rgba(255,90,110,.09);}
+.lg-ct-top b.good{color:#5ee6a8;}

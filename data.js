@@ -544,6 +544,31 @@ const D = SR.DATA = {
     tierRank: { bike: 1, super: 2, heli: 3 }
   },
 
+  /* ---- v28 프리랜서 배달 라이더 세금 · 건강보험 ----
+     "벌 때는 3.3% 떼이고, 한 달 뒤 지역건보 날아오고, 5월엔 종합소득세 고지서 날아온다"
+     배달 완료 때 팁 제외 배달 수수료에서 3.3%(소득세 3.0% + 지방소득세 0.3%) 원천징수 → 30게임일마다 지역가입자 건강보험료 → 365게임일(연 1회)마다 종합소득세 정산(기납부 원천징수 공제). */
+  taxLife: {
+    v: 1,
+    withholdRate: 0.033,             // 팁 제외 배달 수수료 × 3.3% 원천징수 (round100 · 기납부 세액 withheldYtd 누적)
+    nhi: {                           // 🏥 지역가입자 건강보험료 — 30게임일(=1개월)마다 자동 출금
+      cycleDays: 30,
+      base: 15000,                   // 기본 정액
+      incomeRate: 0.035,             // monthlyIncome × 3.5%
+      assetRate: 0.0005,             // netAssets × 0.05% (netAssets = max(0, deposits + homeEquity + vehicleValue))
+      min: 25000,                    // 하한 ₩25,000
+      max: 350000,                   // 상한 ₩350,000
+      penalty: 10                    // 현금 부족 미납 이월 → 신용 −10 · delinquencies++
+    },
+    incomeTax: {                     // 🧾 종합소득세 — 365게임일(=연 1회 · 5월 신고) 주기 간이 누진세율
+      cycleDays: 365,
+      expenseRate: 0.50,             // 경비율 50% 단순 적용 → 과세표준 = ytdIncome × 0.5
+      bracket: 14000000,             // 1구간 상한 과세표준 ₩14,000,000
+      rateLow: 0.06,                 // ≤ 14,000,000 → 6%
+      rateHigh: 0.15,                // > 14,000,000 → 15% (누진: 14,000,000×6% = ₩840,000 + 초과분 × 15%)
+      penalty: 15                    // 추가 납부 부족 시 unpaidTax 이월 → 신용 −15 · delinquencies++
+    }
+  },
+
   /* ---- v19 현실 세태 랜덤 이벤트 · 멘탈/평판 ---- */
   life: {
     v: 1,
