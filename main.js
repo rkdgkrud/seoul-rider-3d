@@ -34,6 +34,7 @@ const G = SR.G = {
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null, life:null, event:null,
+  savings:null, stocksTab:'stocks', savingsArm:false,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -189,6 +190,27 @@ function loadState(){
     if(!G.homeId || !G.housing[G.homeId]) G.homeId = Object.keys(G.housing)[0] || null;
     try { const nw0 = netWorth(); if(nw0 > G.housingMeta.peak) G.housingMeta.peak = nw0; } catch(e){}
   }
+  // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
+  {
+    const sv = S.get('savings', null);
+    const SV = savingsDefaults();
+    if(sv && typeof sv === 'object'){
+      if(typeof sv.parkingBal === 'number' && isFinite(sv.parkingBal)) SV.parkingBal = clamp(Math.round(sv.parkingBal), 0, D.savings.parking.cap);
+      if(typeof sv.parkingAccrued === 'number' && isFinite(sv.parkingAccrued)) SV.parkingAccrued = Math.max(0, Math.round(sv.parkingAccrued));
+      SV.goal300k = sv.goal300k === true;
+      const tm = sv.term;
+      if(tm && typeof tm === 'object' && tm.active === true && D.savings.installment.monthlyOpts.indexOf(Number(tm.monthly)) >= 0){
+        SV.term = {active:true,
+          monthly: Number(tm.monthly),
+          monthsPaid: clamp(Math.floor(Number(tm.monthsPaid) || 0), 0, D.savings.installment.months),
+          totalPaid: Math.max(0, Math.round(Number(tm.totalPaid) || 0)),
+          startDay: Math.max(0, Math.round(Number(tm.startDay) || G.day)),
+          skipped: Math.max(0, Math.floor(Number(tm.skipped) || 0))};
+        if(SV.term.monthsPaid >= D.savings.installment.months) SV.term.active = false;   // 만기 납입 완료된 잔여 세이브는 비활성 처리
+      }
+    }
+    G.savings = SV;
+  }
   // 🎭 v19 현실 세태 랜덤 이벤트 · 멘탈/평판 (sr3d.life v1)
   {
     const lf = S.get('life', null);
@@ -258,6 +280,12 @@ function saveProfile(){
   // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1)
   if(G.housing){
     S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}});
+  }
+  // 🏦 v23 파킹통장·적금 저장 (sr3d.savings v1)
+  if(G.savings){
+    const SV = G.savings, T = SV.term || {};
+    S.set('savings', {v:1, parkingBal:Math.round(SV.parkingBal || 0), parkingAccrued:Math.round(SV.parkingAccrued || 0), goal300k:!!SV.goal300k,
+      term:{active:!!T.active, monthly:T.monthly || 0, monthsPaid:T.monthsPaid || 0, totalPaid:T.totalPaid || 0, startDay:T.startDay || 0, skipped:T.skipped || 0}});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -410,6 +438,7 @@ function closeSheet(){
   $('sheetWrap').classList.add('hidden');
   if(G.sheetId === 'event') G.event = null;   // 🎭 v19 선택하지 않고 닫은 이벤트는 버린다
   G.sheetId = null;
+  G.savingsArm = false;                        // 🏦 v23 적금 중도해지 2단계 확인 리셋
   // 시트를 닫으면 미구매 피팅 옷은 자동으로 원래 소유 옷으로 복원
   clearTryOn(true);
 }
@@ -1056,9 +1085,10 @@ function refreshHousingSheet(){
   else if(G.sheetId === 'myhome') openMyHome();
   else if(G.sheetId === 'inventory') openInventory();
 }
-function netWorthParts(){                        // 현금 + 주식 평가금 + 보증금 + 자가(대출 차감) = 순자산
-  let cash = Math.round(G.cash), stocks = 0, deposits = 0, homeEquity = 0, loan = 0;
+function netWorthParts(){                        // 현금 + 주식 평가금 + 예적금 + 보증금 + 자가(대출 차감) = 순자산
+  let cash = Math.round(G.cash), stocks = 0, savings = 0, deposits = 0, homeEquity = 0, loan = 0;
   for(const d of D.stocks){ const s = G.stocks[d.id]; if(s) stocks += Math.round((s.q || 0) * s.p); }
+  savings = savingsNetWorth();                   // 🏦 v23 파킹통장 잔고 + 적금 납입 원금
   for(const id in (G.housing || {})){
     const r = G.housing[id], hm = D.homes.find(x => x.id === id);
     deposits += r.deposit || 0;
@@ -1067,8 +1097,8 @@ function netWorthParts(){                        // 현금 + 주식 평가금 + 
       loan += (r.loan ? r.loan.p : 0);
     }
   }
-  return {cash:cash, stocks:stocks, deposits:deposits, homeEquity:homeEquity, loan:loan,
-          total: cash + stocks + deposits + homeEquity - loan};
+  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan,
+          total: cash + stocks + savings + deposits + homeEquity - loan};
 }
 function netWorth(){ return netWorthParts().total; }
 function checkMilestones(){
@@ -1184,6 +1214,219 @@ function enterHome(homeId, owned){
   toast((owned ? '🏠 ' : '🏡 모델하우스 · ') + D.homes.find(x=>x.id===homeId).name + (owned ? ' 입장!' : ' 구경 중 (휴식은 계약 후)'), owned ? 'good' : 'gold');
 }
 
+/* ============ 🏦 v23 파킹통장 · 적금 (안전자산 1단계) ============ */
+function savingsDefaults(){
+  return {v:1, parkingBal:0, parkingAccrued:0, goal300k:false,
+    term:{active:false, monthly:0, monthsPaid:0, totalPaid:0, startDay:0, skipped:0}};
+}
+function parkingDailyInterest(bal){              // 연 3.2% 일할 = 잔고 × 연이율 ÷ 365 (원 단위 반올림)
+  bal = Number(bal) || 0; if(bal <= 0) return 0;
+  return Math.round(bal * D.savings.parking.rate / 365);
+}
+function termInterestFor(monthly, months){       // 적금 단리 이자 — 납입 회차별 경과 개월 합(1+2+…+n) × 월납입 × 연이율 ÷ 12
+  const C = D.savings.installment;
+  const m = clamp(Math.floor(Number(months) || 0), 0, C.months);
+  return Math.round((Number(monthly) || 0) * C.rate * (m * (m + 1) / 2) / 12);
+}
+function termAccruedInterest(term){ return (term && term.active) ? termInterestFor(term.monthly, term.monthsPaid) : 0; }
+function termFullInterest(term){ return (term && term.active) ? termInterestFor(term.monthly, D.savings.installment.months) : 0; }
+function savingsTermQuote(term){                 // 중도 해지 견적 — 이자 50% 차감
+  const C = D.savings.installment;
+  const principal = term ? (term.totalPaid || 0) : 0;
+  const accrued = term ? termInterestFor(term.monthly, term.monthsPaid) : 0;
+  const penalty = Math.round(accrued * C.earlyPenalty);
+  const keep = accrued - penalty;
+  return {principal:principal, accrued:accrued, penalty:penalty, keep:keep, payout:principal + keep};
+}
+function savingsNetWorth(){                      // 순자산 합산 — 파킹통장 잔고 + 적금 납입 원금
+  const SV = G.savings; if(!SV) return 0;
+  return (SV.parkingBal || 0) + ((SV.term && SV.term.active) ? (SV.term.totalPaid || 0) : 0);
+}
+function refreshSavingsSheet(){ if(G.sheetId === 'stocks' && G.stocksTab === 'savings') renderStocks(); }
+function setStocksTab(tab){
+  G.stocksTab = tab === 'savings' ? 'savings' : 'stocks';
+  G.savingsArm = false;
+  SR.Audio.sfx('tap');
+  if(G.sheetId === 'stocks') renderStocks();
+}
+function checkSavingsGoal(){                     // 🛟 비상금 30만 원 달성 — 1회 토스트 + 멘탈 +3
+  const SV = G.savings, GOAL = D.savings.goal;
+  if(!SV || SV.goal300k || SV.parkingBal < GOAL.amt) return false;
+  SV.goal300k = true;
+  if(G.life) G.life.mental = clamp(G.life.mental + GOAL.mental, 0, 100);
+  toast('🛟 비상금 30만 원 달성! <small>파킹통장 ' + U.won(SV.parkingBal) + ' · 🧠 멘탈 +' + GOAL.mental + '</small>', 'gold', 3400);
+  SR.Audio.sfx('complete'); haptic(25);
+  saveProfile();
+  return true;
+}
+function savingsDeposit(amt){
+  const SV = G.savings; if(!SV) return 0;
+  const P = D.savings.parking, room = Math.max(0, P.cap - SV.parkingBal);
+  if(amt === 'all') amt = Math.min(G.cash, room);
+  amt = Math.floor(Number(amt) || 0);
+  if(amt <= 0){ toast(SV.parkingBal >= P.cap ? '🏦 파킹통장 한도 ' + U.won(P.cap) + '까지 꽉 찼어요' : '💸 입금할 현금이 없어요', 'warn', 2200); SR.Audio.sfx('err'); return 0; }
+  if(amt > room){ toast('🏦 파킹통장 한도 ' + U.won(P.cap) + ' · 여유 ' + U.won(room) + '만 입금할 수 있어요', 'warn', 2600); SR.Audio.sfx('err'); return 0; }
+  if(amt > G.cash){ toast('💸 현금이 부족해요 · ' + U.won(amt - G.cash) + ' 부족', 'warn', 2400); SR.Audio.sfx('err'); return 0; }
+  G.cash -= amt; SV.parkingBal += amt; G.savingsArm = false;
+  toast('🏦 파킹통장 입금 ' + U.won(amt) + ' · 잔고 ' + U.won(SV.parkingBal), 'good', 2200);
+  SR.Audio.sfx('coin'); haptic(15);
+  checkSavingsGoal();
+  saveProfile(); updateHUD();
+  try { checkMilestones(); } catch(e){}
+  refreshSavingsSheet();
+  return amt;
+}
+function savingsWithdraw(amt){
+  const SV = G.savings; if(!SV) return 0;
+  if(amt === 'all') amt = SV.parkingBal;
+  amt = Math.floor(Number(amt) || 0);
+  if(amt <= 0 || SV.parkingBal <= 0){ toast('🏦 출금할 파킹통장 잔고가 없어요', 'warn', 2000); SR.Audio.sfx('err'); return 0; }
+  if(amt > SV.parkingBal){ toast('🏦 파킹통장 잔고가 부족해요 · 잔고 ' + U.won(SV.parkingBal), 'warn', 2200); SR.Audio.sfx('err'); return 0; }
+  SV.parkingBal -= amt; G.cash += amt; G.savingsArm = false;
+  toast('🏦 파킹통장 출금 ' + U.won(amt) + ' · 잔고 ' + U.won(SV.parkingBal), 'good', 2200);
+  SR.Audio.sfx('cash'); haptic(15);
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  return amt;
+}
+function savingsOpen(monthly){
+  const SV = G.savings, C = D.savings.installment;
+  if(!SV) return false;
+  if(SV.term.active){ toast('🏦 이미 적금에 가입되어 있어요 · 만기 또는 해지 후 다시 가입', 'warn', 2400); SR.Audio.sfx('err'); return false; }
+  monthly = Number(monthly) || 0;
+  if(C.monthlyOpts.indexOf(monthly) < 0) return false;
+  SV.term = {active:true, monthly:monthly, monthsPaid:0, totalPaid:0, startDay:G.day, skipped:0};
+  G.savingsArm = false;
+  toast('🏦 적금 가입! 월 ' + U.won(monthly) + ' × ' + C.months + '개월 · 연 ' + (C.rate * 100).toFixed(1) + '% 단리 <small>첫 자동이체 Day ' + (G.day + C.daysPerMonth) + '</small>', 'gold', 3400);
+  SR.Audio.sfx('ok'); haptic(15);
+  saveProfile(); refreshSavingsSheet();
+  return true;
+}
+function savingsCancel(){                        // 중도 해지 — 이자 50% 차감 후 원금+이자 입금
+  const SV = G.savings;
+  if(!SV || !SV.term.active) return null;
+  const T = SV.term, q = savingsTermQuote(T);
+  G.cash += q.payout;
+  if(G.ledger && G.ledger.today && q.keep > 0) G.ledger.today.interest = (G.ledger.today.interest || 0) + q.keep;
+  toast('🏦 적금 중도 해지 · 원금 ' + U.won(q.principal) + ' + 이자 ' + U.won(q.keep) + ' <small>이자 50% 차감 −' + U.won(q.penalty) + '</small>', 'warn', 3600);
+  SV.term = {active:false, monthly:0, monthsPaid:0, totalPaid:0, startDay:0, skipped:0};
+  G.savingsArm = false;
+  SR.Audio.sfx('cash'); haptic(20);
+  saveProfile(); updateHUD();
+  try { checkMilestones(); } catch(e){}
+  refreshSavingsSheet();
+  return q;
+}
+/* 하루 정산용 — settleLedgerDay에서 L.day 멱등 가드를 통과한 뒤 하루 1회만 호출 */
+function settleSavingsDay(newDay){
+  const SV = G.savings; if(!SV) return null;
+  const L = G.ledger;
+  const out = {day:newDay, interest:0, termPay:0, termSkipped:0, matured:0};
+  // 1) 파킹통장 일할 이자 — 매일 잔고에 입금(복리) + 가계부 수입 기록
+  if(SV.parkingBal > 0){
+    const int = parkingDailyInterest(SV.parkingBal);
+    if(int > 0){
+      SV.parkingBal += int; SV.parkingAccrued = (SV.parkingAccrued || 0) + int; out.interest += int;
+      if(L && L.today) L.today.interest = (L.today.interest || 0) + int;
+      if(G.started) toast('🏦 파킹통장 이자 +' + U.won(int) + ' <small>연 3.2% 일할 · 잔고 ' + U.won(SV.parkingBal) + '</small>', 'good', 3000);
+    }
+    checkSavingsGoal();
+  }
+  // 2) 적금 자동 납입 (30게임일마다) · 현금 부족 시 그 달 건너뜀 · 6회 납입 시 만기 지급
+  const T = SV.term, C = D.savings.installment;
+  if(T && T.active){
+    for(let guard = 0; guard < 12 && T.active && T.monthsPaid < C.months; guard++){
+      const dueDay = T.startDay + C.daysPerMonth * (T.monthsPaid + (T.skipped || 0) + 1);
+      if(newDay < dueDay) break;
+      if(G.cash >= T.monthly){
+        G.cash -= T.monthly; T.totalPaid += T.monthly; T.monthsPaid++;
+        out.termPay += T.monthly;
+        if(T.monthsPaid >= C.months){
+          const interest = termFullInterest(T), payout = T.totalPaid + interest;
+          G.cash += payout; out.matured = payout;
+          if(L && L.today) L.today.interest = (L.today.interest || 0) + interest;
+          out.interest += interest;
+          if(G.started){
+            toast('🏦 적금 만기! 원금 ' + U.won(T.totalPaid) + ' + 이자 ' + U.won(interest) + ' = ' + U.won(payout) + ' 입금', 'gold', 3800);
+            SR.Audio.sfx('complete'); haptic(30);
+          }
+          SV.term = {active:false, monthly:0, monthsPaid:0, totalPaid:0, startDay:0, skipped:0};
+        } else if(G.started){
+          toast('🏦 적금 자동 납입 ' + U.won(T.monthly) + ' <small>' + T.monthsPaid + '/' + C.months + '개월 · 원금 ' + U.won(T.totalPaid) + '</small>', 'good', 2800);
+          SR.Audio.sfx('coin');
+        }
+      } else {
+        T.skipped = (T.skipped || 0) + 1; out.termSkipped++;
+        if(G.started) toast('🏦 적금 자동 납입 건너뜀 — 현금 부족 <small>월 ' + U.won(T.monthly) + ' · 다음 달에 다시 시도</small>', 'warn', 3200);
+      }
+    }
+  }
+  return out;
+}
+function savingsHtml(){
+  const SV = G.savings || savingsDefaults();
+  const P = D.savings.parking, C = D.savings.installment, GOAL = D.savings.goal;
+  const won = U.won, bal = SV.parkingBal || 0;
+  const daily = parkingDailyInterest(bal), room = Math.max(0, P.cap - bal);
+  const gPct = clamp(Math.round(bal / GOAL.amt * 100), 0, 100);
+  let h = '';
+  // ── 파킹통장
+  h += '<div class="sv-hero">'
+    + '<div class="sv-hero-top"><span class="sv-ic">🏦</span><b>파킹통장</b><em>연 ' + (P.rate * 100).toFixed(1) + '% 일할</em></div>'
+    + '<div class="sv-bal"><b>' + won(bal) + '</b><small>잔고</small></div>'
+    + '<div class="sv-sub">오늘 예상 일할 이자 <b>+' + won(daily) + '</b> · 누적 이자 ' + won(SV.parkingAccrued || 0) + '</div>'
+    + '<div class="sv-sub">매일 자정·취침 때 잔고에 자동 입금 · 한도 ' + won(P.cap) + ' <small>(여유 ' + won(room) + ')</small></div>'
+    + '<div class="sv-goal' + (SV.goal300k ? ' done' : '') + '">'
+      + '<div class="sv-goal-top"><span>🛟 비상금 30만 원' + (SV.goal300k ? ' ✓ 달성' : '') + '</span><b>' + gPct + '%</b></div>'
+      + '<div class="sv-bar"><i style="width:' + gPct + '%"></i></div>'
+      + '<div class="sv-goal-sub">' + (SV.goal300k ? '달성 보상 🧠 멘탈 +' + GOAL.mental + ' 지급 완료' : '잔고 ' + won(Math.max(0, GOAL.amt - bal)) + ' 더 모으면 🧠 멘탈 +' + GOAL.mental) + '</div>'
+    + '</div></div>';
+  // ── 입출금 (1만 / 10만 / 50만 / 전액)
+  const btn = (kind, label, val, dis) => '<button class="sv-btn ' + kind + '" type="button" data-sv-' + kind + '="' + val + '"' + (dis ? ' disabled' : '') + '>' + label + '</button>';
+  const depBtn = a => btn('dep', Math.round(a / 10000) + '만', a, !(a <= G.cash && a <= room));
+  const wdBtn = a => btn('wd', Math.round(a / 10000) + '만', a, !(a <= bal));
+  h += '<div class="sv-ops">'
+    + '<div class="sv-op"><span class="sv-op-l">입금</span><div class="sv-op-b">'
+      + P.presets.map(depBtn).join('') + btn('dep', '전액', 'all', !(Math.min(G.cash, room) > 0))
+    + '</div></div>'
+    + '<div class="sv-op"><span class="sv-op-l">출금</span><div class="sv-op-b">'
+      + P.presets.map(wdBtn).join('') + btn('wd', '전액', 'all', !(bal > 0))
+    + '</div></div>'
+    + '<div class="sv-note">현금 ' + won(G.cash) + ' · 파킹통장 ' + won(bal) + ' — 입출금은 현금과 통장 사이를 오갈 뿐 순자산은 그대로예요.</div>'
+    + '</div>';
+  // ── 청년·자유적금 6개월
+  const T = SV.term || savingsDefaults().term;
+  h += '<div class="sec-title">청년·자유적금 6개월 — 연 ' + (C.rate * 100).toFixed(1) + '% 단리</div>';
+  if(T.active){
+    const accr = termAccruedInterest(T), fullInt = termFullInterest(T);
+    const nextDue = T.startDay + C.daysPerMonth * (T.monthsPaid + (T.skipped || 0) + 1);
+    const pct = Math.round(T.monthsPaid / C.months * 100), q = savingsTermQuote(T), armed = !!G.savingsArm;
+    h += '<div class="sv-term on">'
+      + '<div class="sv-term-top"><b>월 ' + won(T.monthly) + ' · ' + T.monthsPaid + '/' + C.months + '개월 납입</b><span>' + pct + '%</span></div>'
+      + '<div class="sv-bar"><i style="width:' + pct + '%"></i></div>'
+      + '<div class="sv-term-grid">'
+        + '<span>납입 원금 <b>' + won(T.totalPaid) + '</b></span>'
+        + '<span>지금까지 이자 <b>' + won(accr) + '</b></span>'
+        + '<span>만기 예상 이자 <b>+' + won(fullInt) + '</b></span>'
+        + '<span>다음 납입 <b>Day ' + nextDue + '</b> (' + Math.max(0, nextDue - G.day) + '일 뒤)</span>'
+      + '</div>'
+      + '<div class="sv-term-note">게임 30일 = 1개월 · 6개월 만기 일시 지급 · 현금이 부족하면 그 달 자동 납입은 건너뛰어요.</div>'
+      + '<div class="sv-term-btns"><button class="sv-cancel' + (armed ? ' armed' : '') + '" type="button" data-sv-cancel="' + (armed ? 'confirm' : 'arm') + '">'
+        + (armed ? '⚠️ 정말 해지할까요? · 돌려받기 ' + won(q.payout) : '↩ 중도 해지 · 이자 50% 차감') + '</button></div>'
+      + (armed ? '<div class="sv-term-note warn">지금 해지하면 원금 ' + won(q.principal) + ' + 이자 ' + won(q.keep) + ' (약속 이자 ' + won(q.accrued) + '의 50% 차감 −' + won(q.penalty) + ')이 입금돼요.</div>' : '')
+      + '</div>';
+  } else {
+    h += '<div class="sv-term off">'
+      + '<div class="sv-term-note">월 납입액을 고르면 바로 가입 — 게임 30일마다 자동이체, 6개월(180일) 만기 · 연 ' + (C.rate * 100).toFixed(1) + '% 단리 · 중도 해지 시 이자 50% 차감</div>'
+      + '<div class="sv-open-row">'
+        + C.monthlyOpts.map(m => '<button class="sv-open" type="button" data-sv-open="' + m + '">월 ' + Math.round(m / 10000) + '만 가입<small>만기 이자 +' + won(termInterestFor(m, C.months)) + '</small></button>').join('')
+      + '</div>'
+      + '<div class="sv-term-note">예: 월 30만 × 6개월 → 원금 ' + won(300000 * C.months) + ' + 이자 ' + won(termInterestFor(300000, C.months)) + ' = ' + won(300000 * C.months + termInterestFor(300000, C.months)) + '</div>'
+      + '</div>';
+  }
+  h += '<div class="note" style="padding:8px 2px 0">🏦 파킹통장은 언제든 자유 입출금(한도 ' + won(P.cap) + ') · 적금은 6개월 만기까지 묶이는 대신 금리가 더 높아요. 예적금 잔고는 <b>순자산</b>에도 그대로 합산돼요.</div>';
+  return h;
+}
+
 /* ============ 시트: 주식 ============ */
 function stockChg(id){ const s = G.stocks[id]; return (s.p - s.open) / s.open * 100; }
 function drawSpark(cv, hist, color){
@@ -1272,17 +1515,32 @@ function stockMent(rate){                            // 손절/익절 멘탈 한
   if(rate <= M.dn1) return {lv:-1, tone:'dn',  text:'📉 ' + rate.toFixed(1) + '% 손실권 — 손절도 투자다. 버티는 것도 투자다.'};
   return null;
 }
+function stocksTabsHtml(tab){
+  return '<div class="inv-tabs fin-tabs" role="tablist">'
+    + '<button class="inv-tab' + (tab === 'stocks' ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (tab === 'stocks') + '" data-fin-tab="stocks">📈 주식</button>'
+    + '<button class="inv-tab' + (tab === 'savings' ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (tab === 'savings') + '" data-fin-tab="savings">🏦 예적금</button></div>';
+}
 function openStocks(){
   if(G.market && G.market.unseen){ G.market.unseen = false; const d = $('stockDot'); if(d) d.classList.add('hidden'); saveProfile(); }
   if(!G.selStock) G.selStock = D.stocks[0].id;
-  openSheet('📈 주식 앱', '(주식 시세를 불러오는 중...)', 'stocks');
+  if(G.stocksTab !== 'savings') G.stocksTab = 'stocks';
+  openSheet(G.stocksTab === 'savings' ? '🏦 예적금 · 파킹통장' : '📈 주식 앱', '<div id="finTabs">' + stocksTabsHtml(G.stocksTab) + '</div><div id="finPane"></div>', 'stocks');
   renderStocks();
-  if(!stockTimerId) stockTimerId = setInterval(()=>{ if(G.sheetId === 'stocks') renderStocks(); }, 700);
+  // 700ms 시세 갱신은 주식 탭에서만 — 예적금 탭은 조작 중 화면이 바뀌지 않게 멈춘다
+  if(!stockTimerId) stockTimerId = setInterval(()=>{ if(G.sheetId === 'stocks' && G.stocksTab !== 'savings') renderStocks(); }, 700);
 }
 let stockTimerId = null;
 function renderStocks(){
   if(G.sheetId !== 'stocks') return;
   const body = $('sheetBody');
+  // 🏦 v23 재테크 탭 — [📈 주식 | 🏦 예적금] (HUD 버튼 추가 없음 · 48쌍 겹침 0 유지). 탭 바는 고정, 내용만 #finPane에 그린다
+  if(!$('finPane')) body.innerHTML = '<div id="finTabs">' + stocksTabsHtml(G.stocksTab) + '</div><div id="finPane"></div>';
+  const pane = $('finPane');
+  const tab = G.stocksTab === 'savings' ? 'savings' : 'stocks';
+  const stEl = $('sheetTitle'); if(stEl) stEl.textContent = tab === 'savings' ? '🏦 예적금 · 파킹통장' : '📈 주식 앱';
+  const tabsEl = $('finTabs');
+  if(tabsEl) for(const b of tabsEl.querySelectorAll('[data-fin-tab]')){ const on = b.dataset.finTab === tab; if(b.classList.contains('on') !== on){ b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); } }
+  if(tab === 'savings'){ pane.innerHTML = savingsHtml(); return; }
   const M = G.market || {active:[]};
   const cur = M.active.length ? newsById(M.active[Math.floor(Date.now() / 3500) % M.active.length].id) : null;
   let h = '<div class="mkt-ticker' + (cur ? ' on tone-' + cur.tone : '') + '"><span class="mt-lbl">📰 속보</span>'
@@ -1322,7 +1580,7 @@ function renderStocks(){
     + '<div class="trade-row"><button class="btn buy" id="btnBuy">매수</button><button class="btn gold" id="btnSell">매도</button></div>'
     + '<div class="note" style="padding:8px 2px 0">총 보유 주식 평가액 <b style="color:var(--txt)">' + U.won(totalVal) + '</b> · 수수료 0.25%(매수·매도) · 매도 시 증권거래세 0.18% · 평단은 수수료를 포함해 계산돼요.<br>속보는 14~26초마다 1건, 약 28초간 시세에 영향을 줘요.</div>'
     + '</div>';
-  body.innerHTML = h;
+  pane.innerHTML = h;
   // sparklines + big chart
   for(const d of D.stocks){ const cv = body.querySelector('canvas[data-spark="' + d.id + '"]'); if(cv) drawSpark(cv, G.stocks[d.id].hist, d.color); }
   const big = $('sdChart'); if(big) drawBigChart(big, ss.hist, sel.color, ss.q>0 ? ss.avg : 0);
@@ -2477,7 +2735,7 @@ function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
-    kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0,
+    kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0,
     fuelPaid:0, repairPaid:0, insurance:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
@@ -2525,6 +2783,7 @@ function ledgerTotals(t){
   const tax = Math.round(t.tax || 0);               // v17 매도 시 증권거래세 0.18%
   const eventPay = Math.round(t.eventPay || 0);     // 🎭 v19 현실 이벤트 지출 (선택 시 이미 현금 결제)
   const eventGain = Math.round(t.eventGain || 0);   // 🎭 v19 현실 이벤트 수입 (중고 거래·환불 등)
+  const interest = Math.round(t.interest || 0);     // 🏦 v23 예적금 이자 수입 (파킹 일할 + 적금)
   // v20 — 주유·정비·보험 + 선불(이미 현금에서 빠진 돈) 통합: 정산 때 다시 차감하지 않는다
   const insurance = policyDaily();                                   // 🛡️ 보험료 일할 (무사고 등급 할인)
   const fuelPaid = Math.round(t.fuelPaid || 0);                     // ⛽ 주유 선불 (호출 수수료 제외한 기름값)
@@ -2532,11 +2791,11 @@ function ledgerTotals(t){
   const foodPaid = Math.min(foodActual, Math.max(0, Math.round(t.foodPaid || 0)));   // 🍚 식사 실제 결제분 (v19 이중 차감 버그 수정)
   const prepaid = eventPay + fuelPaid + repairPaid + foodPaid;      // 선불 합계 = eventPay + 주유 + 정비 + 식사
   const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance;
-  const gross = (t.gross || 0) + eventGain;
+  const gross = (t.gross || 0) + eventGain + interest;
   const cashDue = Math.max(0, cost - prepaid);
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
-    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain,
+    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, interest: interest,
     insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid,
     prepaid: prepaid, cashDue: cashDue,
     cost: cost, gross: gross, net: gross - cost };
@@ -2560,7 +2819,7 @@ function settleLedgerDay(newDay){
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
-    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain,
+    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest,
     insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid,
     prepaid:prepaid, cashDue:cashDue,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
@@ -2585,6 +2844,8 @@ function settleLedgerDay(newDay){
     ins.cleanToday = true;
   }
   L.day = newDay; L.today = ledgerBlankToday(); L.unseen = rec.day;
+  // 🏦 v23 예적금 일일 정산 — 파킹통장 일할 이자 + 적금 자동 납입·만기 (위 L.day 멱등 가드를 통과한 뒤라 하루 1회만 지급)
+  try { settleSavingsDay(newDay); } catch(e){}
   saveProfile(); updateHUD();
   if(G.started) toast(ledgerSettleToast(rec), rec.net >= 0 ? 'gold' : 'warn', 4200);
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
@@ -2718,6 +2979,7 @@ function openLedger(){
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
   if(tot.eventGain > 0) h += row('🎭 현실 이벤트 수입', '+' + U.won(tot.eventGain), 'sub');
+  if(tot.interest > 0) h += row('🏦 예적금 이자 (파킹·적금)', '+' + U.won(tot.interest), 'sub');
   const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   const foodDetail = tot.foodShort > 0 ? '식사 ' + U.won(tot.foodActual) + ' + 컵라면 ' + U.won(tot.foodShort) : '식사 ' + U.won(tot.foodActual);
   h += '<div class="lg-sum"><span>현실 비용</span><b>' + U.won(tot.cost) + '</b></div>';
@@ -2786,13 +3048,20 @@ function openLedger(){
     const nwp = netWorthParts(), HM = G.housingMeta || {peak:0, reached:{}};
     h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
-    h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 보증금 ' + U.won(nwp.deposits)
+    h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
       + ' · 자가 ' + U.won(nwp.homeEquity) + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + '</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
       const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
       h += '<div class="lg-ms' + (done ? ' done' : '') + '"><span>' + m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' <small>' + m.sub + '</small></span>'
         + '<div class="lg-ms-bar"><i style="width:' + (done ? 100 : Math.max(0, pct)) + '%"></i></div></div>';
+    }
+    // 🏦 v23 비상금 30만 원 마이크로 목표 (파킹통장 잔고)
+    {
+      const SVm = G.savings || savingsDefaults(), gAmt = D.savings.goal.amt, gDone = !!SVm.goal300k;
+      const gPct = clamp(Math.round((SVm.parkingBal || 0) / gAmt * 100), 0, 100);
+      h += '<div class="lg-ms lg-mgoal' + (gDone ? ' done' : '') + '"><span>🛟 비상금 30만 원 <small>파킹통장' + (gDone ? ' ✓ 달성 · 🧠 멘탈 +' + D.savings.goal.mental : ' · ' + gPct + '%') + '</small></span>'
+        + '<div class="lg-ms-bar"><i style="width:' + (gDone ? 100 : gPct) + '%"></i></div></div>';
     }
     h += '</div>';
   }
@@ -2806,6 +3075,7 @@ function openLedger(){
       + ((last.investFee || 0) > 0 ? row('📈 주식 수수료', U.won(last.investFee), 'sub') : '')
       + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
       + ((last.eventGain || 0) > 0 ? row('🎭 현실 이벤트 수입', U.won(last.eventGain), 'sub') : '')
+      + ((last.interest || 0) > 0 ? row('🏦 예적금 이자', '+' + U.won(last.interest), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
@@ -3881,6 +4151,16 @@ function setupUI(){
   // 시트 클릭 위임
   $('sheetBody').addEventListener('click', e=>{
     const t = e.target;
+    // 🏦 v23 예적금 탭 · 파킹통장 입출금 · 적금 가입 / 중도해지(2단계 확인)
+    const ftb = t.closest('[data-fin-tab]'); if(ftb){ setStocksTab(ftb.dataset.finTab); return; }
+    const sdp = t.closest('[data-sv-dep]'); if(sdp){ savingsDeposit(sdp.dataset.svDep === 'all' ? 'all' : parseInt(sdp.dataset.svDep, 10)); return; }
+    const swd = t.closest('[data-sv-wd]'); if(swd){ savingsWithdraw(swd.dataset.svWd === 'all' ? 'all' : parseInt(swd.dataset.svWd, 10)); return; }
+    const sop = t.closest('[data-sv-open]'); if(sop){ savingsOpen(parseInt(sop.dataset.svOpen, 10)); return; }
+    const scn = t.closest('[data-sv-cancel]'); if(scn){
+      if(scn.dataset.svCancel === 'arm'){ G.savingsArm = true; SR.Audio.sfx('tap'); renderStocks(); }
+      else { G.savingsArm = false; savingsCancel(); renderStocks(); }
+      return;
+    }
     // 🎭 v19 현실 세태 이벤트 선택지
     const evb = t.closest('[data-evt-choice]'); if(evb){ applyEventChoice(parseInt(evb.dataset.evtChoice, 10)); return; }
     // ⛽🔧 v20 가계부 유지비 버튼 (주유 · 호출 주유 · 정비)
@@ -4869,6 +5149,8 @@ function boot(){
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
+    savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
+    settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,
