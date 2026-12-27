@@ -9,6 +9,8 @@
 #   3) AndroidManifest.xml: 세로(portrait) 고정 + 진동(VIBRATE) · 로컬 알림 권한
 #      (POST_NOTIFICATIONS: Android 13+ 알림 권한, RECEIVE_BOOT_COMPLETED: 재부팅 후 예약 유지,
 #       SCHEDULE_EXACT_ALARM: Android 12+ 정각 알림 — @capacitor/local-notifications 플러그인 manifest 에도 있으나 앱 manifest 에 명시)
+#   4) 풀스크린 몰입 모드(상태바 숨김) · 하드웨어 뒤로가기는 네이티브 플러그인으로 처리
+#      (@capacitor/status-bar · @capacitor/app → native.js 가 기동 시 자동 적용/등록)
 #
 #  사용법 (저장소 루트에서):  bash scripts/configure-android-release.sh
 # =====================================================================
@@ -66,8 +68,18 @@ add_permission() {
   fi
 }
 if [ -f "$MANIFEST" ]; then
+  # 세로 고정: MainActivity <activity> 에 android:screenOrientation="portrait" 를 멱등 주입
   if ! grep -q 'android:screenOrientation="portrait"' "$MANIFEST"; then
-    sed -i 's#android:name="\.MainActivity"#android:name=".MainActivity"\n            android:screenOrientation="portrait"#' "$MANIFEST"
+    if grep -q 'android:name="\.MainActivity"' "$MANIFEST"; then
+      perl -0pi -e 's#(android:name="\.MainActivity")#$1\n            android:screenOrientation="portrait"#' "$MANIFEST"
+    else
+      echo "오류: AndroidManifest.xml 에서 .MainActivity 를 찾지 못해 세로 고정을 주입할 수 없습니다." >&2
+      exit 1
+    fi
+  fi
+  if ! grep -q 'android:screenOrientation="portrait"' "$MANIFEST"; then
+    echo "오류: AndroidManifest.xml 세로 고정(screenOrientation=portrait) 주입 확인 실패" >&2
+    exit 1
   fi
   add_permission VIBRATE
   add_permission POST_NOTIFICATIONS

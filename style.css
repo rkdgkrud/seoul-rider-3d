@@ -8,7 +8,12 @@
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 html,body{margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#05060d; color:var(--txt);
   font-family:Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  -webkit-user-select:none; user-select:none; overscroll-behavior:none; touch-action:none;}
+  -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+  overscroll-behavior:none; overscroll-behavior-x:none; overscroll-behavior-y:none; touch-action:manipulation;}
+html{-webkit-text-size-adjust:100%; text-size-adjust:100%;}
+/* 입력칸(채팅·닉네임 등)은 텍스트 선택·복사·붙여넣기를 그대로 허용 */
+input, textarea, select, [contenteditable="true"]{-webkit-user-select:text; user-select:text; -webkit-touch-callout:default;}
+img{-webkit-user-drag:none; user-drag:none;}
 button{font-family:inherit; color:inherit; cursor:pointer; border:none; background:none; padding:0;}
 .hidden,[hidden]{display:none !important;}
 
@@ -30,6 +35,30 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 
 #loading{position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center;
   background:#05060d; color:#cfd8ff; font-size:14px; letter-spacing:.04em;}
+
+/* ---------- v12 · 네이티브 브랜드 스플래시 (icon_512.png) ---------- */
+#splash{position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(120% 80% at 50% 18%, #15204a 0%, #0a0f26 44%, #05060d 100%); color:#f4f6ff;
+  padding:calc(var(--safe-t) + 24px) 24px calc(var(--safe-b) + 24px);
+  opacity:1; visibility:visible; transition:opacity .46s ease, visibility .46s ease;}
+#splash.out{opacity:0; visibility:hidden; pointer-events:none;}
+#splash::before{content:''; position:absolute; inset:-20%; pointer-events:none;
+  background:radial-gradient(circle at 30% 24%, rgba(255,77,141,.22), transparent 42%),
+             radial-gradient(circle at 72% 78%, rgba(92,225,230,.18), transparent 44%);}
+.splash-inner{position:relative; display:flex; flex-direction:column; align-items:center; text-align:center; width:100%; max-width:340px;
+  animation:splashIn .6s cubic-bezier(.2,.8,.2,1) both;}
+.splash-icon{width:132px; height:132px; border-radius:30px; object-fit:cover; border:1.5px solid rgba(255,255,255,.25);
+  box-shadow:0 0 0 4px rgba(255,77,141,.16), 0 0 42px rgba(255,110,150,.45), 0 18px 40px rgba(0,0,0,.55);}
+.splash-title{margin-top:22px; font-family:Jua, Pretendard, sans-serif; font-size:27px; line-height:1.15; letter-spacing:-.01em;
+  text-shadow:0 3px 18px rgba(0,0,0,.6);}
+.splash-title em{font-style:normal; background:linear-gradient(135deg,#ff6b9d,#ffd166 70%); -webkit-background-clip:text; background-clip:text; color:transparent;}
+.splash-sub{margin-top:7px; font:700 10.5px/1 "Barlow Condensed", Pretendard, sans-serif; letter-spacing:.22em; color:rgba(200,214,255,.62);}
+.splash-bar{position:relative; width:172px; height:4px; margin-top:26px; border-radius:99px; background:rgba(255,255,255,.12); overflow:hidden;}
+.splash-bar i{position:absolute; inset:0; border-radius:99px; transform-origin:left;
+  background:linear-gradient(90deg,#ff4d8d,#ffd166 60%,#5ce1e6); animation:splashBar 1.05s cubic-bezier(.3,.7,.2,1) both;}
+.splash-tip{margin-top:12px; font-size:11px; color:rgba(225,232,255,.62); letter-spacing:.02em;}
+@keyframes splashIn{from{opacity:0; transform:translateY(10px) scale(.97);} to{opacity:1; transform:translateY(0) scale(1);}}
+@keyframes splashBar{from{transform:scaleX(.05);} to{transform:scaleX(1);}}
 
 /* ---------- HUD ---------- */
 #hud{position:fixed; inset:0; z-index:20; pointer-events:none;}
@@ -219,9 +248,9 @@ body.filming .film-bar{top:calc(var(--safe-t) + 66px);}
 .dcard.poor{opacity:.55;}
 
 /* ---------- sheet ---------- */
-#sheetWrap{position:fixed; inset:0; z-index:60; display:flex; align-items:flex-end; justify-content:center;}
+#sheetWrap{position:fixed; inset:0; z-index:60; display:flex; align-items:flex-end; justify-content:center; padding-top:calc(var(--safe-t) + 6px);}
 #sheetBg{position:absolute; inset:0; background:linear-gradient(to top, rgba(3,5,12,.72), rgba(3,5,12,.18));}
-#sheet{position:relative; width:100%; max-width:560px; max-height:78vh; display:flex; flex-direction:column;
+#sheet{position:relative; width:100%; max-width:560px; max-height:calc(78vh - var(--safe-t)); display:flex; flex-direction:column;
   background:linear-gradient(180deg, rgba(22,26,52,.97), rgba(10,12,26,.99)); border-radius:26px 26px 0 0;
   border-top:1px solid rgba(255,255,255,.16); box-shadow:0 -12px 44px rgba(0,0,0,.55); animation:sheetUp .3s cubic-bezier(.2,.8,.2,1);}
 #sheet header{display:flex; align-items:center; justify-content:space-between; padding:15px 18px 8px;}
@@ -361,7 +390,7 @@ canvas.spark{width:64px; height:30px; flex:0 0 auto;}
 .look-item .li-pr{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; color:var(--gold); font-weight:700;}
 
 /* ---------- start ---------- */
-#start{position:fixed; inset:0; z-index:80; display:flex; align-items:flex-end; padding:0 18px calc(var(--safe-b) + 30px);
+#start{position:fixed; inset:0; z-index:80; display:flex; align-items:flex-end; padding:calc(var(--safe-t) + 14px) 18px calc(var(--safe-b) + 30px);
   background:linear-gradient(180deg, rgba(3,5,14,.12) 0%, rgba(3,5,14,.22) 34%, rgba(3,5,14,.82) 72%, rgba(3,5,14,.96) 100%);}
 .start-card{width:100%; max-width:470px; margin:0 auto; animation:riseIn .7s cubic-bezier(.2,.8,.2,1) both;}
 .start-kicker{font-size:13px; font-weight:700; color:var(--gold); letter-spacing:.03em; margin-bottom:8px; text-shadow:0 2px 12px rgba(0,0,0,.6);}
@@ -423,9 +452,9 @@ body.filming #chatFab, body.filming #chatTicker{display:none !important;}
 .tk-line b{font-weight:700; color:#8fe9ff; margin-right:5px;}
 body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
 
-#chatWrap{position:fixed; inset:0; z-index:58; display:flex; align-items:flex-end; justify-content:center;}
+#chatWrap{position:fixed; inset:0; z-index:58; display:flex; align-items:flex-end; justify-content:center; padding-top:calc(var(--safe-t) + 6px);}
 #chatBg{position:absolute; inset:0; background:linear-gradient(to top, rgba(3,5,12,.62) 0%, rgba(3,5,12,.18) 45%, rgba(3,5,12,.36) 100%);}
-#chatPanel{position:relative; width:100%; max-width:560px; height:min(74vh, 572px); display:flex; flex-direction:column; overflow:hidden;
+#chatPanel{position:relative; width:100%; max-width:560px; height:min(calc(74vh - var(--safe-t)), 572px); display:flex; flex-direction:column; overflow:hidden;
   background:linear-gradient(180deg, rgba(20,24,50,.82) 0%, rgba(10,12,26,.94) 38%, rgba(8,10,22,.97) 100%);
   border-radius:24px 24px 0 0; border-top:1px solid rgba(255,255,255,.18);
   box-shadow:0 -14px 46px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.04) inset;
@@ -557,9 +586,9 @@ body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
 .veh-card .vc-btns .btn{flex:1; min-height:40px; font-size:12px; padding:0 6px;}
 
 /* 🎮 오락실 미니게임 */
-#mgWrap{position:fixed; inset:0; z-index:66; display:flex; align-items:flex-end; justify-content:center;}
+#mgWrap{position:fixed; inset:0; z-index:66; display:flex; align-items:flex-end; justify-content:center; padding-top:calc(var(--safe-t) + 6px);}
 #mgBg{position:absolute; inset:0; background:rgba(3,5,12,.8);}
-#mgPanel{position:relative; width:100%; max-width:430px; max-height:96vh; display:flex; flex-direction:column;
+#mgPanel{position:relative; width:100%; max-width:430px; max-height:calc(96vh - var(--safe-t)); display:flex; flex-direction:column;
   background:linear-gradient(180deg, rgba(26,20,52,.98) 0%, rgba(10,10,24,.99) 55%, rgba(7,8,18,1) 100%);
   border-radius:24px 24px 0 0; border-top:1px solid rgba(255,255,255,.2);
   box-shadow:0 -14px 46px rgba(0,0,0,.65); animation:sheetUp .26s cubic-bezier(.2,.8,.2,1); overflow:hidden;}

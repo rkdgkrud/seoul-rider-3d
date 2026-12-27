@@ -34,7 +34,7 @@ fi
 missing=0
 for req in index.html privacy.html main.js native.js ads.js multiplayer.js audio.js chat.js minigames.js \
            chat-config.js data.js actors.js world.js interiors.js util.js three.min.js style.css \
-           bgm.mp3 bgm_arcade.mp3; do
+           icon_512.png bgm.mp3 bgm_arcade.mp3; do
   if [ ! -f "$OUT/$req" ]; then
     echo "오류: $OUT/$req 가 누락되었습니다." >&2
     missing=1

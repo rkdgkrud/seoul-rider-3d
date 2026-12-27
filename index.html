@@ -7,9 +7,20 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261227f">
+<link rel="preload" as="image" href="icon_512.png">
+<link rel="stylesheet" href="style.css?v=20261227g">
 </head>
 <body>
+<!-- ===== 네이티브 브랜드 스플래시 (첫 프레임 준비 전 빈 화면 방지 · 0.5~1.2초 후 페이드아웃) ===== -->
+<div id="splash" role="status" aria-label="서울 배달 라이더 3D 시작 중">
+  <div class="splash-inner">
+    <img class="splash-icon" src="icon_512.png" width="132" height="132" alt="서울 배달 라이더 3D 아이콘" draggable="false">
+    <div class="splash-title">서울 배달 라이더 <em>3D</em></div>
+    <div class="splash-sub">SEOUL DELIVERY RIDER · NIGHT CITY</div>
+    <div class="splash-bar"><i></i></div>
+    <div class="splash-tip">도시 불빛을 켜는 중…</div>
+  </div>
+</div>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
 <div id="vignette" aria-hidden="true"></div>
 <div id="mirrorFx" aria-hidden="true"></div>
@@ -293,18 +304,18 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261227f"></script>
-<script src="audio.js?v=20261227f"></script>
-<script src="data.js?v=20261227f"></script>
-<script src="ads.js?v=20261227f"></script>
-<script src="native.js?v=20261227f"></script>
-<script src="actors.js?v=20261227f"></script>
-<script src="world.js?v=20261227f"></script>
-<script src="interiors.js?v=20261227f"></script>
-<script src="main.js?v=20261227f"></script>
-<script src="chat-config.js?v=20261227f"></script>
-<script src="chat.js?v=20261227f"></script>
-<script src="minigames.js?v=20261227f"></script>
-<script src="multiplayer.js?v=20261227f"></script>
+<script src="util.js?v=20261227g"></script>
+<script src="audio.js?v=20261227g"></script>
+<script src="data.js?v=20261227g"></script>
+<script src="ads.js?v=20261227g"></script>
+<script src="native.js?v=20261227g"></script>
+<script src="actors.js?v=20261227g"></script>
+<script src="world.js?v=20261227g"></script>
+<script src="interiors.js?v=20261227g"></script>
+<script src="main.js?v=20261227g"></script>
+<script src="chat-config.js?v=20261227g"></script>
+<script src="chat.js?v=20261227g"></script>
+<script src="minigames.js?v=20261227g"></script>
+<script src="multiplayer.js?v=20261227g"></script>
 </body>
 </html>
