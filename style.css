@@ -83,10 +83,8 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .hud-cash span{font-size:10px; color:var(--muted); margin-top:1px; white-space:nowrap;}
 
 .hud-right{position:absolute; top:calc(var(--safe-t) + 96px); right:10px; display:flex; flex-direction:column; align-items:flex-end; gap:7px; pointer-events:none;}
-/* v14 — 아이콘 레일 8버튼(🧘 추가) + 바로가기 바가 가속 버튼과 겹치지 않도록 소폭 압축 (겹침 0px) */
-.hud-right:has(#mpBadge:not(.hidden)) .hbtn{width:28px; height:28px; font-size:12.5px;}
-.hud-right:has(#mpBadge:not(.hidden)) .qbtn, .hud-right:has(#mpBadge:not(.hidden)) .qnav{height:30px;}
-.hud-right:has(#mpBadge:not(.hidden)) .quick-bar{gap:3px;}
+/* v29.1 — 우측은 핵심 3버튼(이동·메뉴·힐링)만: 동시접속 배지가 떠도 버튼 크기 축소 없음 (전 버튼 44px↑) */
+.hud-right:has(#mpBadge:not(.hidden)) .hud-actions{gap:8px;}
 /* GTA풍 GPS 미니맵 위젯 (넓은 다크 글래스 + 바로 아래 초슬림 안내 바) */
 .navi-wrap{display:flex; flex-direction:column; align-items:stretch; width:122px; pointer-events:auto; filter:drop-shadow(0 8px 18px rgba(0,0,0,.45));}
 .radar-btn{position:relative; width:122px; height:122px; padding:0; border-radius:24px; border:1.5px solid rgba(120,200,255,.5);
@@ -1431,3 +1429,117 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-mt.warn .lg-ct-top b{color:#ff9d9d;}
 .lg-mt-bar{height:6px; border-radius:4px; background:rgba(255,255,255,.09); overflow:hidden;}
 .lg-mt-bar i{display:block; height:100%; border-radius:4px; background:linear-gradient(90deg,#5ee6a8,#5ce1e6);}
+
+/* ============================================================
+   v29.1 — 📱 엄지 친화 HUD 전면개편
+   · 우측 미니맵 아래 핵심 3버튼(🗺️ 이동 · ☰ 메뉴 · 🧘 힐링) 44px↑
+   · 🗺️ 이동 시트(52px 카드 행 · 바로 이동 / 📍 안내) · ☰ 메뉴 시트(60px 2열 타일)
+   · HUD 에 보이는 모든 클릭 버튼 최소 44×44px
+   ============================================================ */
+.hud-right{top:calc(var(--safe-t) + 116px); gap:7px;}
+.hud-actions{display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:auto;}
+.hact{pointer-events:auto; display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  min-width:64px; height:44px; min-height:44px; padding:0 13px; border-radius:15px;
+  background:var(--glass); border:1.5px solid rgba(255,255,255,.2); color:var(--txt);
+  backdrop-filter:blur(14px) saturate(150%); -webkit-backdrop-filter:blur(14px) saturate(150%);
+  font-size:13.5px; font-weight:800; letter-spacing:.01em; white-space:nowrap;
+  box-shadow:0 4px 14px rgba(0,0,0,.35); transition:transform .08s, filter .08s, border-color .15s;}
+.hact:active{transform:scale(.93); filter:brightness(1.15);}
+.hact .ha-ico{font-size:16px; line-height:1;}
+.hact-move{border-color:rgba(92,225,230,.6); background:linear-gradient(135deg, rgba(34,110,140,.62), rgba(12,16,34,.78)); color:#e9fdff;}
+.hact-menu{border-color:rgba(255,209,102,.58); background:linear-gradient(135deg, rgba(150,105,24,.55), rgba(12,16,34,.78)); color:#fff3d0;}
+#bHeal.hact-heal{width:44px; min-width:44px; height:44px; min-height:44px; padding:0; border-radius:50%; font-size:18px;}
+body.filming .hud-actions{opacity:0; pointer-events:none;}
+
+/* ---- 이동 · 메뉴 공통 시트 ---- */
+.hud-sheet-wrap{position:fixed; inset:0; z-index:60; display:flex; align-items:flex-end; justify-content:center; padding-top:calc(var(--safe-t) + 6px);}
+.hud-sheet-bg{position:absolute; inset:0; background:linear-gradient(to top, rgba(3,5,12,.78), rgba(3,5,12,.22));}
+.hud-sheet{position:relative; width:100%; max-width:560px; max-height:calc(82vh - var(--safe-t)); display:flex; flex-direction:column;
+  background:linear-gradient(180deg, rgba(22,26,52,.97), rgba(10,12,26,.99)); border-radius:26px 26px 0 0;
+  border-top:1px solid rgba(255,255,255,.16); box-shadow:0 -12px 44px rgba(0,0,0,.55); animation:sheetUp .3s cubic-bezier(.2,.8,.2,1);}
+.hud-sheet>header{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:14px 16px 8px 18px;}
+.hud-sheet>header h3{margin:0; font-family:Jua, Pretendard, sans-serif; font-weight:400; font-size:20px; letter-spacing:.01em;}
+#moveClose, #menuClose{width:44px; height:44px; min-width:44px; min-height:44px; flex:0 0 auto; font-size:16px;}
+.move-body, .menu-body{padding:2px 16px calc(var(--safe-b) + 18px); overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y;}
+
+/* ---- 🗺️ 이동 시트 ---- */
+.move-hint{font-size:11.5px; color:var(--muted); line-height:1.45; margin:0 2px 10px; word-break:keep-all;}
+.move-hint b{color:#fff3d0;}
+.move-row{display:flex; align-items:stretch; gap:10px; margin-bottom:10px;}
+.move-go{flex:1; min-width:0; height:52px; min-height:52px; padding:0 16px; border-radius:15px;
+  display:flex; align-items:center; justify-content:flex-start; gap:10px;
+  background:linear-gradient(135deg, rgba(255,255,255,.11), rgba(255,255,255,.05));
+  border:1.5px solid rgba(255,255,255,.2); color:#fff; font-size:15px; font-weight:800; letter-spacing:.01em;
+  box-shadow:0 4px 14px rgba(0,0,0,.3); transition:transform .07s, filter .07s; white-space:nowrap;}
+.move-go i{font-style:normal; font-size:22px; line-height:1;}
+.move-go:active{transform:scale(.97); filter:brightness(1.2);}
+.move-nav{flex:0 0 auto; min-width:92px; height:52px; min-height:52px; padding:0 14px; border-radius:15px;
+  display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  background:rgba(60,190,220,.22); border:1.5px solid rgba(120,230,255,.5); color:#e6fbff;
+  font-size:14px; font-weight:800; white-space:nowrap; transition:transform .07s, filter .07s, border-color .15s, background .15s;}
+.move-nav:active{transform:scale(.96); filter:brightness(1.15);}
+.move-nav.on{border-color:rgba(255,209,102,.9); background:rgba(255,209,102,.24); color:#fff3d0; box-shadow:0 0 14px rgba(255,209,102,.35);}
+.move-note{font-size:11px; color:var(--muted); line-height:1.45; margin:2px 2px 0; word-break:keep-all;}
+
+/* ---- ☰ 메뉴 시트 (2열 큰 타일) ---- */
+.menu-grid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px;}
+.m-tile.hbtn, .m-tile{position:relative; width:auto; height:auto; min-height:60px; border-radius:16px; padding:10px 12px;
+  display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px; text-align:left;
+  background:linear-gradient(160deg, rgba(255,255,255,.09), rgba(255,255,255,.04)); border:1.5px solid rgba(255,255,255,.16);
+  color:#fff; font-size:14px; box-shadow:0 4px 14px rgba(0,0,0,.28);}
+.m-tile:active{transform:scale(.97); filter:brightness(1.15);}
+.m-tile .mt-ico{font-size:24px; line-height:1; flex:0 0 auto;}
+.m-tile .mt-col{display:flex; flex-direction:column; min-width:0; gap:1px;}
+.m-tile .mt-tx{font-size:14.5px; font-weight:800; line-height:1.2; white-space:nowrap; letter-spacing:.01em;}
+.m-tile .mt-sub{font-style:normal; font-size:10px; font-weight:600; color:var(--muted); line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.m-tile.wide{grid-column:1/-1;}
+.m-tile .qdot{top:8px; right:8px; width:12px; height:12px;}
+.m-tile.on{border-color:rgba(255,209,102,.75); box-shadow:0 0 14px rgba(255,209,102,.3);}
+
+/* ---- v29.1 전 HUD 터치 타깃 ≥ 44×44px ---- */
+.hud-cash .gem-row{min-height:44px; min-width:44px; padding:0 14px 0 11px; gap:5px;}
+.hud-cash .gem-row span{font-size:14px;}
+.hud-cash .gem-row b{font-size:17px;}
+.hud-cash .gem-row i{font-size:10px;}
+.hud-sub-row{top:calc(var(--safe-t) + 66px); min-height:44px; align-items:center;}
+.mood-chip{height:44px; min-height:44px; min-width:44px; padding:0 8px 0 7px; font-size:10px; gap:3px;}
+.mood-chip .mc-ico{font-size:12px;}
+.route{top:calc(var(--safe-t) + 116px);}
+.call{top:calc(var(--safe-t) + 116px);}
+.buffs{top:calc(var(--safe-t) + 200px);}
+body.call-on .route{top:calc(var(--safe-t) + 304px);}
+body.call-on .buffs{top:calc(var(--safe-t) + 382px);}
+.call-btns .btn{flex:1; height:44px; min-height:44px;}
+.receipt .btn{height:44px; min-height:44px;}
+.mp-badge{height:44px; min-height:44px; min-width:44px; padding:0 14px 0 12px; font-size:12px;}
+.mp-badge b{font-size:16px;}
+.pill.sm{height:44px; min-height:44px; padding:0 14px; font-size:13px;}
+.heal-exit{height:44px; min-height:44px; min-width:44px; padding:0 14px 0 12px; font-size:12.5px;}
+#chatFab{width:44px; height:44px; left:8px;}
+.fit-bar .fb-btns .btn{min-height:44px;}
+.fit-bar #trialAdExt{min-height:44px;}
+.chat-head .xbtn{width:44px; height:44px;}
+.chat-nick{height:44px;}
+.chat-tab{height:44px;}
+.cq{height:44px;}
+.chat-send{height:44px;}
+.chat-nickform .btn{min-height:44px;}
+.chat-terms-bar button{min-height:44px;}
+/* 기존 시트 내부의 작은 보조 버튼들도 엄지 기준 44px로 통일 */
+.btn.sm{min-height:44px;}
+.nav-row .btn.sm{min-height:44px; padding:0 10px; font-size:11.5px;}
+.set-row .set-toggle{min-height:44px; padding:0 12px; font-size:12px;}
+.qr-bot .btn.sm{min-height:44px; padding:0 12px; font-size:11.5px;}
+.inv-card .btn.sm{min-height:44px; padding:0 10px; font-size:11px;}
+.mp-row .btn.sm{min-height:44px; padding:0 10px; font-size:11px;}
+.home-card .h-btns .btn{min-height:44px; font-size:12.5px;}
+.hs-row .btn{min-height:44px;}
+.lg-st-btns .btn{min-height:44px;}
+.sv-btn{min-height:44px;}
+.ad-card .btn.ad-x{min-height:44px;}
+.veh-card .vc-btns .btn{min-height:44px;}
+.inv-tab{height:44px;}
+.qty-chip{height:44px;}
+.gem-inline{height:44px; padding:0 12px; font-size:11.5px;}
+#privacyClose{width:44px; height:44px; min-width:44px; min-height:44px;}
+.privacy-head .privacy-ext{min-height:44px; padding:0 12px; font-size:11.5px;}
