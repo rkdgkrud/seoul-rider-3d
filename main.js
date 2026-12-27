@@ -23,7 +23,7 @@ const G = SR.G = {
   buffs:{cine:0, rest:0, meal:0},
   dining:null,
   sound:true,
-  stocks:{},
+  stocks:{}, market:null,
   delivery:null, call:null, callTimer:9,
   pos:{x:D.startPos.x, z:D.startPos.z, yaw:D.startPos.yaw},
   char:{x:0, z:0, yaw:0},
@@ -110,7 +110,7 @@ function loadState(){
   for(const d of D.stocks){
     const sv = S.get('stock.'+d.id, null);
     if(sv && isFinite(sv.p) && Array.isArray(sv.hist) && sv.hist.length > 3){
-      G.stocks[d.id] = {p:sv.p, open:sv.open||d.price, hist:sv.hist.slice(-60), q:sv.q||0, avg:sv.avg||0};
+      G.stocks[d.id] = {p:sv.p, open:sv.open||d.price, hist:sv.hist.slice(-60), q:sv.q||0, avg:sv.avg||0, realized:(typeof sv.realized === 'number' && isFinite(sv.realized)) ? sv.realized : 0};
     } else {
       // 초기 히스토리 생성 (저장 안 함)
       let seed = 0; for(let i=0;i<d.id.length;i++) seed += d.id.charCodeAt(i);
@@ -118,8 +118,21 @@ function loadState(){
       const hist = []; let p = d.price * (0.94 + rnd()*0.1);
       for(let i=0;i<40;i++){ p = Math.max(100, p * Math.exp(d.drift + d.vol*0.55*(rnd()*2-1))); hist.push(Math.round(p)); }
       hist[hist.length-1] = d.price;
-      G.stocks[d.id] = {p:d.price, open:d.price, hist:hist, q:0, avg:0};
+      G.stocks[d.id] = {p:d.price, open:d.price, hist:hist, q:0, avg:0, realized:0};
     }
+  }
+  // 📰 v17 속보 시장 상태 (sr3d.market v1) — 새로고침 후에도 활성 속보 유지
+  {
+    const mk = S.get('market', null);
+    const m = {v:1, active:[], nextTick: 9, unseen:false};
+    if(mk && typeof mk === 'object' && Array.isArray(mk.active)){
+      m.active = mk.active.filter(a => a && D.stocks2.news.some(n=>n.id===a.id))
+        .map(a => ({id:a.id, left: clamp(Math.floor(Number(a.left)||0), 0, D.stocks2.newsMaxTicks)}))
+        .filter(a => a.left > 0).slice(0, D.stocks2.maxActive);
+      m.nextTick = Number.isFinite(mk.nextTick) ? clamp(Math.floor(mk.nextTick), 0, 99) : 9;
+      m.unseen = mk.unseen === true;
+    }
+    G.market = m;
   }
   // 🧾 v16 현실 가계부 (sr3d.ledger v1) — 첫 실행 · 구버전 세이브 마이그레이션
   {
@@ -169,10 +182,14 @@ function saveProfile(){
       today:Object.assign({}, t, {kmRaw:Math.round((t.kmRaw||0)*10)/10, fuelRaw:Math.round((t.fuelRaw||0)*10)/10}),
       history:G.ledger.history});
   }
+  // 📰 v17 속보 시장 상태 저장
+  if(G.market){
+    S.set('market', {v:1, active:G.market.active.map(a=>({id:a.id, left:a.left})), nextTick:G.market.nextTick, unseen:!!G.market.unseen});
+  }
 }
 function saveStock(id){
   const s = G.stocks[id]; if(!s) return;
-  S.set('stock.'+id, {p:Math.round(s.p*10)/10, open:s.open, hist:s.hist.map(v=>Math.round(v*10)/10), q:s.q, avg:s.avg});
+  S.set('stock.'+id, {p:Math.round(s.p*10)/10, open:s.open, hist:s.hist.map(v=>Math.round(v*10)/10), q:s.q, avg:s.avg, realized:s.realized||0});
 }
 function saveAllStocks(){ for(const d of D.stocks) saveStock(d.id); }
 function saveAll(){ saveProfile(); saveAllStocks(); }
@@ -449,6 +466,7 @@ function updateHUD(){
   updateQuestBadge();
   updateAttendBadge();
   const ldot = $('ledgerDot'); if(ldot) ldot.classList.toggle('hidden', !(G.ledger && G.ledger.unseen != null));
+  const sdot = $('stockDot'); if(sdot) sdot.classList.toggle('hidden', !(G.market && G.market.unseen));
 }
 
 /* ============ GPS 미니맵 (GTA풍 · 256px 캔버스 / 122px 글래스 — 서울 4구역 전체맵) ============ */
@@ -996,7 +1014,55 @@ function drawBigChart(cv, hist, color, avg){
   x.fillStyle='rgba(255,255,255,.4)'; x.font='600 10px "Barlow Condensed", Pretendard, sans-serif';
   x.fillText(U.fmt(mx), 4, 12); x.fillText(U.fmt(mn), 4, ch-4);
 }
+/* ---- v17 주식 2.0 헬퍼 ---- */
+function stockFee(amount){ return Math.max(1, Math.round(amount * D.stocks2.feeRate)); }   // 0.25%
+function stockTax(amount){ return Math.round(amount * D.stocks2.taxRate); }               // 0.18% (매도)
+function newsById(id){ return D.stocks2.news.find(n => n.id === id) || null; }
+function newsFx(){                                   // 활성 속보의 월드 효과 집계
+  let fareMul = 1, fuelMul = 1, loanRateAdd = 0;
+  const M = G.market; if(!M) return {fareMul, fuelMul, loanRateAdd};
+  for(const a of M.active){ const n = newsById(a.id); if(!n || !n.world) continue;
+    if(n.world.fareMul) fareMul *= n.world.fareMul;
+    if(n.world.fuelMul) fuelMul *= n.world.fuelMul;
+    if(n.world.loanRateAdd) loanRateAdd += n.world.loanRateAdd;
+  }
+  return {fareMul: Math.round(fareMul*1000)/1000, fuelMul: Math.round(fuelMul*1000)/1000, loanRateAdd};
+}
+function newsBias(stockId){                          // 틱당 bias (소수)
+  const M = G.market; if(!M || !M.active.length) return 0;
+  let b = 0;
+  for(const a of M.active){ const n = newsById(a.id); if(!n || !n.impact) continue;
+    const v = n.impact[stockId]; if(v) b += v / n.dur; }
+  return b;
+}
+function spawnNews(forceId){
+  const M = G.market; if(!M) return null;
+  const pool = D.stocks2.news.filter(n => !M.active.some(a => a.id === n.id) && n.id !== forceId);
+  const n = forceId ? newsById(forceId) : U.pick(pool);
+  if(!n || M.active.some(a => a.id === n.id)) return null;   // 중복 속보 금지
+  M.active.push({id:n.id, left:n.dur}); M.unseen = true; M.nextTick = U.randi(D.stocks2.newsEveryTicks[0], D.stocks2.newsEveryTicks[1]);
+  const md = $('stockDot'); if(md) md.classList.remove('hidden');
+  saveProfile();
+  toast('📰 <b>속보</b> · ' + n.head + (n.tone === 'up' ? ' <small>호재</small>' : n.tone === 'down' ? ' <small>악재</small>' : ' <small>혼조</small>'), 'gold', 3200);
+  return n;
+}
+function updateMarketTicks(){                        // tickStocks() 맨 앞에서 호출
+  const M = G.market; if(!M) return;
+  for(const a of M.active) a.left--;
+  M.active = M.active.filter(a => a.left > 0);
+  if(M.nextTick > 0) M.nextTick--;
+  if(M.nextTick <= 0 && M.active.length < D.stocks2.maxActive) spawnNews();
+}
+function stockMent(rate){                            // 손절/익절 멘탈 한 줄
+  const M = D.stocks2.ment;
+  if(rate >= M.up2) return {lv:2, tone:'hot', text:'🚀 +' + rate.toFixed(1) + '% — 계좌에 불이 붙었다. …언제 팔지? 욕심은 금물.'};
+  if(rate >= M.up1) return {lv:1, tone:'up',  text:'📈 +' + rate.toFixed(1) + '% 수익권 — 익절할까, 더 갈까? 기준을 정해 두자.'};
+  if(rate <= M.dn2) return {lv:-2, tone:'ice', text:'🧊 ' + rate.toFixed(1) + '% — 물타기 유혹이 온다. 오늘은 폰을 덮자.'};
+  if(rate <= M.dn1) return {lv:-1, tone:'dn',  text:'📉 ' + rate.toFixed(1) + '% 손실권 — 손절도 투자다. 버티는 것도 투자다.'};
+  return null;
+}
 function openStocks(){
+  if(G.market && G.market.unseen){ G.market.unseen = false; const d = $('stockDot'); if(d) d.classList.add('hidden'); saveProfile(); }
   if(!G.selStock) G.selStock = D.stocks[0].id;
   openSheet('📈 주식 앱', '(주식 시세를 불러오는 중...)', 'stocks');
   renderStocks();
@@ -1006,7 +1072,12 @@ let stockTimerId = null;
 function renderStocks(){
   if(G.sheetId !== 'stocks') return;
   const body = $('sheetBody');
-  let h = '<div class="sec-title">실시간 허구 종목 6선 · 내 현금 <b style="color:var(--gold)">' + U.won(G.cash) + '</b></div>';
+  const M = G.market || {active:[]};
+  const cur = M.active.length ? newsById(M.active[Math.floor(Date.now() / 3500) % M.active.length].id) : null;
+  let h = '<div class="mkt-ticker' + (cur ? ' on tone-' + cur.tone : '') + '"><span class="mt-lbl">📰 속보</span>'
+    + '<span class="mt-txt">' + (cur ? cur.head : '장중 속보 없음 — 차분한 장세') + '</span>'
+    + (M.active.length > 1 ? '<span class="mt-cnt">+' + (M.active.length - 1) + '</span>' : '') + '</div>';
+  h += '<div class="sec-title">실시간 허구 종목 ' + D.stocks.length + '선 · 내 현금 <b style="color:var(--gold)">' + U.won(G.cash) + '</b></div>';
   let totalVal = 0;
   for(const d of D.stocks){
     const s = G.stocks[d.id]; const ch = stockChg(d.id); const cls = ch >= 0 ? 'up' : 'down';
@@ -1021,17 +1092,24 @@ function renderStocks(){
   const sel = D.stocks.find(x=>x.id===G.selStock) || D.stocks[0];
   const ss = G.stocks[sel.id]; const ch = stockChg(sel.id); const cls = ch>=0?'up':'down';
   const pnl = ss.q>0 ? (ss.p - ss.avg) * ss.q : 0;
-  const qtyLabel = G.tradeMode==='buy' ? '매수' : '매도';
+  const rate = ss.q > 0 && ss.avg > 0 ? (ss.p - ss.avg) / ss.avg * 100 : 0;
+  const ment = ss.q > 0 ? stockMent(rate) : null;
+  const rl = ss.realized || 0;
+  const pnlTxt = (pnl >= 0 ? '+' : '−') + U.won(Math.abs(pnl));
+  const rlTxt = (rl >= 0 ? '+' : '−') + U.won(Math.abs(rl));
   h += '<div class="stock-detail">'
     + '<div class="sd-head"><div><div class="nm">' + sel.icon + ' ' + sel.name + '</div><div style="font-size:10.5px;color:var(--muted)">' + sel.desc + '</div></div>'
     + '<div style="text-align:right"><div class="px">' + U.fmt(ss.p) + '<small style="font-size:13px;color:var(--muted)">원</small></div><div class="sd-ch ' + cls + '">' + (ch>=0?'▲ +':'▼ ') + ch.toFixed(2) + '%</div></div></div>'
     + '<canvas id="sdChart"></canvas>'
-    + '<div class="sd-hold"><span>보유 <b>' + ss.q + '주</b> · 평균단가 <b>' + (ss.q>0?U.fmt(ss.avg)+'원':'-') + '</b></span><span>평가손익 <b class="' + (pnl>=0?'up':'down') + '">' + (pnl>=0?'+':'') + U.won(pnl) + '</b></span></div>'
+    + '<div class="sd-hold"><span>보유 <b>' + ss.q + '주</b> · 평단(수수료 포함) <b>' + (ss.q>0?U.fmt(ss.avg)+'원':'-') + '</b></span><span>평가손익 <b class="' + (pnl>=0?'up':'down') + '">' + pnlTxt + '</b></span></div>'
+    + '<div class="sd-hold2"><span>수익률 <b class="' + (rate >= 0 ? 'up' : 'down') + '">' + (rate >= 0 ? '+' : '') + rate.toFixed(2) + '%</b></span>'
+    + '<span>실현손익 <b class="' + (rl >= 0 ? 'up' : 'down') + '">' + rlTxt + '</b></span></div>'
+    + (ment ? '<div class="sd-ment tone-' + ment.tone + '">' + ment.text + '</div>' : '')
     + '<div class="qty-row">'
     + [1,5,10,'max'].map(q=>'<button class="qty-chip' + (G.tradeQty===q?' on':'') + '" data-qty="' + q + '">' + (q==='max'?'최대':q+'주') + '</button>').join('')
     + '</div>'
     + '<div class="trade-row"><button class="btn buy" id="btnBuy">매수</button><button class="btn gold" id="btnSell">매도</button></div>'
-    + '<div class="note" style="padding:8px 2px 0">총 보유 주식 평가액 <b style="color:var(--txt)">' + U.won(totalVal) + '</b> · 주식은 허구 종목이며 2초마다 시세가 변해요.</div>'
+    + '<div class="note" style="padding:8px 2px 0">총 보유 주식 평가액 <b style="color:var(--txt)">' + U.won(totalVal) + '</b> · 수수료 0.25%(매수·매도) · 매도 시 증권거래세 0.18% · 평단은 수수료를 포함해 계산돼요.<br>속보는 14~26초마다 1건, 약 28초간 시세에 영향을 줘요.</div>'
     + '</div>';
   body.innerHTML = h;
   // sparklines + big chart
@@ -1040,32 +1118,56 @@ function renderStocks(){
 }
 function getQty(id, mode){
   const s = G.stocks[id];
-  if(G.tradeQty === 'max') return mode==='buy' ? Math.floor(G.cash / s.p) : s.q;
-  return G.tradeQty;
+  const maxBuy = Math.floor(G.cash / (s.p * (1 + D.stocks2.feeRate)));   // 수수료까지 감안한 최대 수량
+  if(G.tradeQty === 'max') return mode === 'buy' ? Math.max(0, maxBuy) : s.q;
+  return Math.max(0, Math.min(G.tradeQty, mode === 'buy' ? maxBuy : s.q));
 }
 function tradeStock(id, mode){
-  const s = G.stocks[id], d = D.stocks.find(x=>x.id===id);
+  const s = G.stocks[id], d = D.stocks.find(x => x.id === id);
   const qty = getQty(id, mode);
-  if(qty <= 0){ toast(mode==='buy' ? '현금이 부족해 1주도 못 사요' : '보유한 주식이 없어요', 'warn'); SR.Audio.sfx('err'); return; }
+  if(qty <= 0){ toast(mode === 'buy' ? '현금이 부족해 1주도 못 사요' : '보유한 주식이 없어요', 'warn'); SR.Audio.sfx('err'); return; }
   const amount = Math.round(qty * s.p);
   if(mode === 'buy'){
-    G.cash -= amount; const newQ = s.q + qty; s.avg = (s.avg*s.q + amount) / newQ; s.q = newQ;
-    toast('📈 ' + d.name + ' ' + qty + '주 매수 · ' + U.won(amount), 'good'); SR.Audio.sfx('buy');
+    const fee = stockFee(amount), total = amount + fee;
+    if(total > G.cash){ toast('💸 수수료까지 합치면 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+    G.cash -= total;
+    const newQ = s.q + qty;
+    s.avg = (s.avg * s.q + total) / newQ;      // 평단에 수수료 포함 → 실질 손익분기
+    s.q = newQ;
+    if(G.ledger) G.ledger.today.investFee += fee;
+    toast('📈 ' + d.name + ' ' + qty + '주 매수 · ' + U.won(total) + ' <small>수수료 ' + U.won(fee) + '</small>', 'good');
+    SR.Audio.sfx('buy');
   } else {
-    G.cash += amount; s.q -= qty; if(s.q <= 0){ s.q = 0; s.avg = 0; }
-    toast('💰 ' + d.name + ' ' + qty + '주 매도 · +' + U.won(amount), 'gold'); SR.Audio.sfx('cash');
+    const fee = stockFee(amount), tax = stockTax(amount), net = amount - fee - tax;
+    const realized = net - s.avg * qty;
+    G.cash += net; s.realized = (s.realized || 0) + Math.round(realized);
+    G.stats.stockRealized = (G.stats.stockRealized || 0) + Math.round(realized);
+    if(G.ledger){ G.ledger.today.investFee += fee; G.ledger.today.tax += tax; }
+    s.q -= qty; if(s.q <= 0){ s.q = 0; s.avg = 0; }
+    toast('💰 ' + d.name + ' ' + qty + '주 매도 · +' + U.won(net) + ' <small>수수료 ' + U.won(fee) + ' · 세금 ' + U.won(tax) + '</small>', 'gold');
+    SR.Audio.sfx('cash');
   }
-  saveProfile(); saveStock(id);
-  renderStocks();
+  saveProfile(); saveStock(id); renderStocks(); updateHUD();
+  if(typeof checkMilestones === 'function') checkMilestones();  // v18 훅
 }
 function tickStocks(){
+  updateMarketTicks();                              // v17 속보 틱
   for(const d of D.stocks){
     const s = G.stocks[d.id];
-    let ret = d.drift + d.vol * 0.55 * U.gauss();
-    if(Math.random() < 0.018) ret += (Math.random()<0.5?-1:1) * d.vol * 2.4;
+    let ret = d.drift + newsBias(d.id) + d.vol * 0.55 * U.gauss();
+    if(Math.random() < 0.018) ret += (Math.random() < 0.5 ? -1 : 1) * d.vol * 2.4;
     s.p = Math.max(500, Math.round(s.p * Math.exp(ret)));
     s.hist.push(s.p); if(s.hist.length > 60) s.hist.shift();
+    if(s.q > 0 && s.avg > 0){                        // 손절/익절 멘탈 크로싱 토스트
+      const m = stockMent((s.p - s.avg) / s.avg * 100);
+      const lv = m ? m.lv : 0;
+      if(lv !== (s.mentLv || 0)){
+        s.mentLv = lv;
+        if(m && Math.abs(lv) >= 1) toast(d.icon + ' <b>' + d.name + '</b> ' + m.text, lv > 0 ? 'gold' : 'warn', 2900);
+      }
+    }
   }
+  saveAllStocks();
 }
 
 /* ============ 모드 전환 ============ */
@@ -2152,7 +2254,7 @@ function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
-    kmRaw:0, fuelRaw:0, food:0,
+    kmRaw:0, fuelRaw:0, food:0, investFee:0, tax:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
@@ -2175,10 +2277,12 @@ function ledgerTotals(t){
   const hd = housingDaily();
   const housing = hd.daily;
   const repair = r100(LG.consumablesPerDay + (t.deliveries || 0) * LG.repairPerDelivery + km * LG.wearPerKm);
-  const cost = fuel + food + housing + repair;
+  const investFee = Math.round(t.investFee || 0);   // v17 주식 매매 수수료 0.25%
+  const tax = Math.round(t.tax || 0);               // v17 매도 시 증권거래세 0.18%
+  const cost = fuel + food + housing + repair + investFee + tax;
   const gross = t.gross || 0;
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
-    housing: housing, housingId: hd.id, housingName: hd.name, repair: repair,
+    housing: housing, housingId: hd.id, housingName: hd.name, repair: repair, investFee: investFee, tax: tax,
     cost: cost, gross: gross, net: gross - cost };
 }
 /* 하루 정산 — 자정 wrap·취침 두 곳에서만 호출. L.day === newDay면 즉시 리턴(멱등) */
@@ -2198,6 +2302,7 @@ function settleLedgerDay(newDay){
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, repair:tot.repair,
+    investFee:tot.investFee, tax:tot.tax,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
@@ -2245,7 +2350,7 @@ function ledgerAddKm(dt){
   if(distM <= 0) return;
   const kind = vehKind(activeVehId());
   const km = distM * D.ledger.kmPerM;
-  const rate = D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter;
+  const rate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   L.today.kmRaw += km;
   L.today.fuelRaw += km * rate;
 }
@@ -2314,13 +2419,15 @@ function openLedger(){
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
   const kind = vehKind(activeVehId());
-  const fuelRate = D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter;
+  const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   const foodDetail = tot.foodShort > 0 ? '식사 ' + U.won(tot.foodActual) + ' + 컵라면 ' + U.won(tot.foodShort) : '식사 ' + U.won(tot.foodActual);
   h += '<div class="lg-sum"><span>현실 비용</span><b>' + U.won(tot.cost) + '</b></div>';
-  h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + fuelRate + ')', U.won(tot.fuel), 'sub');
+  h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + (Math.round(fuelRate*100)/100) + ')', U.won(tot.fuel), 'sub');
   h += row('🍚 식비 (' + foodDetail + ')', U.won(tot.food), 'sub');
   h += row('🏠 월세·관리비 (' + tot.housingName + ' 일할)', U.won(tot.housing), 'sub');
   h += row('🔧 소모품·수리비 (' + t.deliveries + '건 + ' + tot.km + 'km)', U.won(tot.repair), 'sub');
+  if(tot.investFee > 0) h += row('📈 주식 매매 수수료 (0.25%)', U.won(tot.investFee), 'sub');
+  if(tot.tax > 0) h += row('📈 증권거래세 (0.18%)', U.won(tot.tax), 'sub');
   h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
   h += '</div>';
   h += '<div class="lg-risk' + (rain ? ' rain' : '') + '">⚠️ 폭우·피크엔 단가가 오르지만, 지연 180초 초과 시 주문 취소 · 신호위반 1회 ★-0.5 · 지연 ★-1.0</div>';
@@ -2344,6 +2451,21 @@ function openLedger(){
   h += '<div class="lg-week"><span>합계 매출 <b>' + U.won(wG) + '</b> · 합계 비용 <b>' + U.won(wC) + '</b></span>'
     + '<span>주간 순수익 <b>' + wonS(wN) + '</b></span>'
     + '<span>배달 ' + wD + '건 · 폭우 ' + wR + '건' + (wStarN > 0 ? ' · ★' + (wStarNum / wStarN).toFixed(1) : '') + '</span></div>';
+  // v17 — 이번 주 순수익으로 살 수 있는 주식
+  {
+    let cheap = null;
+    for(const d of D.stocks){ const s = G.stocks[d.id]; if(!s) continue; if(!cheap || s.p < cheap.p) cheap = {d:d, p:s.p}; }
+    if(cheap){
+      if(wN > 0){
+        const n = Math.floor(wN / cheap.p);
+        h += '<div class="lg-stocktip">📈 이번 주 순수익 <b>' + U.won(wN) + '</b>으로 '
+          + (n >= 1 ? '<b>' + cheap.d.name + ' ' + U.fmt(n) + '주</b>를 살 수 있어요 <small>(현재가 ' + U.won(cheap.p) + ')</small>'
+                    : '아직 1주도 못 사요 · 최저가 ' + cheap.d.name + ' ' + U.won(cheap.p)) + '</div>';
+      } else {
+        h += '<div class="lg-stocktip">📈 이번 주 순수익이 마이너스예요 — 주식은 다음 주에.</div>';
+      }
+    }
+  }
   h += '</div>';
   // ── 최근 정산 영수증 (history 마지막 1건)
   const last = L.history[L.history.length - 1];
@@ -2351,6 +2473,8 @@ function openLedger(){
     h += '<div class="lg-sec">🧾 어제 정산 영수증 (Day ' + last.day + ' · ' + dateOf(last.day) + ')</div><div class="lg-receipt">'
       + row('매출', U.won(last.gross || 0), 'sub')
       + row('현실 비용', U.won(last.cost || 0), 'sub')
+      + ((last.investFee || 0) > 0 ? row('📈 주식 수수료', U.won(last.investFee), 'sub') : '')
+      + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
@@ -2364,7 +2488,7 @@ function openLedger(){
 /* 배달료: 기본 + 거리 + 🚀장거리 할증(75m~) + 🚀초장거리 보너스(150m~) + 케이크 + 신호 준수 + (v16) 🌧️폭우 +35% + ⏰피크 +15% */
 function callPayBreakdown(dist, cake, late){
   const DL = D.delivery, LG = D.ledger;
-  const base = DL.base;
+  const base = r100(DL.base * newsFx().fareMul);
   const distPay = r100(dist * DL.perM);
   const longPay = dist >= DL.longMin ? r100(dist * DL.longPerM) : 0;
   const superPay = dist >= DL.superMin ? DL.superBonus : 0;
@@ -4197,6 +4321,7 @@ function boot(){
     openDealer:openDealer, buyVehicle:buyVehicle, setVehicle:setVehicle, startTrial:startTrial, endTrial:endTrial, activeVehId:activeVehId, VROOT:VROOT, surfY:surfY,
     buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
     restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
+    stockFee:stockFee, stockTax:stockTax, stockMent:stockMent, newsById:newsById, newsFx:newsFx, newsBias:newsBias, spawnNews:spawnNews, updateMarketTicks:updateMarketTicks, tickStocks:tickStocks, getQty:getQty,
     quickArcade:quickArcade, quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,
     cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath,
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,

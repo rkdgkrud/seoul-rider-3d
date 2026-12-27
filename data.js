@@ -162,15 +162,44 @@ const D = SR.DATA = {
     {id:'trimage', name:'성수 트리마제', ic:'👑', spec:'68평 펜트하우스 · 스카이라인', pyeong:'68평', view:'🏙 스카이라인 파노라마', buff:'기력 100 회복 · 스카이라인 감상', tags:['펜트하우스','최고급'], price:6500000, w:14.6, d:10.2, h:3.4, floor:0x22252f, wall:0x2c3040, accent:'#ffd166', light:0xffe4bd, bright:0.5}
   ],
 
-  /* ---- 주식 (허구 6종목) ---- */
+  /* ---- 주식 (허구 8종목 · v17 한국형 뉴스 연동) ---- */
   stocks:[
-    {id:'sinsung', name:'신명백화점', icon:'🏬', color:'#ff7eb6', price:48000, vol:0.012, drift:0.0007, desc:'명동 대표 백화점'},
-    {id:'hangang', name:'한강테크', icon:'🛰️', color:'#4dabf7', price:92000, vol:0.022, drift:0.0013, desc:'AI·로봇 배달 플랫폼'},
-    {id:'myeongdong', name:'명동물산', icon:'🥟', color:'#ffd43b', price:12500, vol:0.016, drift:0.0009, desc:'칼국수·만두 프랜차이즈'},
-    {id:'rider', name:'라이더모빌리티', icon:'🛵', color:'#69db7c', price:33000, vol:0.026, drift:0.0004, desc:'전기 스쿠터 제조'},
-    {id:'rudolph', name:'루돌프바이오', icon:'🦌', color:'#ff922b', price:67000, vol:0.032, drift:0.0019, desc:'크리스마스 신약 개발'},
-    {id:'seongsu', name:'성수엔터', icon:'🎬', color:'#b197fc', price:21500, vol:0.024, drift:-0.0002, desc:'K-콘텐츠 스튜디오'}
+    {id:'sinsung', name:'신명백화점', icon:'🏬', color:'#ff7eb6', price:48000, vol:0.012, drift:0.0007, sector:'retail', desc:'명동 대표 백화점'},
+    {id:'hangang', name:'한강테크', icon:'🛰️', color:'#4dabf7', price:92000, vol:0.022, drift:0.0013, sector:'ai', desc:'AI·로봇 배달 플랫폼'},
+    {id:'myeongdong', name:'명동물산', icon:'🥟', color:'#ffd43b', price:12500, vol:0.016, drift:0.0009, sector:'food', desc:'칼국수·만두 프랜차이즈'},
+    {id:'rider', name:'라이더모빌리티', icon:'🛵', color:'#69db7c', price:33000, vol:0.026, drift:0.0004, sector:'mobility', desc:'전기 스쿠터 제조'},
+    {id:'rudolph', name:'루돌프바이오', icon:'🦌', color:'#ff922b', price:67000, vol:0.032, drift:0.0019, sector:'bio', desc:'크리스마스 신약 개발'},
+    {id:'seongsu', name:'성수엔터', icon:'🎬', color:'#b197fc', price:21500, vol:0.024, drift:-0.0002, sector:'content', desc:'K-콘텐츠 스튜디오'},
+    {id:'daehan', name:'대한반도체', icon:'💾', color:'#66d9e8', price:68000, vol:0.028, drift:0.0011, sector:'chip', desc:'HBM·메모리 반도체'},
+    {id:'hanbit', name:'한빛은행', icon:'🏦', color:'#ffd8a8', price:18400, vol:0.009, drift:0.0005, sector:'bank', desc:'시중은행·금리 민감주'}
   ],
+
+  /* ---- v17 한국형 뉴스 연동 주식 2.0 ---- */
+  stocks2: {
+    v: 1,
+    feeRate: 0.0025,          // 매수·매도 수수료 0.25%
+    taxRate: 0.0018,          // 매도 시 증권거래세 0.18%
+    newsEveryTicks: [7, 13],  // 14~26초마다 속보 1건(2초 틱 기준)
+    newsMaxTicks: 14,         // 속보 지속 28초
+    maxActive: 2,
+    ment: { up1: 10, up2: 20, dn1: -10, dn2: -20 },   // 수익률 % 구간
+    news: [
+      {id:'chip_beat',     icon:'💾', tone:'up',   dur:12, head:'반도체 실적 서프라이즈',               impact:{daehan:0.06, hangang:0.03}},
+      {id:'chip_glut',     icon:'📉', tone:'down', dur:12, head:'반도체 재고 과잉 경고',                 impact:{daehan:-0.06, hangang:-0.03}},
+      {id:'platform_fee',  icon:'📦', tone:'mix',  dur:12, head:'배달 플랫폼 수수료 인상',                impact:{myeongdong:-0.04, rider:-0.02}, world:{fareMul:0.94}},
+      {id:'oil_spike',     icon:'⛽', tone:'down', dur:12, head:'유가 급등 — 국제유가 5%↑',               impact:{rider:-0.05, myeongdong:-0.02, sinsung:-0.01}, world:{fuelMul:1.15}},
+      {id:'oil_calm',      icon:'⛽', tone:'up',   dur:10, head:'유가 안정 — 원유 공급 확대',             impact:{rider:0.04, myeongdong:0.015}, world:{fuelMul:0.90}},
+      {id:'rate_hold',     icon:'🏦', tone:'up',   dur:12, head:'기준금리 동결',                         impact:{hanbit:0.02, seongsu:0.03, rudolph:0.03, hangang:0.02}, world:{loanRateAdd:0}},
+      {id:'rate_hike',     icon:'🏦', tone:'down', dur:12, head:'기준금리 깜짝 인상',                     impact:{hanbit:0.03, seongsu:-0.04, rudolph:-0.05, hangang:-0.03}, world:{loanRateAdd:0.005}},
+      {id:'tourist',       icon:'🧳', tone:'up',   dur:10, head:'명동 관광객 급증 — 주말 유동인구 역대급', impact:{sinsung:0.05, myeongdong:0.03}},
+      {id:'seongsu_popup', icon:'🎪', tone:'up',   dur:10, head:'성수 팝업 대박 — MZ 성지 등극',          impact:{seongsu:0.06, sinsung:0.015}},
+      {id:'bio_pass',      icon:'🧬', tone:'up',   dur:12, head:'신약 임상 3상 성공',                     impact:{rudolph:0.08}},
+      {id:'ev_subsidy',    icon:'🛵', tone:'up',   dur:10, head:'전기이륜차 보조금 확대',                 impact:{rider:0.05}},
+      {id:'fx_jump',       icon:'💱', tone:'mix',  dur:10, head:'원/달러 환율 급등',                     impact:{daehan:0.03, hangang:0.015, myeongdong:-0.03, sinsung:-0.02}},
+      {id:'cold_wave',     icon:'🥶', tone:'mix',  dur:10, head:'한파특보 — 배달 수요 급증',               impact:{myeongdong:0.04, rider:0.03}, world:{fareMul:1.06}},
+      {id:'min_wage',      icon:'💸', tone:'mix',  dur:10, head:'최저임금 인상안 발표',                   impact:{sinsung:-0.02, myeongdong:-0.03, rider:0.02}}
+    ]
+  },
 
   /* ---- 탈것 전시장 (Y 모터스) ---- */
   vehicles:[
