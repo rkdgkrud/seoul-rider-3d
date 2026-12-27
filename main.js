@@ -2787,6 +2787,16 @@ function setupUI(){
   if($('bGems')) $('bGems').addEventListener('click', ()=>{ SR.Audio.unlock(); openGemShop(); });
   if($('bHandle')) $('bHandle').addEventListener('click', toggleHandleView);
   if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); openSettings(); });
+  // 📄 개인정보처리방침 · 데이터 삭제 안내 인앱 모달
+  if($('privacyClose')) $('privacyClose').addEventListener('click', closePrivacyModal);
+  if($('privacyWrap')) $('privacyWrap').addEventListener('click', e=>{ if(e.target === $('privacyWrap')) closePrivacyModal(); });
+  // iframe 로드 완료 후 앵커 위치(#delete)로 확실히 이동
+  if($('privacyFrame')) $('privacyFrame').addEventListener('load', ()=>{
+    const pw = $('privacyWrap'); if(!pw || pw.classList.contains('hidden')) return;
+    const ext = $('privacyExt'); const href = (ext && ext.getAttribute('href')) || '';
+    scrollPrivacyFrame(href.indexOf('#delete') >= 0 ? 'delete' : 'top');
+  });
+  document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){ const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')) closePrivacyModal(); } });
   if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); openQuests(); });
   $('bSound').addEventListener('click', ()=>{
     G.sound = !G.sound; SR.Audio.setMuted(!G.sound); $('sndIco').textContent = G.sound ? '🔊' : '🔇'; $('bSound').classList.toggle('on', !G.sound);
@@ -2886,9 +2896,28 @@ function setupUI(){
     const vrd = t.closest('[data-veh-ride]'); if(vrd){ setVehicle(vrd.dataset.vehRide); return; }
     const qst = t.closest('[data-quest]'); if(qst){ claimQuest(qst.dataset.quest); return; }
     const gnd = t.closest('[data-gender]'); if(gnd){ setGender(gnd.dataset.gender); if(G.sheetId === 'settings') openSettings(); else if(G.sheetId === 'tryon') openTryOn(G.tryonFloor || '2'); return; }
+    const prv = t.closest('[data-open-privacy]'); if(prv){ SR.Audio.sfx('tap'); openPrivacyModal(prv.dataset.openPrivacy === 'delete' ? 'delete' : 'top'); return; }
     const tgl = t.closest('[data-toggle]'); if(tgl){
       const k = tgl.dataset.toggle;
       if(k === 'haptics'){ G.settings.haptics = !G.settings.haptics; haptic(25); }
+      else if(k === 'notify'){
+        SR.Audio.sfx('tap');
+        const NA = SR.Native && SR.Native.alerts;
+        if(!NA){ toast('📱 출석·보상 알림은 Android 앱 버전에서만 켤 수 있어요', null, 2400); return; }
+        NA.toggle().then(res=>{
+          if(res && res.ok){
+            toast(res.enabled ? '🔔 출석·보상 알림 ON · 매일 20:00 출석 체크, 매일 12:30 장거리 배달 보상 알림' : '🔕 출석·보상 알림 OFF · 예약된 알림을 취소했어요', 'gold', 2600);
+          } else if(res && res.reason === 'denied'){
+            toast('🔕 알림 권한이 허용되지 않았어요 · 기기 설정 > 알림에서 허용해 주세요', 'warn', 2800);
+          } else if(res && res.reason === 'web'){
+            toast('📱 출석·보상 알림은 Android 앱 버전에서만 켤 수 있어요', null, 2400);
+          } else {
+            toast('⚠️ 알림 설정을 바꾸지 못했어요 · 잠시 후 다시 시도해 주세요', 'warn', 2400);
+          }
+          if(G.sheetId === 'settings') openSettings();
+        }).catch(()=>{ if(G.sheetId === 'settings') openSettings(); });
+        return;
+      }
       else if(k === 'bgm'){ SR.Audio.unlock(); SR.Audio.setBgmOn(!SR.Audio.bgmOn); }
       else if(k === 'sfx'){ SR.Audio.unlock(); SR.Audio.setSfxOn(!SR.Audio.sfxOn); if(SR.Audio.sfxOn) SR.Audio.sfx('ok'); }
       else if(k === 'amb'){ SR.Audio.unlock(); SR.Audio.setAmbOn(!SR.Audio.ambOn); }
@@ -3247,6 +3276,8 @@ function openQuests(){
 /* ---------- ⚙️ 설정: 볼륨 · 햅틱 · 그래픽 품질 · 캐릭터 성별 · 초기화 ---------- */
 function haptic(ms){
   if(!G.settings || !G.settings.haptics) return;
+  // 📳 Capacitor 네이티브: @capacitor/haptics Haptics.impact / 웹: navigator.vibrate 폴백
+  try{ if(SR.Native && typeof SR.Native.haptic === 'function' && SR.Native.haptic(ms)) return; }catch(e){}
   try{ if(navigator.vibrate) navigator.vibrate(ms || 15); }catch(e){}
 }
 function applyAudioSettings(){
@@ -3287,6 +3318,18 @@ function openSettings(){
   // 📳 진동
   h += '<div class="set-sec">📳 진동 · 햅틱</div><div class="set-row"><span class="sr-tx"><b>진동(햅틱)</b><i>배달 완료 · 보상 받을 때 짧게 울림 (지원 기기)</i></span>'
     + '<button class="btn sm ' + (st.haptics ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="haptics">' + (st.haptics ? 'ON' : 'OFF') + '</button></div>';
+  // 🔔 알림 · 리마인드 (Capacitor 로컬 알림 — Android 앱 전용)
+  const NT = (SR.Native && SR.Native.alerts) ? SR.Native.alerts : null;
+  const ntOn = !!(NT && NT.isEnabled && NT.isEnabled());
+  const ntOk = !!(NT && NT.supported && NT.supported());
+  const ntSub = ntOk
+    ? '매일 20:00 출석 체크 리마인드 · 12:30 장거리 배달 보상 알림 (기기 내 로컬 알림)'
+    : (SR.Native && SR.Native.isNative && SR.Native.isNative()
+      ? '이 기기에서는 로컬 알림 플러그인을 사용할 수 없어요'
+      : 'Android 앱 버전에서만 켤 수 있어요 · 웹에서는 알림이 예약되지 않아요');
+  h += '<div class="set-sec">🔔 알림 · 리마인드</div><div class="set-row"><span class="sr-ic">🔔</span><span class="sr-tx"><b>출석·보상 알림</b><i>' + ntSub + '</i></span>'
+    + '<button class="btn sm ' + (ntOn ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="notify" type="button" aria-pressed="' + (ntOn ? 'true' : 'false') + '">' + (ntOn ? 'ON' : 'OFF') + '</button></div>'
+    + '<div class="sr-hint" style="padding:0 4px 6px">🔒 알림은 기기 안에서만 예약·표시되고 서버로 정보를 보내지 않아요. (Android 13+ 알림 권한 사용)</div>';
   // 🎨 그래픽 품질
   h += '<div class="set-sec">🎨 그래픽 품질</div><div class="set-row">'
     + '<button class="btn sm ' + (st.quality === 'high' ? 'gold' : 'ghost') + ' set-toggle" data-quality="high">✨ 높음 (눈 + 네온)</button>'
@@ -3300,6 +3343,11 @@ function openSettings(){
   h += '<div class="set-sec">📺 광고 · 광고 제거</div><div class="set-row"><span class="sr-ic">📺</span><span class="sr-tx"><b>전면 광고 피로도 제한</b><i>'
     + (G.adFree ? '스타터팩 구매(테스트) · 전면 광고 영구 제거 적용 중' : '첫 실행 후 10분간 0회 · 배달 완료 3건당 최대 1회 · 배달 실패/오락실 직후 금지')
     + '</i></span><button class="btn sm ' + (G.adFree ? 'gold' : 'cyan') + ' set-toggle" data-open-gems="1">' + (G.adFree ? '🚫 광고 제거됨' : '💎 다이아 상점') + '</button></div>';
+  // 📄 개인정보 · 데이터 삭제 안내 (앱 안에서 바로 열림)
+  h += '<div class="set-sec">📄 개인정보 · 데이터</div>'
+    + '<div class="set-row"><button class="btn sm cyan set-toggle" type="button" data-open-privacy="top">📄 개인정보처리방침 보기</button>'
+    + '<button class="btn sm ghost set-toggle" type="button" data-open-privacy="delete">🗑 데이터 삭제 안내</button></div>'
+    + '<div class="sr-hint" style="padding:0 4px 6px">앱을 나가지 않고 바로 열려요 · 열린 화면 오른쪽 위 <b>↗ 새 창에서 열기</b>로 브라우저에서도 볼 수 있어요.</div>';
   // 🔄 초기화
   h += '<div class="set-sec">🔄 저장 데이터</div>';
   if(G._resetArm){
@@ -3318,6 +3366,36 @@ function resetAllData(){
     for(const k of keys) localStorage.removeItem(k);
   }catch(e){}
   location.reload();
+}
+
+/* ---------- 📄 개인정보처리방침 · 🗑 데이터 삭제 안내 (인앱 모달 — 앱을 나가지 않고 바로 열림) ---------- */
+function scrollPrivacyFrame(anchor){
+  const frame = $('privacyFrame'); if(!frame) return;
+  try{
+    const d = frame.contentDocument, w = frame.contentWindow; if(!d || !w) return;
+    if(anchor === 'delete'){
+      const el = d.getElementById('delete');
+      if(el && el.scrollIntoView) el.scrollIntoView({block:'start', behavior:'instant'});
+    } else if(w.scrollTo){ w.scrollTo({top:0, left:0, behavior:'instant'}); }
+  }catch(e){}
+}
+function openPrivacyModal(anchor){
+  const wrap = $('privacyWrap'); if(!wrap) return;
+  const frame = $('privacyFrame'), title = $('privacyTitle'), ext = $('privacyExt');
+  const isDelete = anchor === 'delete';
+  const url = 'privacy.html' + (isDelete ? '#delete' : '');
+  if(title) title.textContent = isDelete ? '🗑 데이터 삭제 안내' : '📄 개인정보처리방침';
+  if(ext) ext.setAttribute('href', url);
+  wrap.classList.remove('hidden'); wrap.setAttribute('aria-hidden', 'false');
+  if(frame){
+    if(frame.getAttribute('src') !== url){ frame.setAttribute('src', url); }
+    else { setTimeout(()=>scrollPrivacyFrame(isDelete ? 'delete' : 'top'), 30); }
+  }
+}
+function closePrivacyModal(){
+  const wrap = $('privacyWrap'); if(!wrap) return;
+  wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
+  const frame = $('privacyFrame'); if(frame && frame.getAttribute('src')) frame.setAttribute('src', 'about:blank');
 }
 
 /* ============ 📱 핸들 뷰 토글 · 구역 배지/배너 · 빠른 이동 · 거치대 폰 네비 ============ */
@@ -3635,6 +3713,8 @@ function boot(){
   try{ renderer.setPixelRatio(G.settings.quality === 'saver' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); }catch(e){}
   setupInput();
   setupUI();
+  // 🔔 설정이 켜져 있으면 로컬 알림(출석·보상) 재예약, 꺼져 있으면 남은 예약 정리 (네이티브 전용 · 웹은 무동작)
+  try{ if(SR.Native && SR.Native.alerts && SR.Native.alerts.sync) SR.Native.alerts.sync(); }catch(e){}
   onResize();
   // 초기 위치
   syncVehicleVisual();
@@ -3676,6 +3756,7 @@ function boot(){
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
+    openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
     zoneAt:D.zoneAt, phoneNavi:()=>SR.Phone, updatePhoneNavi:updatePhoneNavi, setHandleBtn:setHandleBtn,
     openAttendance:openAttendance, claimAttendance:claimAttendance, attendNextDay:attendNextDay, attendClaimedToday:attendClaimedToday, updateAttendBadge:updateAttendBadge,
     buyGemStore:buyGemStore, claimDailyAdGem:claimDailyAdGem, dailyAdClaimed:dailyAdClaimed, claimReceiptAdDouble:claimReceiptAdDouble, claimTrialAdExt:claimTrialAdExt, renderTrialBar:renderTrialBar, hideReceipt:hideReceipt, maybeDeliveryInterstitial:maybeDeliveryInterstitial, updateHUD:updateHUD,

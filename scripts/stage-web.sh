@@ -30,9 +30,22 @@ if [ -d supabase ]; then
   cp -r supabase "$OUT/"
 fi
 
+# 필수 런타임 파일 누락 검사 (네이티브 브리지·개인정보처리방침·광고·멀티플레이 등)
+missing=0
+for req in index.html privacy.html main.js native.js ads.js multiplayer.js audio.js chat.js minigames.js \
+           chat-config.js data.js actors.js world.js interiors.js util.js three.min.js style.css \
+           bgm.mp3 bgm_arcade.mp3; do
+  if [ ! -f "$OUT/$req" ]; then
+    echo "오류: $OUT/$req 가 누락되었습니다." >&2
+    missing=1
+  fi
+done
 if [ ! -f "$OUT/index.html" ]; then
   echo "오류: $OUT/index.html 이 없습니다. 저장소 루트가 맞는지 확인하세요." >&2
   exit 1
 fi
-echo "스테이징 완료: $OUT/ ($copied files)"
+if [ "$missing" -ne 0 ]; then
+  exit 1
+fi
+echo "스테이징 완료: $OUT/ ($copied files · 필수 파일 검사 통과)"
 ls -1 "$OUT" | head -40

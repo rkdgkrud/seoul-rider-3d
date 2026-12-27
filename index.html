@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261227e">
+<link rel="stylesheet" href="style.css?v=20261227f">
 </head>
 <body>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
@@ -247,6 +247,16 @@
   </section>
 </div>
 
+<!-- ===== 📄 개인정보처리방침 · 🗑 데이터 삭제 안내 (인앱 모달) ===== -->
+<div id="privacyWrap" class="privacy-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="privacyTitle" aria-hidden="true">
+  <div class="privacy-head">
+    <h3 id="privacyTitle">📄 개인정보처리방침</h3>
+    <a id="privacyExt" class="btn sm ghost privacy-ext" href="privacy.html" target="_blank" rel="noopener">↗ 새 창에서 열기</a>
+    <button id="privacyClose" class="xbtn" type="button" aria-label="개인정보처리방침 닫기">✕</button>
+  </div>
+  <iframe id="privacyFrame" class="privacy-frame" title="개인정보처리방침" src="about:blank"></iframe>
+</div>
+
 <!-- ===== 🎮 오락실 미니게임 오버레이 (인형뽑기 · 사격 · 농구 · 라이딩) ===== -->
 <div id="mgWrap" class="hidden" aria-hidden="true">
   <div id="mgBg"></div>
@@ -283,17 +293,18 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261227e"></script>
-<script src="audio.js?v=20261227e"></script>
-<script src="data.js?v=20261227e"></script>
-<script src="ads.js?v=20261227e"></script>
-<script src="actors.js?v=20261227e"></script>
-<script src="world.js?v=20261227e"></script>
-<script src="interiors.js?v=20261227e"></script>
-<script src="main.js?v=20261227e"></script>
-<script src="chat-config.js?v=20261227e"></script>
-<script src="chat.js?v=20261227e"></script>
-<script src="minigames.js?v=20261227e"></script>
-<script src="multiplayer.js?v=20261227e"></script>
+<script src="util.js?v=20261227f"></script>
+<script src="audio.js?v=20261227f"></script>
+<script src="data.js?v=20261227f"></script>
+<script src="ads.js?v=20261227f"></script>
+<script src="native.js?v=20261227f"></script>
+<script src="actors.js?v=20261227f"></script>
+<script src="world.js?v=20261227f"></script>
+<script src="interiors.js?v=20261227f"></script>
+<script src="main.js?v=20261227f"></script>
+<script src="chat-config.js?v=20261227f"></script>
+<script src="chat.js?v=20261227f"></script>
+<script src="minigames.js?v=20261227f"></script>
+<script src="multiplayer.js?v=20261227f"></script>
 </body>
 </html>
