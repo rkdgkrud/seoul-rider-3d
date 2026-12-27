@@ -389,8 +389,9 @@ SR.Actors.applyRiderOutfit = function(g, outfit){
   r.pants.color.set(outfit.pants.color).convertSRGBToLinear();
   r.helmet.color.set(outfit.helmet.color).convertSRGBToLinear();
   const st = outfit.jacket.style;
-  r.torso.scale.set(st==='padding'?0.58:st==='hood'?0.5:st==='trench'?0.48:0.44, st==='padding'?0.64:0.56, st==='padding'?0.4:0.28);
-  r.coat.visible = (st==='trench');
+  const longCoat = (st==='trench' || st==='santa' || st==='hanbok'); // 기장 긴 코트(시즌 한정 스킨 포함)
+  r.torso.scale.set(st==='padding'?0.58:st==='santa'?0.52:st==='hanbok'?0.5:st==='hood'?0.5:longCoat?0.48:0.44, st==='padding'?0.64:0.56, st==='padding'?0.4:0.28);
+  r.coat.visible = longCoat;
   r.hood.visible = (st==='hood');
   const hs = outfit.helmet.style;
   r.helm.visible = hs!=='none';
@@ -527,10 +528,15 @@ SR.Actors.applyCharOutfit = function(g, outfit){
   r.pants.color.set(outfit.pants.color).convertSRGBToLinear();
   r.helmet.color.set(outfit.helmet.color).convertSRGBToLinear();
   const st = outfit.jacket.style;
-  const ty = st==='padding'?0.68:st==='trench'?0.64:0.6;
+  const longCoat = (st==='trench' || st==='santa' || st==='hanbok');
+  const ty = st==='padding'?0.68:st==='santa'?0.68:st==='hanbok'?0.64:longCoat?0.64:0.6;
   r.baseTorsoY = ty;
-  r.torso.scale.set(st==='padding'?0.6:st==='hood'?0.52:st==='trench'?0.5:0.46, ty, st==='padding'?0.4:st==='trench'?0.32:0.27);
-  r.coat.visible = (st==='trench');
+  r.torso.scale.set(st==='padding'?0.6:st==='santa'?0.56:st==='hanbok'?0.52:st==='hood'?0.52:longCoat?0.5:0.46, ty, st==='padding'?0.4:longCoat?0.32:0.27);
+  r.coat.visible = longCoat;
+  if(longCoat){
+    r.coat.scale.set(st==='santa'?0.56:st==='hanbok'?0.54:0.5, st==='santa'?0.66:st==='hanbok'?0.62:0.56, st==='santa'?0.36:st==='hanbok'?0.34:0.31);
+    r.coat.position.set(0, st==='hanbok'?0.86:0.84, 0);
+  }
   r.hood.visible = (st==='hood');
   // 도보 캐릭터는 헬멧을 벗은 상태 (헬멧은 스쿠터 탑승 시 라이더가 착용 — 하차 시 얼굴·헤어 풀노출)
   r.helmG.visible = false;

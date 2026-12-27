@@ -1579,12 +1579,14 @@ function buildReadyControls(){
   info.innerHTML = cur.info + (can ? '' : '<br><b style="color:#ff9aa8">현금이 부족해요 — 배달을 뛰거나 포인트를 모아 오세요!</b>');
 }
 
-function startPlay(){
-  if(performance.now() < retryUntil){ API().toast('⏳ 잠깐, 게임 준비 중이에요!', null, 1200); return; }
+function startPlay(free){
+  if(!free && performance.now() < retryUntil){ API().toast('⏳ 잠깐, 게임 준비 중이에요!', null, 1200); return; }
   clearRetryLock();
   const G = SR.G;
-  if(!G || G.cash < cur.cost){ API().toast('💸 현금이 부족해요! (' + won(cur.cost) + ' 필요)', 'warn'); API().sfx('err'); return; }
-  if(!API().charge(cur.cost)) return;
+  if(!free){
+    if(!G || G.cash < cur.cost){ API().toast('💸 현금이 부족해요! (' + won(cur.cost) + ' 필요)', 'warn'); API().sfx('err'); return; }
+    if(!API().charge(cur.cost)) return;
+  }
   syncCash();
   cur.reset(); cur.phase = 'play'; cur.t = 0; cur.over = false;
   $('mgResult').classList.add('hidden'); $('mgResult').innerHTML = '';
@@ -1611,6 +1613,23 @@ function finishGame(){
   box.classList.remove('hidden');
   // 다시 하기 / 닫기 버튼
   const cbox = $('mgControls'); cbox.innerHTML = '';
+  // 📺 보상형 광고 ③: 실패/종료 시 [광고 보고 무료 재도전] (참가비 ₩0)
+  const adBtn = document.createElement('button'); adBtn.id = 'mgAdRetry'; adBtn.className = 'btn ad';
+  adBtn.textContent = '📺 광고 보고 무료 재도전';
+  adBtn.addEventListener('click', ()=>{
+    if(adBtn.disabled || !cur) return;
+    if(!(window.SR && SR.Ads && SR.Ads.showRewarded)){ API().toast('광고 모듈을 불러올 수 없어요', 'warn'); return; }
+    adBtn.disabled = true; adBtn.textContent = '📺 광고 준비 중…';
+    SR.Ads.showRewarded({title:'오락실 무료 재도전', body:'광고를 끝까지 보면 ' + cur.name + ' 무료 재도전 기회를 드려요!', icon:cur.icon}).then(ok=>{
+      if(!cur) return;
+      if(!ok){ adBtn.disabled = false; adBtn.textContent = '📺 광고 보고 무료 재도전'; API().toast('📺 광고를 끝까지 봐야 무료 재도전이 돼요', null, 2200); return; }
+      box.classList.add('hidden'); box.innerHTML = '';
+      clearRetryLock();
+      startPlay(true);
+      API().toast('📺 광고 보상! <b>무료 재도전</b> (참가비 ₩0)', 'gold', 2400);
+    });
+  });
+  cbox.appendChild(adBtn);
   const again = document.createElement('button'); again.id = 'mgAgain'; again.className = 'btn buy';
   const G = SR.G; const can = G && G.cash >= cur.cost;
   again.textContent = can ? ('🔁 한 번 더 · ' + won(cur.cost)) : '잔액 부족';

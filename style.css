@@ -806,3 +806,96 @@ body.filming .zone-badge, body.filming .zone-banner{opacity:0;}
 .ct-note a{color:#ffd166; font-weight:700; text-decoration:underline;}
 .ct-btns{display:flex; gap:7px; margin-top:9px;}
 .ct-btns .btn{flex:1; min-height:40px;}
+
+/* =====================================================================
+   v10 · 광고 어댑터(테스트 모드) · 다이아 상점 · 7일 출석 · 시즌 스킨
+   ===================================================================== */
+/* ---- 📺 광고 공통 (테스트 보상형/전면 모달) ---- */
+.btn.ad{background:linear-gradient(135deg,#5ce1e6,#7c6cff); border-color:transparent; color:#06131f; font-weight:800; box-shadow:0 4px 14px rgba(92,225,230,.3);}
+.btn.ad:disabled{opacity:.55;}
+.ad-modal{position:fixed; inset:0; z-index:260; display:flex; align-items:center; justify-content:center; padding:18px;
+  background:rgba(3,5,12,.82); backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px);}
+.ad-card{width:100%; max-width:340px; border-radius:22px; padding:18px 16px 14px; text-align:center;
+  background:linear-gradient(180deg, rgba(34,30,66,.99), rgba(12,14,30,.99)); border:1px solid rgba(92,225,230,.55);
+  box-shadow:0 18px 50px rgba(0,0,0,.65), 0 0 34px rgba(92,225,230,.18); animation:popIn .26s cubic-bezier(.2,.9,.3,1.25);}
+.ad-badge{display:inline-block; font-size:10px; font-weight:800; letter-spacing:.02em; padding:4px 9px; border-radius:999px;
+  background:rgba(255,90,110,.2); border:1px solid rgba(255,120,140,.6); color:#ffd7de;}
+.ad-ico{font-size:52px; line-height:1; margin:14px 0 6px; filter:drop-shadow(0 6px 18px rgba(92,225,230,.4));}
+.ad-title{font-family:Jua, Pretendard, sans-serif; font-size:20px; color:#fff6dd;}
+.ad-sub{font-size:12px; line-height:1.5; color:#d6e2ff; margin-top:4px; font-weight:600;}
+.ad-prog{height:8px; border-radius:6px; background:rgba(255,255,255,.12); overflow:hidden; margin:14px 4px 6px;}
+.ad-prog i{display:block; height:100%; width:0%; border-radius:6px; background:linear-gradient(90deg,#5ce1e6,#ffd166); transition:width .1s linear;}
+.ad-count{font-size:12px; font-weight:800; color:#ffe7a6; margin-bottom:12px; min-height:18px;}
+.ad-card .btn.ad-x{width:100%; min-height:40px;}
+.ad-testid{font-size:8.5px; color:rgba(232,238,255,.42); margin-top:9px; word-break:break-all; letter-spacing:.01em;}
+.ad-inter-card{border-color:rgba(255,209,102,.55); box-shadow:0 18px 50px rgba(0,0,0,.65), 0 0 34px rgba(255,180,80,.16);}
+.ad-inter-card .ad-ico{font-size:44px; filter:drop-shadow(0 6px 18px rgba(255,180,80,.4));}
+
+/* ---- 🧾 영수증 [광고 보고 보상 2배] ---- */
+.rc-rows .row.ad{color:#bff5ff;}
+.rc-rows .row.ad b{color:#7ff0ff;}
+.receipt .rc-adnote{font-size:9.5px; color:rgba(232,238,255,.5); text-align:center; margin-top:5px; line-height:1.3;}
+.receipt #rcAdDouble{margin-top:9px; height:38px; font-size:12.5px;}
+
+/* ---- 🏁 시승 배너 [+20초 연장] ---- */
+.fit-bar.fit-trial .fb-btns{flex-wrap:wrap;}
+.fit-bar #trialAdExt{flex:1 1 100%; order:-1; min-height:36px; font-size:12px;}
+.fit-bar.fit-trial.ended{border-color:rgba(255,120,140,.75); box-shadow:0 10px 30px rgba(0,0,0,.5), 0 0 22px rgba(255,90,120,.2);}
+.fit-bar.fit-trial.ended .fb-badge{background:rgba(255,90,120,.2); border-color:rgba(255,120,140,.65); color:#ffe0e6;}
+
+/* ---- 🎮 오락실 [광고 보고 무료 재도전] ---- */
+.mg-controls #mgAdRetry{flex:1 1 100%; min-height:46px; font-size:13.5px;}
+
+/* ---- 📺 일일 무료 광고 +5💎 버튼 ---- */
+.ad-daily-btn{display:flex; align-items:center; gap:9px; width:100%; text-align:left; padding:10px 11px; margin-bottom:9px; border-radius:16px;
+  background:linear-gradient(110deg, rgba(92,225,230,.22), rgba(124,108,255,.16)); border:1px solid rgba(92,225,230,.55); transition:transform .08s;}
+.ad-daily-btn:active{transform:scale(.97);}
+.ad-daily-btn.done{opacity:.62; border-color:rgba(255,255,255,.2); background:rgba(255,255,255,.05);}
+.ad-daily-btn .adb-ico{font-size:22px; line-height:1;}
+.ad-daily-btn .adb-tx{flex:1; min-width:0; display:flex; flex-direction:column;}
+.ad-daily-btn .adb-tx b{font-size:13px; font-weight:800; color:#e9fdff;}
+.ad-daily-btn .adb-tx i{font-style:normal; font-size:9.5px; color:var(--muted); margin-top:2px; line-height:1.35;}
+.ad-daily-btn .adb-go{font-size:11px; font-weight:800; padding:7px 10px; border-radius:11px; background:linear-gradient(135deg,#5ce1e6,#7c6cff); color:#06131f; white-space:nowrap;}
+.ad-daily-btn.done .adb-go{background:rgba(255,255,255,.1); color:var(--muted);}
+
+/* ---- 🛍 다이아 상점 (스토어형 4종 패키지) ---- */
+.store-list{display:flex; flex-direction:column; gap:8px; margin-bottom:6px;}
+.store-card{border-radius:18px; padding:12px 12px 11px; background:linear-gradient(150deg, rgba(140,100,255,.2), rgba(12,16,34,.6));
+  border:1px solid rgba(190,165,255,.4);}
+.store-card.starter{background:linear-gradient(150deg, rgba(255,209,102,.24), rgba(255,77,141,.16)); border-color:rgba(255,209,102,.7); box-shadow:0 0 22px rgba(255,180,80,.14);}
+.store-card.hot{border-color:rgba(255,120,180,.6);}
+.store-card.best{border-color:rgba(92,225,230,.6);}
+.store-card.bought{opacity:.72;}
+.sc-top{display:flex; align-items:center; gap:9px;}
+.sc-ico{font-size:24px; line-height:1;}
+.sc-tt{flex:1; min-width:0; display:flex; flex-direction:column;}
+.sc-tt b{font-size:14px; font-weight:800; color:#fff5da; display:flex; align-items:center; gap:5px; flex-wrap:wrap;}
+.sc-tt i{font-style:normal; font-size:10.5px; color:var(--muted); margin-top:1px;}
+.sc-tag{font-style:normal; font-size:9px; font-weight:800; padding:2px 6px; border-radius:999px; background:linear-gradient(135deg,#ff4d8d,#ff9f1c); color:#fff;}
+.store-card.starter .sc-tag{background:linear-gradient(135deg,#ffd166,#ff9f1c); color:#221505;}
+.store-card.best .sc-tag{background:linear-gradient(135deg,#5ce1e6,#5ee6a8); color:#06251a;}
+.sc-price{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:21px; font-weight:700; color:#ffe7a6; white-space:nowrap;}
+.sc-perks{list-style:none; margin:8px 0 0; padding:8px 10px; border-radius:12px; background:rgba(0,0,0,.22); display:flex; flex-direction:column; gap:3px;}
+.sc-perks li{font-size:11px; color:#e7edff; font-weight:600;}
+.store-card .sc-buy{width:100%; min-height:40px; margin-top:9px; font-size:12.5px;}
+
+/* ---- 📅 7일 출석 체크 ---- */
+.attend-hero{background:linear-gradient(135deg, rgba(255,209,102,.22), rgba(255,77,141,.14)); border-color:rgba(255,209,102,.55);}
+.attend-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:7px; margin-bottom:10px;}
+.attend-card{position:relative; border-radius:14px; padding:8px 4px 7px; text-align:center; background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.14); display:flex; flex-direction:column; align-items:center; gap:2px; min-height:96px;}
+.attend-card .ac-day{font-size:9.5px; font-weight:800; letter-spacing:.04em; color:var(--muted);}
+.attend-card .ac-ico{font-size:19px; line-height:1.1;}
+.attend-card .ac-rw{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; font-weight:700; color:#ffe7a6;}
+.attend-card .ac-skin{font-size:8.5px; line-height:1.25; color:#d9ccff; font-weight:700;}
+.attend-card .ac-skin i{display:block; font-style:normal; font-size:7.5px; color:var(--muted); font-weight:600;}
+.attend-card .ac-state{font-size:9px; font-weight:800; color:var(--muted); margin-top:auto;}
+.attend-card.claimed{opacity:.74; border-color:rgba(94,230,168,.5); background:rgba(94,230,168,.1);}
+.attend-card.claimed .ac-state{color:#9dffcf;}
+.attend-card.today{border-color:rgba(255,209,102,.9); background:linear-gradient(160deg, rgba(255,209,102,.26), rgba(255,77,141,.14));
+  box-shadow:0 0 18px rgba(255,180,80,.34); animation:pulseGold 1.6s infinite;}
+.attend-card.today .ac-state{color:#fff3c4;}
+.attend-card.grand{grid-column:span 2;}
+.attend-card.grand .ac-rw{font-size:19px; color:#ffd166;}
+.attend-card.locked{opacity:.6;}
+@keyframes pulseGold{0%,100%{box-shadow:0 0 10px rgba(255,180,80,.2);}50%{box-shadow:0 0 22px rgba(255,180,80,.5);}}

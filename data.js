@@ -10,10 +10,34 @@ const D = SR.DATA = {
   cityHalf:92,
   bound:86.8,
   startCash:2500000,
-  /* 💎 캐시(다이아) — 테스트 모드: 실제 결제 PG 미연동, 웰컴 체험 100💎 지급 */
+  /* 💎 다이아 인앱결제 — 테스트 결제 모드: 실제 카드 청구 없음, 웰컴 체험 100💎 지급 */
   welcomeGems:100,
-  gemPacks:[{gems:100, note:'소량 체험'}, {gems:500, note:'넉넉 체험'}],
-  gemNotice:'실제 결제(PG)는 스토어 출시 후 연동 예정 · 지금은 체험용 충전만 가능',
+  gemNotice:'테스트 결제 모드 — 실제 카드 청구 없음 · 스토어 출시 후 Google Play / RevenueCat 실결제 연동 예정',
+  /* 승인 03호: 다이아 인앱결제 패키지 4종 (버튼 탭 시 체험 지급 · 실제 청구 없음) */
+  gemStore:[
+    {id:'starter', name:'스타터팩', price:2900, priceText:'₩2,900', gems:100, once:true, adFree:true, welcomeBadge:true, tag:'1회 한정',
+      desc:'100💎 + 전면 광고 영구 제거 + 웰컴 뱃지', perks:['💎 100 다이아 즉시 지급','🚫 전면 광고 영구 제거','🎖 웰컴 뱃지']},
+    {id:'g100', name:'다이아 100💎', price:1500, priceText:'₩1,500', gems:100, tag:'', desc:'가볍게 충전하는 소량 패키지', perks:[]},
+    {id:'g350', name:'다이아 350💎', price:4900, priceText:'₩4,900', gems:350, tag:'인기!', desc:'가장 많이 찾는 인기 구성', perks:[]},
+    {id:'g1000', name:'다이아 1,000💎', price:12000, priceText:'₩12,000', gems:1000, tag:'최고 가성비!', desc:'한 번에 넉넉하게 담는 대용량', perks:[]}
+  ],
+  /* 승인 04호: 7일 출석 체크 보상 (Day 3 산타 코트 · Day 7 한복 자켓) */
+  attendance:[
+    {day:1, type:'cash', amount:30000},
+    {day:2, type:'cash', amount:50000},
+    {day:3, type:'gem', amount:5, skin:'season_santa', skinNote:'연말 네온 산타 코트'},
+    {day:4, type:'cash', amount:80000},
+    {day:5, type:'gem', amount:10},
+    {day:6, type:'cash', amount:100000},
+    {day:7, type:'gem', amount:30, skin:'season_hanbok', skinNote:'설날 한복 라이더 자켓'}
+  ],
+  /* 기간 한정 시즌 스킨 2종 — 내 옷장(보관함)에서 착용 */
+  seasonOutfits:[
+    {id:'season_santa', cat:'jacket', name:'연말 네온 산타 코트', icon:'🎅', color:'#d7263d', style:'santa',
+      period:'기간 한정 · 연말 시즌 (~2027.01.03)', desc:'빨간 산타 코트 · 출석 Day 3 보상'},
+    {id:'season_hanbok', cat:'jacket', name:'설날 한복 라이더 자켓', icon:'🧧', color:'#ff8fa3', style:'hanbok',
+      period:'기간 한정 · 설날 시즌 (~2027.03.01)', desc:'한복 저고리 라이더 자켓 · 출석 Day 7 완주 보상'}
+  ],
   startPos:{x:1.5, z:25, yaw:Math.PI - 0.24},
   startHunger:78, startEnergy:86,
   clockStart:20*60+30,
@@ -162,6 +186,7 @@ const D = SR.DATA = {
   vehicleTrialSec:20,
 
   /* ---- 인형뽑기 경품: 캐릭터 얼굴·스킨 코스메틱 ---- */
+  /* (시즌 한정 스킨은 D.seasonOutfits · 출석 체크로 지급) */
   cosmetics:[
     {id:'cos_pink', name:'핑크 볼터치', icon:'🌸', icon3:'', desc:'발그레 핑크 볼터치', color:'#ff7fae'},
     {id:'cos_star', name:'별빛 스티커', icon:'⭐', desc:'볼에 반짝이는 별 스티커', color:'#ffe066'},
