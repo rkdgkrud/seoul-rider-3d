@@ -38,8 +38,51 @@ function baseTex(style){
   }
   return styleBase[style];
 }
+/* v22.1 — 반복값 텍스처 캐시(건물·도로가 같은 (텍스처·rx·ry)면 공유) */
+const _repCache = {};
 function texRepeat(tex, rx, ry){
-  const t = tex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.needsUpdate = true; return t;
+  const k = tex.uuid + '|' + rx + '|' + ry;
+  if(_repCache[k]) return _repCache[k];
+  const t = tex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.needsUpdate = true;
+  _repCache[k] = t; return t;
+}
+/* v22.1 — 같은 (텍스처·틴트) 건물 벽 머티리얼 공유 */
+const _lamTexMatCache = {};
+function lamTexMat(tex, tint){
+  const k = tex.uuid + '|' + tint;
+  if(!_lamTexMatCache[k]) _lamTexMatCache[k] = new THREE.MeshLambertMaterial({map:tex, color:tint, emissive:0xffffff, emissiveMap:tex, emissiveIntensity:0.95});
+  return _lamTexMatCache[k];
+}
+/* v22.1 — 박스 6면을 3그룹(±x / ±y / ±z)으로 묶은 공용 지오메트리: 건물 드로우콜 6→3 */
+let _box3Geo = null;
+function box3Geo(){
+  if(!_box3Geo){
+    const g = new THREE.BoxGeometry(1,1,1);
+    g.groups.length = 0;
+    g.addGroup(0, 12, 0); g.addGroup(12, 12, 1); g.addGroup(24, 12, 2);
+    _box3Geo = g;
+  }
+  return _box3Geo;
+}
+/* v22.1 — 발광 풀/데칼 머티리얼 캐시 (같은 색·불투명도 공유 → 정적 배칭 대상) */
+const _poolMatCache = {};
+function poolMat(color, op){
+  const hex = (typeof color === 'string') ? new THREE.Color(color).getHex() : color;
+  const cs = (typeof color === 'string') ? color : ('#' + ('000000' + hex.toString(16)).slice(-6));
+  const k = hex + '|' + op;
+  if(!_poolMatCache[k]) _poolMatCache[k] = new THREE.MeshBasicMaterial({map:T.pool(cs), color:hex, transparent:true, opacity:op, depthWrite:false, blending:THREE.AdditiveBlending, fog:false});
+  return _poolMatCache[k];
+}
+/* v22.1 — 간판 머티리얼/차양 머티리얼 캐시 */
+const _signMatCache = {};
+function signMat(tex){
+  if(!_signMatCache[tex.uuid]) _signMatCache[tex.uuid] = new THREE.MeshBasicMaterial({map:tex, transparent:true, depthWrite:false, side:THREE.DoubleSide, toneMapped:false, fog:false});
+  return _signMatCache[tex.uuid];
+}
+const _awnMatCache = {};
+function awnMat(tex){
+  if(!_awnMatCache[tex.uuid]) _awnMatCache[tex.uuid] = new THREE.MeshLambertMaterial({map:tex, emissive:0xffffff, emissiveMap:tex, emissiveIntensity:0.3, side:THREE.DoubleSide});
+  return _awnMatCache[tex.uuid];
 }
 
 /* 쇼핑몰 어닝 (줄무늬 차양) — 벽면 앞에 부착, 로컬 +z가 바깥 방향 */
@@ -47,7 +90,7 @@ function addAwning(x, y, z, w, ry, c1, c2, depth){
   depth = depth || 1.2;
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry||0; scene.add(g);
   const tex = T.awning(c1, c2);
-  const mat = new THREE.MeshLambertMaterial({map:tex, emissive:0xffffff, emissiveMap:tex, emissiveIntensity:0.3, side:THREE.DoubleSide});
+  const mat = awnMat(tex);
   const slope = new THREE.Mesh(G.box, mat); slope.scale.set(w, 0.07, depth); slope.rotation.x = 0.3; slope.position.set(0, -0.1, depth*0.47); g.add(slope);
   const val = new THREE.Mesh(G.box, mat); val.scale.set(w, 0.22, 0.05); val.position.set(0, -0.1 - Math.sin(0.3)*depth*0.5 - 0.13, Math.cos(0.3)*depth*0.95); g.add(val);
   // warm light strip under the awning
@@ -61,7 +104,7 @@ function addSign(parent, o){
   const tex = o.mode==='board'
     ? T.board(o.text, {color:o.color||'#ffd166', bg:o.bg||'#151024', sub:o.sub, w:o.tw||512, h:o.th||160, size:o.size})
     : T.neon(o.text, {color:o.color||'#ff4d8d', sub:o.sub, vertical:o.vertical, w:o.tw||(o.vertical?160:640), h:o.th||(o.vertical?640:160), size:o.size});
-  const mat = new THREE.MeshBasicMaterial({map:tex, transparent:true, depthWrite:false, side:THREE.DoubleSide, toneMapped:false, fog:false});
+  const mat = signMat(tex);
   const m = new THREE.Mesh(G.plane, mat);
   m.position.set(o.x, o.y, o.z); m.scale.set(o.w, o.h, 1); m.rotation.y = o.ry||0;
   m.renderOrder = 2;
@@ -87,11 +130,11 @@ function addBuilding(spec){
   const tX = texRepeat(base, rz, ry);
   const tZ = texRepeat(base, rx, ry);
   const tint = spec.tint || 0xffffff;
-  const matX = new THREE.MeshLambertMaterial({map:tX, color:tint, emissive:0xffffff, emissiveMap:tX, emissiveIntensity:0.95});
-  const matZ = new THREE.MeshLambertMaterial({map:tZ, color:tint, emissive:0xffffff, emissiveMap:tZ, emissiveIntensity:0.95});
+  const matX = lamTexMat(tX, tint);
+  const matZ = lamTexMat(tZ, tint);
   const roof = SR.mat(spec.roof || 0x12141f);
-  const mats = [matX, matX, roof, roof, matZ, matZ];
-  const m = new THREE.Mesh(G.box, mats);
+  const mats = [matX, roof, matZ];
+  const m = new THREE.Mesh(box3Geo(), mats);
   m.position.set(x, h/2, z); m.scale.set(w, h, d); scene.add(m);
   // roof details
   addBox(scene, SR.mat(0x171a26), x + w*0.12, h + 1.1, z - d*0.1, w*0.28, 2.2, d*0.3);
@@ -119,10 +162,10 @@ function buildDept(){
   const base = baseTex('dept');
   const rx = 1.6, ry = 2.3, rz = 1.6;
   const tX = texRepeat(base, rz, ry), tZ = texRepeat(base, rx, ry);
-  const matX = new THREE.MeshLambertMaterial({map:tX, color:0xffffff, emissive:0xffffff, emissiveMap:tX, emissiveIntensity:0.95});
-  const matZ = new THREE.MeshLambertMaterial({map:tZ, color:0xffffff, emissive:0xffffff, emissiveMap:tZ, emissiveIntensity:0.95});
+  const matX = lamTexMat(tX, 0xffffff);
+  const matZ = lamTexMat(tZ, 0xffffff);
   const roof = SR.mat(0x17141f);
-  const m = new THREE.Mesh(G.box, [matX,matX,roof,roof,matZ,matZ]);
+  const m = new THREE.Mesh(box3Geo(), [matX, roof, matZ]);
   m.position.set(x, h/2, z); m.scale.set(w, h, d); scene.add(m);
   addCollider(x, z, w, d);
   // ledges & corner pillars
@@ -188,7 +231,7 @@ function addPortalVisual(p){
   ring.rotation.x = -Math.PI/2; ring.position.set(p.x, 0.2, p.z); ring.scale.set(p.r, p.r, 1); scene.add(ring);
   const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.35,0.5,32), ringMat.clone());
   ring2.rotation.x = -Math.PI/2; ring2.position.set(p.x, 0.21, p.z); ring2.scale.set(p.r, p.r, 1); scene.add(ring2);
-  const glow = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(p.color), color:p.color, transparent:true, opacity:0.5, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  const glow = new THREE.Mesh(G.plane, poolMat(p.color, 0.5));
   glow.rotation.x = -Math.PI/2; glow.position.set(p.x, 0.19, p.z); glow.scale.set(p.r*2.6, p.r*2.6, 1); scene.add(glow);
   const lab = SR.glowSprite(T.label(p.label, p.sub, p.color), 0xffffff, 5.4, 1);
   lab.material.blending = THREE.NormalBlending; lab.material.depthWrite = false; lab.material.toneMapped = false; lab.material.fog = false;
@@ -316,10 +359,11 @@ function buildHotspot(h){
     const p2 = P(s*(span*0.27), winY+winH/2+0.12, 0.12);
     addBox(scene, SR.mat(0x231c2c, 0x2a2018, 0.4), p2.x, p2.y, p2.z, along ? 0.18 : winW+0.25, 0.14, along ? winW+0.25 : 0.18);
   }
-  // 2) 문 (따뜻한 발광) + 문틀
+  // 2) 문 (따뜻한 발광) + 문틀 — v22.1 문 머티리얼 공유
   const doorW = 1.55, doorH = 2.5;
   const dp = P(0, doorH/2 + 0.08, 0.09);
-  const doorMat = new THREE.MeshBasicMaterial({map:warmWindowTex(), toneMapped:false, fog:false});
+  if(!W._warmMat) W._warmMat = new THREE.MeshBasicMaterial({map:warmWindowTex(), toneMapped:false, fog:false});
+  const doorMat = W._warmMat;
   const door = new THREE.Mesh(G.plane, doorMat);
   door.position.set(dp.x, dp.y, dp.z); door.scale.set(doorW, doorH, 1); door.rotation.y = f.ry; scene.add(door);
   for(const s of [-1, 1]){
@@ -344,7 +388,7 @@ function buildHotspot(h){
   const pk = h.pickup;
   const ringMat = new THREE.MeshBasicMaterial({color:h.color, transparent:true, opacity:0.8, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending, fog:false, toneMapped:false});
   const ring = new THREE.Mesh(G.ring, ringMat); ring.rotation.x = -Math.PI/2; ring.position.set(pk.x, 0.2, pk.z); ring.scale.set(2.3, 2.3, 1); scene.add(ring);
-  const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(h.color), color:new THREE.Color(h.color).getHex(), transparent:true, opacity:0.42, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  const pool = new THREE.Mesh(G.plane, poolMat(h.color, 0.42));
   pool.rotation.x = -Math.PI/2; pool.position.set(pk.x, 0.185, pk.z); pool.scale.set(6.2, 6.2, 1); scene.add(pool);
   W.shopRings.push({ring:ring, pool:pool, base:2.3, phase:h.x*0.13 + h.z*0.07});
   // 7) 가게 앞 작은 입간판 (메뉴 보드) — v22 lite 매장은 생략
@@ -401,7 +445,7 @@ function buildArch(ax, az, across, name, sub, color, icon){
   if(across === 'x'){ addBox(g, gate, 0, H+0.35, 0, W2*2+1.4, 1.1, 0.8); addBox(g, glow, 0, H+0.95, 0, W2*2+1.5, 0.1, 0.12); addBox(g, glow, 0, H-0.22, 0, W2*2+1.5, 0.1, 0.12); }
   else { addBox(g, gate, 0, H+0.35, 0, 0.8, 1.1, W2*2+1.4); addBox(g, glow, 0, H+0.95, 0, 0.12, 0.1, W2*2+1.5); addBox(g, glow, 0, H-0.22, 0, 0.12, 0.1, W2*2+1.5); }
   const tex = T.neon(icon + ' ' + name, {color:color, sub:sub, w:1024, h:256, size:104});
-  const smat = new THREE.MeshBasicMaterial({map:tex, transparent:true, depthWrite:false, side:THREE.DoubleSide, toneMapped:false, fog:false});
+  const smat = signMat(tex);   // v22.1 같은 문구 아치는 머티리얼 공유 → 인스턴싱
   for(const s of [0, Math.PI]){
     const m = new THREE.Mesh(G.plane, smat);
     m.position.set(0, H+0.34, 0); m.scale.set(11.5, 2.9, 1);
@@ -411,8 +455,8 @@ function buildArch(ax, az, across, name, sub, color, icon){
     g.add(m);
   }
   const gl = SR.glowSprite(T.glow(color), new THREE.Color(color).getHex(), 13, 0.35); gl.position.set(0, H+0.4, 0); g.add(gl);
-  if(across === 'x'){ const pl = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(color), color:new THREE.Color(color).getHex(), transparent:true, opacity:0.32, depthWrite:false, blending:THREE.AdditiveBlending, fog:false})); pl.rotation.x = -Math.PI/2; pl.position.set(0, 0.06, 0); pl.scale.set(20, 9, 1); g.add(pl); }
-  else { const pl = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(color), color:new THREE.Color(color).getHex(), transparent:true, opacity:0.32, depthWrite:false, blending:THREE.AdditiveBlending, fog:false})); pl.rotation.x = -Math.PI/2; pl.position.set(0, 0.06, 0); pl.scale.set(9, 20, 1); g.add(pl); }
+  if(across === 'x'){ const pl = new THREE.Mesh(G.plane, poolMat(color, 0.32)); pl.rotation.x = -Math.PI/2; pl.position.set(0, 0.06, 0); pl.scale.set(20, 9, 1); g.add(pl); }
+  else { const pl = new THREE.Mesh(G.plane, poolMat(color, 0.32)); pl.rotation.x = -Math.PI/2; pl.position.set(0, 0.06, 0); pl.scale.set(9, 20, 1); g.add(pl); }
 }
 
 /* 구역별 바닥 표지 · 랜드마크 (홍대 버스킹 광장 · 연남 숲길 공원 · 버스킹 스테이지) */
@@ -439,7 +483,7 @@ function buildZoneDecor(){
   const bring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({color:0xc77dff, transparent:true, opacity:0.55, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending, fog:false, toneMapped:false}));
   bring.rotation.x = -Math.PI/2; bring.position.set(59.5, 0.2, 22); bring.scale.set(3.6, 3.6, 1); scene.add(bring);
   W.shopRings.push({ring:bring, pool:null, base:3.6, phase:1.7});
-  const bpool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#c77dff'), color:0xc77dff, transparent:true, opacity:0.4, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  const bpool = new THREE.Mesh(G.plane, poolMat('#c77dff', 0.4));
   bpool.rotation.x = -Math.PI/2; bpool.position.set(59.5, 0.19, 22); bpool.scale.set(10, 10, 1); scene.add(bpool);
 
   // --- 연남 경의선숲길 공원 (block 60,-20 북쪽) ---
@@ -461,7 +505,7 @@ function buildZoneDecor(){
 
   // --- 구역별 은은한 바닥 네온 띠 (구역 색감) : 도로 가장자리 라인 ---
   const zoneLine = (x, z, w, d, color, op)=>{
-    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(color), color:new THREE.Color(color).getHex(), transparent:true, opacity:op, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const m = new THREE.Mesh(G.plane, poolMat(color, op));
     m.rotation.x = -Math.PI/2; m.position.set(x, 0.052, z); m.scale.set(w, d, 1); scene.add(m);
   };
   zoneLine(-40, -60, 1.2, 34, '#ff7a45', 0.30); zoneLine(-40, 20, 1.2, 34, '#ff7a45', 0.26);
@@ -486,7 +530,7 @@ function buildZoneDecor(){
   {
     const grass = new THREE.Mesh(G.plane, SR.mat(0x0b2a1f, 0x03120c, 0.30)); grass.rotation.x = -Math.PI/2; grass.position.set(-100, 0.17, 100); grass.scale.set(26, 26, 1); scene.add(grass);
     // 잔디 포인트 소형 조명 (바닥 네온 포인트)
-    const dotMat = new THREE.MeshBasicMaterial({map:T.pool('#38d9a9'), color:0x38d9a9, transparent:true, opacity:0.16, depthWrite:false, blending:THREE.AdditiveBlending, fog:false});
+    const dotMat = poolMat('#38d9a9', 0.16);
     for(const p of [[-107,95],[-94,105],[-106,108]]){ const dm = new THREE.Mesh(G.plane, dotMat); dm.rotation.x = -Math.PI/2; dm.position.set(p[0], 0.175, p[1]); dm.scale.set(4, 4, 1); scene.add(dm); }
     // 벤칭 2개
     for(const b of [[-104.5, 96.5], [-95.5, 103.5]]){
@@ -529,7 +573,7 @@ function buildHangangRiver(){
   const sp = [[-140,60],[-152,88],[-168,104],[-145,116],[-160,48],[-176,72],[-142,20],[-164,-6],[-150,-36],[-172,-52],[-138,-14],[-184,132],[-158,138],[-136,96]];
   sp.forEach((p, i)=>{
     const c = sparkCols[i % sparkCols.length];
-    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(c), color:new THREE.Color(c).getHex(), transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const m = new THREE.Mesh(G.plane, poolMat(c, 0.26));
     m.rotation.x = -Math.PI/2; m.position.set(p[0], 0.03, p[1]); m.scale.set(15, 4.6, 1); scene.add(m);
   });
   // 한강 다리 (서쪽으로 뻠은 다리 데크 + 네온 라인 + 글로우)
@@ -1093,10 +1137,13 @@ function buildCars(){
   ];
   for(const d of defs){
     const g = A.buildCar(d.color, d.taxi); scene.add(g);
-    W.cars.push({g:g, axis:d.axis, line:d.line, dir:d.dir, s:d.s, v:d.cruise*0.6, cruise:d.cruise});
+    // v22.1 — 거리 LOD 버킷: near(근거리 디테일) / mid(타이어) / core(차체·유리)
+    const near = [], mid = [];
+    g.traverse(o=>{ if(!(o.isMesh || o.isSprite)) return; const t = o.userData.lod; if(t === 1) near.push(o); else if(t === 2) mid.push(o); });
+    W.cars.push({g:g, axis:d.axis, line:d.line, dir:d.dir, s:d.s, v:d.cruise*0.6, cruise:d.cruise, near:near, mid:mid, lod:-1});
   }
 }
-function updateCars(dt, t){
+function updateCars(dt, t, camPos){
   for(const c of W.cars){
     let next = null;
     if(c.dir > 0){ for(const r of D.roads){ if(r > c.s + 7){ next = r; break; } } }
@@ -1120,6 +1167,17 @@ function updateCars(dt, t){
     if(c.axis==='z'){ px = c.line - c.dir*2.25; pz = c.s; ry = c.dir > 0 ? 0 : Math.PI; }
     else { px = c.s; pz = c.line + c.dir*2.25; ry = c.dir > 0 ? Math.PI/2 : -Math.PI/2; }
     c.g.position.set(px, 0, pz); c.g.rotation.y = ry;
+    // v22.1 거리 LOD — 42m↓ 전체 · 70m↓ 차체+타이어 · 115m↓ 차체만 · 그 밖은 그리지 않음
+    if(camPos){
+      const dx = px - camPos.x, dz = pz - camPos.z, d2 = dx*dx + dz*dz;
+      const st = d2 > 115*115 ? 0 : (d2 > 70*70 ? 1 : (d2 > 42*42 ? 2 : 3));
+      if(st !== c.lod){
+        c.lod = st;
+        c.g.visible = st > 0;
+        for(let i=0;i<c.near.length;i++) c.near[i].visible = st >= 3;
+        for(let i=0;i<c.mid.length;i++) c.mid[i].visible = st >= 2;
+      }
+    }
   }
 }
 
@@ -1153,7 +1211,7 @@ function buildPeds(){
     W.peds.push({g:g, kind:'line', x:a[0], z1:a[1], z2:a[2], z:a[1] + (a[2]-a[1])*Math.random(), dir:a[3], speed:a[4]*U.rand(0.9, 1.1), phase:Math.random()*6});
   }
 }
-function updatePeds(dt, t){
+function updatePeds(dt, t, camPos){
   for(const p of W.peds){
     let x, z, ry;
     if(p.kind === 'line'){
@@ -1182,6 +1240,11 @@ function updatePeds(dt, t){
     if(arms){ arms[0].rotation.x = -sw*0.42; arms[1].rotation.x = sw*0.42; }
     p.g.position.y = 0.16 + Math.abs(Math.sin(p.phase))*0.035;
     if(ud.armL) ud.armL.rotation.x = -sw*0.45;
+    // v22.1 거리 컬링 — 62m 밖 행인은 그리지 않음 (작은 실루엣 · 드로우콜 절감)
+    if(camPos){
+      const dx = x - camPos.x, dz = z - camPos.z;
+      p.g.visible = (dx*dx + dz*dz) <= 62*62;
+    }
   }
 }
 
@@ -1463,7 +1526,7 @@ function buildStreetLife(){
     sign.position.set(-W2/2 - 0.02, 2.86, -L2/2 + 0.5); sign.rotation.y = -Math.PI/2; sign.scale.set(1.55, 0.52, 1); g.add(sign);
     addBox(g, steel, -W2/2 + 0.08, 2.96, -L2/2 + 0.5, 0.06, 0.5, 0.06);
     // 바닥 불빛 풀
-    const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ffd59a'), color:0xffd59a, transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const pool = new THREE.Mesh(G.plane, poolMat('#ffd59a', 0.26));
     pool.rotation.x = -Math.PI/2; pool.position.set(0, 0.176, 0); pool.scale.set(4.2, 5.4, 1); g.add(pool);
     // 뒷유리 벽 충돌체 (회전 반영)
     const bx = sh.x + (W2/2 - 0.08)*cos(ry), bz = sh.z - (W2/2 - 0.08)*sin(ry);
@@ -1510,7 +1573,7 @@ function addBrickKiosk(x, z, ry, w, label, color){
   addBox(g, SR.mat(0x1a100e, 0x0a0606, 0.3), 0, 3.30, 0.08, 3.0, 0.95, 0.10);
   const gl = SR.glowSprite(T.glow(color), new THREE.Color(color).getHex(), 3.2, 0.32); gl.position.set(0, 1.5, 0.55); g.add(gl);
   // 바닥 웜풀
-  const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ffcf8a'), color:0xffcf8a, transparent:true, opacity:0.24, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  const pool = new THREE.Mesh(G.plane, poolMat('#ffcf8a', 0.24));
   pool.rotation.x = -Math.PI/2; pool.position.set(0, 0.03, 0.95); pool.scale.set(4.8, 4.2, 1); g.add(pool);
   // 충돌체 (회전 반영)
   if(Math.abs(Math.cos(ry)) > 0.5) addCollider(x, z, w + 0.1, 0.62); else addCollider(x, z, 0.62, w + 0.1);
@@ -1542,7 +1605,7 @@ function addBuskingProps(){
     addCyl(scene, steel, sp[0], 0.16 + 0.03, sp[1], 0.26, 0.06);
     addBox(scene, SR.mat(0x121219, 0x06060a, 0.3), sp[0], 0.16 + 2.66, sp[1], 0.24, 0.24, 0.3);
     const gl = SR.glowSprite(T.glow(sp[2]), sp[3], 1.7, 0.8); gl.position.set(sp[0], 0.16 + 2.7, sp[1]); scene.add(gl);
-    const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(sp[2]), color:sp[3], transparent:true, opacity:0.34, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const pool = new THREE.Mesh(G.plane, poolMat(sp[3], 0.34));
     pool.rotation.x = -Math.PI/2; pool.position.set(sp[0], 0.185, sp[1] + 1.4); pool.scale.set(4.8, 4.8, 1); scene.add(pool);
   }
   // 무대 앞 모니터 스피커 2개
@@ -1569,7 +1632,7 @@ function addGangnamModern(){
     addBox(g, SR.matBasic(0xd8ecff, {fog:false}), 0, hy - 0.10, -(hd - 0.22), hw*1.86, 0.05, 0.08);
     addBox(g, SR.matBasic(0xffd9a0, {fog:false}), 0, hy - 0.10, 0, hw*0.9, 0.05, 0.07);
     const gl = SR.glowSprite(T.glow('#cfe6ff'), 0xcfe6ff, 5.2, 0.30); gl.position.set(0, hy - 0.2, 0); g.add(gl);
-    const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#cfe6ff'), color:0xcfe6ff, transparent:true, opacity:0.22, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const pool = new THREE.Mesh(G.plane, poolMat('#cfe6ff', 0.22));
     pool.rotation.x = -Math.PI/2; pool.position.set(0, 0.03, 0); pool.scale.set(6.4, 4.6, 1); g.add(pool);
   }
   // 2) 밤야경 전망대 — 유리 난간 + 황동 망원경
@@ -1753,7 +1816,7 @@ function buildHealSpots(){
     const ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({color:cHex, transparent:true, opacity:0.5, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending, fog:false, toneMapped:false}));
     ring.rotation.x = -Math.PI/2; ring.position.set(h.x, 0.182, h.z); ring.scale.set(2.1, 2.1, 1); scene.add(ring);
     W.shopRings.push({ring:ring, pool:null, base:2.1, phase:i*1.9 + 0.6});
-    const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool(h.color), color:cHex, transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+    const pool = new THREE.Mesh(G.plane, poolMat(h.color, 0.26));
     pool.rotation.x = -Math.PI/2; pool.position.set(h.x, 0.178, h.z); pool.scale.set(6.8, 6.8, 1); scene.add(pool);
     const lab = SR.glowSprite(T.label((h.icon || '📸') + ' ' + (h.short || h.name), '힐링 스팟 · 기력 +15', h.color), 0xffffff, 3.8, 1);
     lab.material.blending = THREE.NormalBlending; lab.material.depthWrite = false; lab.material.toneMapped = false; lab.material.fog = false;
@@ -1767,7 +1830,7 @@ function buildHealSpots(){
 /* ---------- 비컨 (배달 목표 빛기둥) ---------- */
 let beacon = null;
 function buildBeacon(){
-  const g = new THREE.Group(); g.visible = false;
+  const g = new THREE.Group(); g.visible = false; g.userData.noBatch = true;
   const m1 = new THREE.MeshBasicMaterial({color:0xffd166, transparent:true, opacity:0.22, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
   const c1 = new THREE.Mesh(G.cyl, m1); c1.scale.set(1.1, 70, 1.1); c1.position.y = 35; g.add(c1);
   const m2 = new THREE.MeshBasicMaterial({color:0xffd166, transparent:true, opacity:0.55, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
@@ -1828,12 +1891,12 @@ function buildShowroom(){
   addSign(scene, {x:cx - w/2 - 0.26, y:3.6, z:cz - 0.6, w:4.6, h:1.3, ry:-Math.PI/2, text:'SUPERCAR', color:'#ffd166', tw:512, th:140});
   addSign(scene, {x:cx + w/2 + 0.26, y:3.6, z:cz - 0.6, w:4.6, h:1.3, ry:Math.PI/2, text:'SUPERBIKE', color:'#ff5c8a', tw:512, th:140});
   // 전시 플랫폼 (회전 턴테이블)
-  const plat1 = new THREE.Group(); plat1.position.set(-16.4, 0.2, -12.0); scene.add(plat1);
+  const plat1 = new THREE.Group(); plat1.position.set(-16.4, 0.2, -12.0); scene.add(plat1); plat1.userData.noBatch = true;
   addBox(plat1, SR.mat(0x222838, 0x10121a, 0.5), 0, 0.1, 0, 2.6, 0.22, 4.4);
   addBox(plat1, cyan, 0, 0.22, 2.2, 2.5, 0.04, 0.07); addBox(plat1, cyan, 0, 0.22, -2.2, 2.5, 0.04, 0.07);
   const bikeShow = A.buildBike(0xe63946, 0x5ce1e6); bikeShow.scale.setScalar(1.25); bikeShow.position.y = 0.24; plat1.add(bikeShow);
   addCollider(-16.4, -12.0, 3.0, 4.8);
-  const plat2 = new THREE.Group(); plat2.position.set(-10.2, 0.2, -11.6); scene.add(plat2);
+  const plat2 = new THREE.Group(); plat2.position.set(-10.2, 0.2, -11.6); scene.add(plat2); plat2.userData.noBatch = true;
   addBox(plat2, SR.mat(0x222838, 0x10121a, 0.5), 0, 0.1, 0, 4.6, 0.22, 5.6);
   addBox(plat2, lime, 0, 0.22, 2.8, 4.5, 0.04, 0.07); addBox(plat2, lime, 0, 0.22, -2.8, 4.5, 0.04, 0.07);
   const carShow = A.buildSupercar(0xa8e619, 0xd8ff3c); carShow.position.y = 0.24; carShow.rotation.y = 0.0; plat2.add(carShow);
@@ -1846,6 +1909,11 @@ function buildShowroom(){
   const hMat = new THREE.MeshBasicMaterial({map:hTex, transparent:true, depthWrite:false, toneMapped:false, fog:false, side:THREE.DoubleSide});
   const hp = new THREE.Mesh(G.plane, hMat); hp.rotation.x = -Math.PI/2; hp.position.set(cx, padY + 0.1, cz); hp.scale.set(4.6, 1.55, 1); scene.add(hp);
   const heliShow = A.buildHeli(0x1d2436, 0xffd166); heliShow.position.set(cx, padY + 0.1, cz); heliShow.rotation.y = 0.35; scene.add(heliShow);
+  // v22.1 — 헬기 동체는 정적 배칭 대상, 회전부(로터·등)·스프라이트만 배칭 제외
+  { const hr0 = heliShow.userData.refs || {}; for(const k of ['mainRotor','tailRotor','navLg','navRg']){ const o = hr0[k]; if(o){ if(o.traverse) o.traverse(x=>{ x.userData.noBatch = true; }); else o.userData.noBatch = true; } } }
+  // v22.1 — 회전 턴테이블 전시물은 거리 컬링(60m 밖 숨김)
+  W._dynCull = W._dynCull || [];
+  W._dynCull.push({g:plat1, x:-16.4, z:-12.0, d2:60*60}, {g:plat2, x:-10.2, z:-11.6, d2:60*60});
   // 조명
   const pl1 = new THREE.PointLight(0xc6ff4d, 1.5, 26, 2); pl1.position.set(-12.5, 4.4, -8.4); scene.add(pl1); W.lampCount++;
   const pl2 = new THREE.PointLight(0xff5c8a, 1.1, 18, 2); pl2.position.set(-16.4, 3.0, -10.4); scene.add(pl2); W.lampCount++;
@@ -2234,6 +2302,112 @@ function buildMyeongdongLandmarks(){
 }
 
 /* ---------- 초기화 ---------- */
+/* ============================================================
+   v22.1 — 정적 메시 인스턴싱 배칭 (외곽 구역 드로우콜 최적화)
+   같은 지오메트리+머티리얼(+렌더순서)의 정적 메시를 InstancedMesh 1콜로 합친다.
+   애니메이션되는 것(포탈·상점 링·차량·행인·턴테이블·전시 탈것·타워 비컨·웨트글로우 등)은 제외.
+   ============================================================ */
+function batchStatic(){
+  scene.updateMatrixWorld(true);
+  const skip = new Set();
+  const mark = (o)=>{ if(o) o.traverse(x=>skip.add(x)); };
+  for(const r of W.shopRings){ skip.add(r.ring); }   // pool은 정적 → 배칭 후 참조 remap
+  for(const p of W.portals){ skip.add(p.ring); skip.add(p.ring2); skip.add(p.glow); skip.add(p.label); }
+  for(const c of W.cars) mark(c.g);
+  for(const p of W.peds) mark(p.g);
+  if(W._healSpots) for(const hs of W._healSpots){ skip.add(hs.ring); skip.add(hs.label); }
+  if(W._towerBeacons) for(const bb of W._towerBeacons) skip.add(bb);
+  if(W._towerDeckGlow) skip.add(W._towerDeckGlow);
+  if(W._skyBeam) skip.add(W._skyBeam);
+  if(W._wetGlows) for(const w of W._wetGlows) skip.add(w.m);
+  if(W._puddleGlows) for(const g of W._puddleGlows) skip.add(g);
+  if(beacon) mark(beacon.g);
+  // 1) 거리 기반 글로우 스프라이트 컬링 목록 (128×128 글로우 텍스처만 — 라벨·타워 비컨·동적 그룹 제외)
+  W._glowFar = [];
+  const _wp = new THREE.Vector3();
+  scene.traverse(o=>{
+    if(!o.isSprite) return;
+    const tx = o.material && o.material.map;
+    if(!tx || !tx.image || tx.image.width !== 128 || tx.image.height !== 128) return;
+    if(skip.has(o)) return;
+    let a = o.parent, sk = false;
+    while(a){ if(a.userData && a.userData.noBatch){ sk = true; break; } a = a.parent; }
+    if(sk) return;
+    o.getWorldPosition(_wp);
+    const sc = Math.max(o.scale.x, o.scale.y);
+    const cd = Math.min(90, Math.max(42, 38 + sc * 9));
+    W._glowFar.push({s:o, x:_wp.x, z:_wp.z, d2:cd*cd});
+  });
+  // 2) 정적 메시 버킷 수집
+  const buckets = new Map();
+  scene.traverse(o=>{
+    if(!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    if(skip.has(o)) return;
+    let a = o.parent, nb = !!o.userData.noBatch;
+    while(a && !nb){ if((a.userData && a.userData.noBatch) || skip.has(a)) nb = true; a = a.parent; }
+    if(nb) return;
+    const mat = o.material;
+    let k;
+    if(Array.isArray(mat)){
+      k = 'M|' + o.geometry.uuid + '|' + mat.map(m=>m.uuid).join(',') + '|' + o.renderOrder;
+    } else {
+      if(!mat) return;
+      if(mat.transparent && mat.depthWrite) return;   // 깊이 쓰는 투명체는 정렬 의존 → 제외
+      k = 'S|' + o.geometry.uuid + '|' + mat.uuid + '|' + o.renderOrder;
+    }
+    let b = buckets.get(k);
+    if(!b){ b = {geo:o.geometry, mat:mat, ro:o.renderOrder, list:[]}; buckets.set(k, b); }
+    b.list.push(o);
+  });
+  // 3) 2개 이상인 버킷만 InstancedMesh로 교체
+  const remap = new Map();
+  let conv = 0, groups = 0;
+  for(const b of buckets.values()){
+    if(b.list.length < 2) continue;
+    const im = new THREE.InstancedMesh(b.geo, b.mat, b.list.length);
+    im.renderOrder = b.ro || 0;
+    for(let i=0;i<b.list.length;i++){
+      const m = b.list[i];
+      im.setMatrixAt(i, m.matrixWorld);
+      remap.set(m, im);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    // r149 Frustum은 공유 geometry.boundingSphere만 보므로, 배치 전용 복제 지오메트리에 인스턴스 전체 AABB 구체를 설정 → 정상 프러스텀 컬링
+    const src = b.geo;
+    if(!src.boundingBox) src.computeBoundingBox();
+    if(src.boundingBox){
+      const bb = src.boundingBox;
+      const mn = new THREE.Vector3(Infinity,Infinity,Infinity), mx = new THREE.Vector3(-Infinity,-Infinity,-Infinity);
+      const corners = [];
+      for(const cx of [bb.min.x, bb.max.x]) for(const cy of [bb.min.y, bb.max.y]) for(const cz of [bb.min.z, bb.max.z]) corners.push(new THREE.Vector3(cx, cy, cz));
+      const v = new THREE.Vector3();
+      for(const m of b.list){
+        for(let j=0;j<8;j++){
+          v.copy(corners[j]).applyMatrix4(m.matrixWorld);
+          if(v.x<mn.x) mn.x=v.x; if(v.x>mx.x) mx.x=v.x;
+          if(v.y<mn.y) mn.y=v.y; if(v.y>mx.y) mx.y=v.y;
+          if(v.z<mn.z) mn.z=v.z; if(v.z>mx.z) mx.z=v.z;
+        }
+      }
+      const ctr = new THREE.Vector3().addVectors(mn, mx).multiplyScalar(0.5);
+      const rad = Math.hypot(mx.x-mn.x, mx.y-mn.y, mx.z-mn.z) * 0.5;
+      const gc = src.clone();
+      gc.boundingSphere = new THREE.Sphere(ctr, rad);
+      im.geometry = gc;
+      im.frustumCulled = true;
+    } else {
+      im.frustumCulled = false;
+    }
+    for(const m of b.list){ if(m.parent) m.parent.remove(m); }
+    scene.add(im);
+    conv += b.list.length; groups++;
+  }
+  // 4) 배칭된 메시를 참조하던 핸들 remap (그래픽 품질 토글용 상점 풀)
+  for(const r of W.shopRings){ if(r.pool && remap.has(r.pool)) r.pool = remap.get(r.pool); }
+  if(W._healSpots) for(const hs of W._healSpots){ if(hs.pool && remap.has(hs.pool)) hs.pool = remap.get(hs.pool); }
+  W._batch = {converted:conv, groups:groups, glowFar:W._glowFar.length};
+}
+
 W.build = function(sc){
   scene = sc;
   // v13 — 블루아워(해질녘) 대기 원근: 남색 안개 + 해질녘 하늘
@@ -2279,12 +2453,30 @@ W.build = function(sc){
   buildHealSpots();    // v15 — 동네 힐링 스팟 표식
   buildBeacon();
   updateSignals(0);
+  batchStatic();      // v22.1 — 정적 메시 인스턴싱 + 글로우 스프라이트 거리 컬링 목록
 };
 
 W.update = function(dt, t, camPos){
   updateSignals(t);
-  updateCars(dt, t);
-  updatePeds(dt, t);
+  updateCars(dt, t, camPos);
+  updatePeds(dt, t, camPos);
+  // v22.1 거리 기반 글로우 스프라이트 컬링
+  if(camPos && W._glowFar){
+    const gx = camPos.x, gz = camPos.z;
+    for(let i=0;i<W._glowFar.length;i++){
+      const g = W._glowFar[i];
+      const dx = g.x - gx, dz = g.z - gz;
+      g.s.visible = (dx*dx + dz*dz) <= g.d2;
+    }
+  }
+  // v22.1 거리 기반 동적 그룹 컬링 (전시장 회전 턴테이블 전시물)
+  if(camPos && W._dynCull){
+    for(let i=0;i<W._dynCull.length;i++){
+      const d = W._dynCull[i]; if(!d.g) continue;
+      const dx = d.x - camPos.x, dz = d.z - camPos.z;
+      d.g.visible = (dx*dx + dz*dz) <= d.d2;
+    }
+  }
   if(camPos){ updateSnow(dt, t, camPos.x, camPos.z); updateRain(dt, t, camPos.x, camPos.z); updateRipples(dt, t, camPos.x, camPos.z); }
   updateSteam(t);
   if(W._healSpots) for(let i=0;i<W._healSpots.length;i++){ const hs = W._healSpots[i]; hs.label.position.y = hs.baseY + Math.sin(t*1.5 + i*1.3)*0.08; }

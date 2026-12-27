@@ -2802,6 +2802,7 @@ function openLedger(){
     h += '<div class="lg-sec">🧾 어제 정산 영수증 (Day ' + last.day + ' · ' + dateOf(last.day) + ')</div><div class="lg-receipt">'
       + row('매출', U.won(last.gross || 0), 'sub')
       + row('현실 비용', U.won(last.cost || 0), 'sub')
+      + ((last.zonePay || 0) !== 0 ? row('🏷️ 구역 단가 보정 (v21)', wonS(last.zonePay || 0), 'sub') : '')
       + ((last.investFee || 0) > 0 ? row('📈 주식 수수료', U.won(last.investFee), 'sub') : '')
       + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
       + ((last.eventGain || 0) > 0 ? row('🎭 현실 이벤트 수입', U.won(last.eventGain), 'sub') : '')

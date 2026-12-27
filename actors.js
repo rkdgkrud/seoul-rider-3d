@@ -801,13 +801,13 @@ SR.Actors.buildCar = function(color, taxi){
   const paint = new THREE.MeshStandardMaterial({color:new THREE.Color(color).multiplyScalar(0.78), roughness:0.28, metalness:0.55, envMapIntensity:1.35});
   const glass = CAR_GLASS_MAT, dark = SR.mat(0x0b0c12);
   // lower body + hood / trunk deck
-  const body = new THREE.Mesh(G.box, paint); body.scale.set(1.86, 0.46, 4.36); body.position.y = 0.66; g.add(body);
-  const hood = new THREE.Mesh(G.box, paint); hood.scale.set(1.74, 0.13, 1.1); hood.position.set(0, 0.92, 1.6); hood.rotation.x = 0.045; g.add(hood);
-  const trunk = new THREE.Mesh(G.box, paint); trunk.scale.set(1.74, 0.15, 0.92); trunk.position.set(0, 0.93, -1.66); g.add(trunk);
+  const body = new THREE.Mesh(G.box, paint); body.scale.set(1.86, 0.46, 4.36); body.position.y = 0.66; body.userData.lod = 0; g.add(body);
+  const hood = new THREE.Mesh(G.box, paint); hood.scale.set(1.74, 0.13, 1.1); hood.position.set(0, 0.92, 1.6); hood.rotation.x = 0.045; hood.userData.lod = 0; g.add(hood);
+  const trunk = new THREE.Mesh(G.box, paint); trunk.scale.set(1.74, 0.15, 0.92); trunk.position.set(0, 0.93, -1.66); trunk.userData.lod = 0; g.add(trunk);
   // tapered greenhouse cabin (4면 프러스텀 — 투톤 유리 캐빈)
   if(!CAR_CABIN_GEO){ CAR_CABIN_GEO = new THREE.CylinderGeometry(1, 1.32, 1, 4, 1); CAR_CABIN_GEO.rotateY(Math.PI/4); }
-  const cabin = new THREE.Mesh(CAR_CABIN_GEO, glass); cabin.scale.set(0.90, 0.56, 1.28); cabin.position.set(0, 1.17, -0.16); g.add(cabin);
-  const roof = new THREE.Mesh(G.box, paint); roof.scale.set(1.26, 0.055, 1.8); roof.position.set(0, 1.47, -0.16); g.add(roof);
+  const cabin = new THREE.Mesh(CAR_CABIN_GEO, glass); cabin.scale.set(0.90, 0.56, 1.28); cabin.position.set(0, 1.17, -0.16); cabin.userData.lod = 0; g.add(cabin);
+  const roof = new THREE.Mesh(G.box, paint); roof.scale.set(1.26, 0.055, 1.8); roof.position.set(0, 1.47, -0.16); roof.userData.lod = 0; g.add(roof);
   // bumpers
   const bumpF = new THREE.Mesh(G.box, dark); bumpF.scale.set(1.88, 0.2, 0.2); bumpF.position.set(0, 0.44, 2.2); g.add(bumpF);
   const bumpR = new THREE.Mesh(G.box, dark); bumpR.scale.set(1.88, 0.2, 0.2); bumpR.position.set(0, 0.44, -2.2); g.add(bumpR);
@@ -817,7 +817,7 @@ SR.Actors.buildCar = function(color, taxi){
   if(!CAR_HUBCAP_GEO){ CAR_HUBCAP_GEO = new THREE.CylinderGeometry(0.062, 0.062, 0.242, 8); CAR_HUBCAP_GEO.rotateZ(Math.PI/2); }
   for(const sz of [-1.32, 1.34]) for(const sx of [-0.9, 0.9]){
     const w = new THREE.Mesh(CAR_WHEEL_GEO, CAR_TIRE_MAT);
-    w.position.set(sx, 0.33, sz); g.add(w);
+    w.position.set(sx, 0.33, sz); w.userData.lod = 2; g.add(w);
     const rim = new THREE.Mesh(CAR_RIM_GEO, CAR_HUB_MAT);
     rim.position.set(sx, 0.33, sz); g.add(rim);
     const cap = new THREE.Mesh(CAR_HUBCAP_GEO, CAR_HUBCAP_MAT);
@@ -848,6 +848,8 @@ SR.Actors.buildCar = function(color, taxi){
     const sg = SR.glowSprite(T.glow('#ffd166'), 0xffd166, 1.2, 0.45); sg.position.set(0, 1.58, -0.1); g.add(sg);
   }
   const sh = contactShadow(2.1, 3.9, 0.95); sh.position.y = 0.045; g.add(sh);
+  // v22.1 — 거리 LOD 태그: 0=코어(원거리까지) · 2=타이어(중거리까지) · 1=디테일(근거리만)
+  g.traverse(o=>{ if((o.isMesh || o.isSprite) && o.userData.lod == null) o.userData.lod = 1; });
   return g;
 };
 

@@ -82,9 +82,11 @@ T.roundRect = function(x, rx, ry, w, h, r){
   x.closePath();
 };
 
-/* soft radial glow sprite texture */
+/* soft radial glow sprite texture — v22.1 색상별 캐시(드로우콜·텍스처 중복 방지) */
+const _glowCache = {};
 T.glow = function(color){
   color = color || '#ffffff';
+  if(_glowCache[color]) return _glowCache[color];
   const {c,x} = T.cnv(128,128);
   const g = x.createRadialGradient(64,64,0,64,64,64);
   g.addColorStop(0,'rgba(255,255,255,1)');
@@ -92,32 +94,39 @@ T.glow = function(color){
   g.addColorStop(0.55, color+'55');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = g; x.fillRect(0,0,128,128);
-  return T.tex(c);
+  const _t = T.tex(c); _glowCache[color] = _t; return _t;
 };
 /* tiny soft dot for snow */
+let _dotTex = null;
 T.dot = function(){
+  if(_dotTex) return _dotTex;
   const {c,x} = T.cnv(64,64);
   const g = x.createRadialGradient(32,32,0,32,32,32);
   g.addColorStop(0,'rgba(255,255,255,1)');
   g.addColorStop(0.4,'rgba(255,255,255,.75)');
   g.addColorStop(1,'rgba(255,255,255,0)');
   x.fillStyle=g; x.fillRect(0,0,64,64);
-  return T.tex(c);
+  _dotTex = T.tex(c); return _dotTex;
 };
-/* ground light pool */
+/* ground light pool — v22.1 색상별 캐시 */
+const _poolCache = {};
 T.pool = function(color){
+  if(_poolCache[color]) return _poolCache[color];
   const {c,x} = T.cnv(128,128);
   const g = x.createRadialGradient(64,64,4,64,64,64);
   g.addColorStop(0, color+'cc');
   g.addColorStop(0.45, color+'55');
   g.addColorStop(1, color+'00');
   x.fillStyle=g; x.fillRect(0,0,128,128);
-  return T.tex(c);
+  const _t = T.tex(c); _poolCache[color] = _t; return _t;
 };
 
-/* neon sign — transparent background, glow text */
+/* neon sign — transparent background, glow text — v22.1 동일 문구·옵션 캐시 */
+const _neonCache = {};
 T.neon = function(text, opt){
   opt = opt || {};
+  const _key = text + '|' + JSON.stringify(opt);
+  if(_neonCache[_key]) return _neonCache[_key];
   const color = opt.color || '#ff4d8d';
   const vertical = !!opt.vertical;
   const w = opt.w || (vertical ? 160 : 640), h = opt.h || (vertical ? 640 : 160);
@@ -155,12 +164,16 @@ T.neon = function(text, opt){
     x.fillText(opt.sub, w/2, h*0.86);
   }
   const t = T.tex(c);
+  _neonCache[_key] = t;
   return t;
 };
 
 /* opaque sign board */
+const _boardCache = {};
 T.board = function(text, opt){
   opt = opt || {};
+  const _key = text + '|' + JSON.stringify(opt);
+  if(_boardCache[_key]) return _boardCache[_key];
   const w = opt.w || 512, h = opt.h || 128;
   const {c,x} = T.cnv(w,h);
   x.fillStyle = opt.bg || '#151024'; T.roundRect(x, 3,3,w-6,h-6, opt.r==null?18:opt.r); x.fill();
@@ -178,7 +191,7 @@ T.board = function(text, opt){
     x.font = '700 '+Math.floor(size*0.34)+'px '+KFONT;
     x.fillText(opt.sub, w/2, h*0.76);
   }
-  return T.tex(c);
+  const _bt = T.tex(c); _boardCache[_key] = _bt; return _bt;
 };
 
 /* building windows texture */
@@ -499,16 +512,19 @@ T.rug = function(c1, c2, c3){
   return T.tex(c);
 };
 
-/* striped shop awning */
+/* striped shop awning — v22.1 색상 조합 캐시 */
+const _awningCache = {};
 T.awning = function(c1, c2){
   c1 = c1 || '#9b2335'; c2 = c2 || '#f4e9d8';
+  const _ak = c1 + '|' + c2;
+  if(_awningCache[_ak]) return _awningCache[_ak];
   const {c,x} = T.cnv(256,64);
   x.fillStyle = c2; x.fillRect(0,0,256,64);
   x.fillStyle = c1; for(let i=0;i<8;i+=2) x.fillRect(i*32,0,32,64);
   const g = x.createLinearGradient(0,0,0,64);
   g.addColorStop(0,'rgba(0,0,0,.28)'); g.addColorStop(0.5,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.22)');
   x.fillStyle = g; x.fillRect(0,0,256,64);
-  return T.tex(c);
+  const _at = T.tex(c); _awningCache[_ak] = _at; return _at;
 };
 
 /* (wet asphalt roughness) */
@@ -759,8 +775,10 @@ T.books = function(){
   return T.tex(c);
 };
 
-/* store showcase window (department store ground floor) */
+/* store showcase window (department store ground floor) — v22.1 캐시 */
+let _showcaseTex = null;
 T.showcase = function(){
+  if(_showcaseTex) return _showcaseTex;
   const {c,x} = T.cnv(640,256);
   const g = x.createLinearGradient(0,0,0,256);
   g.addColorStop(0,'#2a1630'); g.addColorStop(0.6,'#5a2a3a'); g.addColorStop(1,'#2a1220');
@@ -787,7 +805,7 @@ T.showcase = function(){
   x.fillStyle='#ffd166'; x.fillRect(566,186,52,62);
   x.fillStyle='#ff4d8d'; x.fillRect(588,186,8,62); x.fillRect(566,212,52,7);
   x.fillStyle='#fff3d0'; x.font='900 30px '+KFONT; x.textAlign='center'; x.fillText('MERRY CHRISTMAS', 320, 46);
-  return T.tex(c);
+  _showcaseTex = T.tex(c); return _showcaseTex;
 };
 
 /* hazard floor stripes for tuning shop */
