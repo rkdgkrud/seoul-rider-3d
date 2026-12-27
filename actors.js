@@ -68,12 +68,22 @@ function mkHair(hairMat, style){
     [-0.140, 0.094, 0.094, 0.050, 0.064, 0.052, 0.08,  0.78,  0.22],
     [ 0.140, 0.094, 0.094, 0.050, 0.064, 0.052, 0.08, -0.78, -0.22]
   ];
-  for(const l of locks){
-    const m = new THREE.Mesh(G.sphereLo, hairMat);
-    m.position.set(l[0], l[1], l[2]); m.scale.set(l[3], l[4], l[5]);
-    m.rotation.set(l[6], l[7], l[8]); hg.add(m);
+  if(style !== 'short'){
+    for(const l of locks){
+      const m = new THREE.Mesh(G.sphereLo, hairMat);
+      m.position.set(l[0], l[1], l[2]); m.scale.set(l[3], l[4], l[5]);
+      m.rotation.set(l[6], l[7], l[8]); hg.add(m);
+    }
   }
-  if(style === 'long'){
+  if(style === 'short'){
+    // 남자 투블럭/숏컷: 윗머리 볼륨 + 짧은 앞머리 + 옆머리 짧게
+    const top = new THREE.Mesh(G.sphereLo, hairMat); top.position.set(0, 0.118, -0.004); top.scale.set(0.186, 0.098, 0.2); hg.add(top);
+    const fringe = new THREE.Mesh(G.sphereLo, hairMat); fringe.position.set(0.012, 0.086, 0.132); fringe.scale.set(0.155, 0.046, 0.062); fringe.rotation.x = 0.3; fringe.rotation.z = -0.12; hg.add(fringe);
+    for(const s of [-1, 1]){
+      const side = new THREE.Mesh(G.sphereLo, hairMat); side.position.set(s*0.171, 0.045, -0.012); side.scale.set(0.03, 0.068, 0.128); hg.add(side);
+    }
+    const backS = new THREE.Mesh(G.sphereLo, hairMat); backS.position.set(0, 0.036, -0.098); backS.scale.set(0.17, 0.1, 0.112); hg.add(backS);
+  } else if(style === 'long'){
     for(const s of [-1, 1]){
       const lock = new THREE.Mesh(G.sphereLo, hairMat);
       lock.position.set(s*0.170, -0.035, 0.052); lock.scale.set(0.038, 0.14, 0.062); lock.rotation.z = s*0.06; hg.add(lock);
@@ -133,6 +143,92 @@ function mkHelmet(helmetMat, visorTex){
 /* ---------- 오토바이 (정면 +z) ---------- */
 SR.Actors = {};
 
+/* ============================================================
+   캐릭터 성별 (기본 남자 · 남/여 1탭 전환)
+   ============================================================ */
+SR.Actors.GENDER = {
+  male:  {kind:'man',   hair:'short', hairColor:0x1b1410, shMul:1.14, label:'👨 남자'},
+  female:{kind:'woman', hair:'long',  hairColor:0x241a15, shMul:1.0,  label:'👩 여자'}
+};
+SR.Actors.setHeadGender = function(headG, gender){
+  if(!headG || !headG.userData) return;
+  const gd = SR.Actors.GENDER[gender] || SR.Actors.GENDER.male;
+  const ud = headG.userData;
+  if(ud.head) ud.head.material = faceMat(gd.kind);
+  if(ud.hair){ headG.remove(ud.hair); ud.hair = null; }
+  const nh = mkHair(hairMaterial(gd.hairColor), gd.hair);
+  headG.add(nh); ud.hair = nh;
+};
+SR.Actors.applyGender = function(g, gender){
+  if(!g || !g.userData || !g.userData.refs) return;
+  const gd = SR.Actors.GENDER[gender] || SR.Actors.GENDER.male;
+  const r = g.userData.refs;
+  if(r.rider && r.rider.headG) SR.Actors.setHeadGender(r.rider.headG, gender);
+  if(r.headG) SR.Actors.setHeadGender(r.headG, gender);
+  const shs = r.shoulders || (r.rider && r.rider.shoulders);
+  if(shs) for(const sh of shs){
+    if(sh.userData.sz == null) continue;
+    const m = gd.shMul;
+    sh.scale.set(sh.userData.sz[0]*m, sh.userData.sz[1]*m, sh.userData.sz[2]*m);
+    if(sh.userData.sx != null) sh.position.x = sh.userData.sx * (m > 1 ? 1.07 : 1);
+  }
+};
+
+/* ============================================================
+   핸들 스마트폰 거치대 + 실시간 라이더 네비 스크린 (공용 CanvasTexture)
+   main.js 가 매 틱 SR.Phone.ctx 에 지도를 그려 tex.needsUpdate = true
+   ============================================================ */
+let _glossTex = null;
+function phoneGlossTex(){
+  if(!_glossTex){
+    const g = T.cnv(64, 64), x = g.x;
+    const lg = x.createLinearGradient(0, 0, 64, 64);
+    lg.addColorStop(0, 'rgba(255,255,255,.55)'); lg.addColorStop(0.32, 'rgba(255,255,255,.14)'); lg.addColorStop(0.5, 'rgba(255,255,255,0)');
+    lg.addColorStop(1, 'rgba(255,255,255,.08)');
+    x.fillStyle = lg; x.fillRect(0, 0, 64, 64);
+    _glossTex = T.tex(g.c);
+  }
+  return _glossTex;
+}
+SR.phoneScreen = function(){
+  if(SR.Phone) return SR.Phone;
+  const g = T.cnv(256, 448);
+  g.x.fillStyle = '#0b1220'; g.x.fillRect(0, 0, 256, 448);
+  g.x.fillStyle = '#5ce1e6'; g.x.font = '700 24px ' + U.KFONT; g.x.textAlign = 'center'; g.x.fillText('라이더 네비', 128, 228);
+  const tex = T.tex(g.c);
+  tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+  SR.Phone = {canvas:g.c, ctx:g.x, tex:tex, w:256, h:448, draw:null};
+  return SR.Phone;
+};
+SR.Actors.buildPhoneMount = function(){
+  const P = SR.phoneScreen();
+  const g = new THREE.Group();
+  g.rotation.order = 'YXZ';
+  const dark = SR.mat(0x14151d, 0x0a0b10, 0.35);
+  const chrome = SR.matStd(0xc8ccd8, 0.25, 0.9);
+  // 거치대 암 · 클램프 · 볼트 (핸들바에서 위로 뻗어 폰 하단을 물어줌)
+  const arm = new THREE.Mesh(G.box, dark); arm.scale.set(0.05, 0.10, 0.05); arm.position.set(0, -0.20, -0.04); g.add(arm);
+  const clamp = new THREE.Mesh(G.box, dark); clamp.scale.set(0.14, 0.05, 0.12); clamp.position.set(0, -0.25, -0.05); g.add(clamp);
+  const holder = new THREE.Mesh(G.box, dark); holder.scale.set(0.28, 0.035, 0.07); holder.position.set(0, -0.085, -0.01); g.add(holder);
+  for(const s of [-1, 1]){ const j = new THREE.Mesh(G.box, dark); j.scale.set(0.03, 0.12, 0.06); j.position.set(s*0.135, -0.02, -0.01); g.add(j); }
+  const bolt = new THREE.Mesh(G.cyl, chrome); bolt.scale.set(0.02, 0.03, 0.02); bolt.rotation.z = Math.PI/2; bolt.position.set(0.075, -0.24, -0.04); g.add(bolt);
+  // 폰 본체(베젤) · 민트 림 · 화면 · 유리 광택
+  const bezel = new THREE.Mesh(G.box, SR.mat(0x0b0c12));
+  bezel.scale.set(0.265, 0.475, 0.03); bezel.position.set(0, 0.14, 0); g.add(bezel);
+  const rim = new THREE.Mesh(G.box, SR.matBasic(0x5ce1e6, {fog:false})); rim.scale.set(0.275, 0.03, 0.034); rim.position.set(0, -0.082, 0); g.add(rim);
+  const screenMat = new THREE.MeshBasicMaterial({map:P.tex, toneMapped:false, fog:false});
+  const screen = new THREE.Mesh(G.plane, screenMat);
+  screen.scale.set(0.248, 0.432, 1); screen.position.set(0, 0.14, 0.0165); g.add(screen);
+  const gloss = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:phoneGlossTex(), transparent:true, opacity:0.55, blending:THREE.AdditiveBlending, depthWrite:false, fog:false, toneMapped:false}));
+  gloss.scale.set(0.248, 0.432, 1); gloss.position.set(0, 0.14, 0.0185); gloss.renderOrder = 3; g.add(gloss);
+  // 카메라 홀
+  const camDot = new THREE.Mesh(G.circle, SR.matBasic(0x07080d, {fog:false})); camDot.scale.set(0.018, 0.018, 1); camDot.position.set(0, 0.335, 0.0166); g.add(camDot);
+  // 야간 발광 헤일로 (저비용 스프라이트)
+  const halo = SR.glowSprite(T.glow('#8fe9ff'), 0x8fe9ff, 0.95, 0.34); halo.position.set(0, 0.14, -0.02); g.add(halo);
+  g.userData.phone = {screen:screen, gloss:gloss, halo:halo, tex:P.tex};
+  return g;
+};
+
 SR.Actors.buildScooter = function(){
   if(!BOX_TEX) BOX_TEX = boxTex();
   const g = new THREE.Group();
@@ -173,6 +269,13 @@ SR.Actors.buildScooter = function(){
     const mirror = new THREE.Mesh(G.box, chromeMat); mirror.scale.set(0.14, 0.09, 0.03); mirror.position.set(sx*0.3, 1.68, 0.54); g.add(mirror);
   }
 
+  // ---------- 핸들 스마트폰 거치대 (오른쪽 그립 옆 — 추격 카메라에서도 보이게) ----------
+  const phoneMount = SR.Actors.buildPhoneMount();
+  phoneMount.position.set(0.33, 1.60, 0.62);
+  phoneMount.rotation.set(-0.58, Math.PI + 0.22, 0);
+  phoneMount.scale.setScalar(1.12);
+  g.add(phoneMount);
+
   // lights
   const headMat = new THREE.MeshBasicMaterial({color:0xfff6da, fog:false});
   const head = new THREE.Mesh(G.sphereLo, headMat); head.scale.set(0.12, 0.12, 0.08); head.position.set(0, 1.08, 0.76); g.add(head);
@@ -212,8 +315,9 @@ SR.Actors.buildScooter = function(){
   const rTorso = new THREE.Mesh(G.box, rJacket); rTorso.scale.set(0.44, 0.56, 0.28); rTorso.position.set(0, 0.42, 0.02); rTorso.rotation.x = 0.2; rider.add(rTorso);
   const rCoat = new THREE.Mesh(G.box, rJacket); rCoat.scale.set(0.5, 0.44, 0.34); rCoat.position.set(0, 0.06, -0.13); rCoat.rotation.x = 0.3; rider.add(rCoat);
   const rHood = new THREE.Mesh(G.sphereLo, rJacket); rHood.scale.set(0.25, 0.2, 0.2); rHood.position.set(0, 0.68, -0.17); rider.add(rHood);
+  const scShoulders = [];
   for(const sx of [-1, 1]){
-    const sh = new THREE.Mesh(G.sphereLo, rJacket); sh.scale.set(0.115, 0.1, 0.125); sh.position.set(sx*0.255, 0.62, 0.08); rider.add(sh);
+    const sh = new THREE.Mesh(G.sphereLo, rJacket); sh.scale.set(0.115, 0.1, 0.125); sh.position.set(sx*0.255, 0.62, 0.08); sh.userData.sz = [0.115, 0.1, 0.125]; sh.userData.sx = sx*0.255; rider.add(sh); scShoulders.push(sh);
   }
   const rNeck = new THREE.Mesh(G.cyl8, skinMat('woman')); rNeck.scale.set(0.058, 0.11, 0.058); rNeck.position.set(0, 0.74, 0.045); rider.add(rNeck);
 
@@ -250,6 +354,7 @@ SR.Actors.buildScooter = function(){
   const refs = {
     g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMesh:boxMesh, boxG:boxG, wheels:wheels, frontWheel:frontWheel,
     neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailMat:tailMat, shadow:shadow,
+    phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders,
     rider:{jacket:rJacket, pants:rPants, helmet:rHelmet, torso:rTorso, coat:rCoat, hood:rHood,
       helm:rHelm, dome:rHelm.userData.shell, visor:rHelm.userData.shield, chin:rHelm.userData.chin,
       peak:rHelm.userData.peak, strap:rHelm.userData.strap,
@@ -305,8 +410,9 @@ SR.Actors.buildChar = function(){
 
   const hips = new THREE.Mesh(G.box, pants); hips.scale.set(0.38, 0.2, 0.24); hips.position.set(0, 0.97, 0); body.add(hips);
   const torso = new THREE.Mesh(G.box, jacket); torso.scale.set(0.46, 0.6, 0.27); torso.position.set(0, 1.32, 0); body.add(torso);
+  const chShoulders = [];
   for(const sx of [-1, 1]){
-    const sh = new THREE.Mesh(G.sphereLo, jacket); sh.scale.set(0.115, 0.1, 0.13); sh.position.set(sx*0.255, 1.545, 0); body.add(sh);
+    const sh = new THREE.Mesh(G.sphereLo, jacket); sh.scale.set(0.115, 0.1, 0.13); sh.position.set(sx*0.255, 1.545, 0); sh.userData.sz = [0.115, 0.1, 0.13]; sh.userData.sx = sx*0.255; body.add(sh); chShoulders.push(sh);
   }
   const coat = new THREE.Mesh(G.box, jacket); coat.scale.set(0.5, 0.56, 0.31); coat.position.set(0, 0.84, 0); body.add(coat);
   const hood = new THREE.Mesh(G.sphereLo, jacket); hood.scale.set(0.27, 0.22, 0.22); hood.position.set(0, 1.58, -0.19); body.add(hood);
@@ -341,7 +447,7 @@ SR.Actors.buildChar = function(){
 
   const shadow = contactShadow(1.05, 0.95, 0.9); shadow.position.y = 0.03; g.add(shadow);
 
-  const refs = {g:g, body:body, jacket:jacket, pants:pants, helmet:helmet, torso:torso, coat:coat, hood:hood,
+  const refs = {g:g, body:body, jacket:jacket, pants:pants, helmet:helmet, torso:torso, coat:coat, hood:hood, shoulders:chShoulders,
     headPivot:headPivot, headG:headG, helmG:helmG, dome:helmG.userData.shell, visor:helmG.userData.shield, chin:helmG.userData.chin,
     peak:helmG.userData.peak, strap:helmG.userData.strap,
     armL:aL.sh, armR:aR.sh, elbowL:aL.el, elbowR:aR.el,
@@ -739,11 +845,17 @@ SR.Actors.buildBike = function(color, accent){
   // 네온 언더글로우
   const under = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#5ce1e6'), color:accent, transparent:true, opacity:0.55, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   under.rotation.x = -Math.PI/2; under.scale.set(2.2, 3.6, 1); under.position.y = 0.04; g.add(under);
+  // 핸들 스마트폰 거치대 (바이크 클립온 핸들 오른쪽 위 — 추격 카메라에서도 보이게)
+  const phoneMount = SR.Actors.buildPhoneMount();
+  phoneMount.position.set(0.30, 1.40, 0.56);
+  phoneMount.rotation.set(-0.62, Math.PI + 0.20, 0);
+  phoneMount.scale.setScalar(1.05);
+  g.add(phoneMount);
   // 라이더
   const rk = mkRiderCore('tuck'); rk.rider.position.set(0, 1.02, -0.34); g.add(rk.rider);
   const shadow = contactShadow(1.15, 2.35, 0.95); g.add(shadow);
   const refs = { g:g, bodyMat:bodyMat, accentMat:accentMat, wheels:wheels, frontWheel:frontWheel,
-    tailMat:tailMat, tailGlow:tailGlow, under:under, beamPool:beamPool, spot:spot, shadow:shadow, rider:rk.refs };
+    tailMat:tailMat, tailGlow:tailGlow, under:under, beamPool:beamPool, spot:spot, shadow:shadow, phoneMount:phoneMount, riderGroup:rk.rider, rider:rk.refs };
   g.userData.refs = refs;
   SR.Actors.applyRiderOutfit(g, SR.DATA.defaultOutfit);
   return g;

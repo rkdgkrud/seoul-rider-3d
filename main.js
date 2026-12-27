@@ -1,7 +1,7 @@
 /* ===== main.js — 서울 배달 라이더 3D: 게임 루프 · 입력 · UI · 경제 ===== */
 (function(){
 'use strict';
-const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Actors, S = SR.store;
+const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Actors, S = SR.store, T = SR.Tex;
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 
@@ -26,7 +26,9 @@ const G = SR.G = {
   speed:0, sigKey:null, sigCool:0, stopTimer:0, stopMark:null,
   carHitCool:0, fading:false, filmOn:false,
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
-  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false
+  lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
+  zone:null, handleView:false, popCool:0,
+  gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high'}, quests:null, _resetArm:false
 };
 
 /* ============ 저장/불러오기 ============ */
@@ -53,9 +55,23 @@ function loadState(){
   const st = S.get('stats', null); if(st) Object.assign(G.stats, st);
   const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; G.buffs.meal = bf.meal||0; }
   G.sound = S.get('sound', true);
+  G.gender = S.get('gender', 'male') === 'female' ? 'female' : 'male';
+  G.settings.bgmVol = clamp(Number(S.get('bgmVol', 70)) || 0, 0, 100);
+  G.settings.sfxVol = clamp(Number(S.get('sfxVol', 80)) || 0, 0, 100);
+  G.settings.haptics = S.get('haptics', true) !== false;
+  G.settings.quality = S.get('quality', 'high') === 'saver' ? 'saver' : 'high';
+  G.quests = {date:todayStr(), daily:{deliver1:0, hotplace:0, arcade:0, tryon:0, dealer:0}, claimedDaily:{}, claimed5:false};
+  const qt = S.get('quests', null);
+  if(qt){
+    if(qt.claimed5) G.quests.claimed5 = true;
+    if(qt.date === G.quests.date){
+      if(qt.daily) Object.assign(G.quests.daily, qt.daily);
+      if(qt.claimedDaily) G.quests.claimedDaily = qt.claimedDaily;
+    }
+  }
   G.day = S.get('day', 24);
   const nt = S.get('navTarget', null);
-  G.navTarget = (nt && (D.portals.some(p=>p.id===nt) || nt === 'tree')) ? nt : null;
+  G.navTarget = (nt && NAV_PLACE[nt]) ? nt : null;
   const pos = S.get('pos', null); if(pos && isFinite(pos.x)) G.pos = pos;
   // 주식
   for(const d of D.stocks){
@@ -83,6 +99,10 @@ function saveProfile(){
   S.set('sound', G.sound);
   S.set('day', G.day);
   S.set('pos', {x:Math.round(G.pos.x*10)/10, z:Math.round(G.pos.z*10)/10, yaw:Math.round(G.pos.yaw*100)/100});
+  S.set('gender', G.gender);
+  S.set('bgmVol', Math.round(G.settings.bgmVol)); S.set('sfxVol', Math.round(G.settings.sfxVol));
+  S.set('haptics', !!G.settings.haptics); S.set('quality', G.settings.quality);
+  S.set('quests', G.quests);
 }
 function saveStock(id){
   const s = G.stocks[id]; if(!s) return;
@@ -158,6 +178,9 @@ function refreshLooks(){
   A.applyScooterLook(scooter, G.scooterLv, G.boxLv);
   for(const k in VROOT) A.applyRiderOutfit(VROOT[k], of);
   A.applyCharOutfit(charG, of);
+  // 캐릭터 성별 (기본 남자 · 남/여 전환) — 라이더·도보 캐릭터 헤어/얼굴/어깨 비율
+  for(const k in VROOT) A.applyGender(VROOT[k], G.gender || 'male');
+  A.applyGender(charG, G.gender || 'male');
   applyCosmeticAll();
 }
 /* 현재 탑승 중인(또는 세워 둔) 탈것만 보이게 */
@@ -287,18 +310,42 @@ function updateHUD(){
     const tb2 = $('trialBar');
     if(tb2) tb2.classList.toggle('hidden', G.mode === 'interior' || !G.started);
   }
+  // 🗺️ 구역 배지 (명동 · 성수동 · 홍대·연남 · 강남·역삼)
+  const zb = $('zoneBadge');
+  if(zb){
+    const z = D.zoneById[G.zone || 'myeongdong'];
+    if(z && zb.dataset.z !== z.id){
+      zb.dataset.z = z.id;
+      $('zoneIco').textContent = z.icon; $('zoneNm').textContent = z.name; $('zoneTag').textContent = z.tagline;
+      zb.style.setProperty('--zc', z.color); zb.style.setProperty('--zc2', z.accent);
+    }
+    zb.classList.toggle('hidden', !G.started || G.mode === 'interior' || G.mode === 'title');
+  }
+  // 📱 핸들 뷰 버튼은 두바퀴 탈것 주행 중에만
+  if(G.mode !== 'drive') setHandleBtn(false);
+  // 📜 퀘스트 보상 알림 점
+  updateQuestBadge();
 }
 
-/* ============ GPS 미니맵 (GTA풍 · 256px 캔버스 / 122px 글래스) ============ */
+/* ============ GPS 미니맵 (GTA풍 · 256px 캔버스 / 122px 글래스 — 서울 4구역 전체맵) ============ */
 const radar = $('radar'), rctx = radar.getContext('2d');
 let radarT = 0;
+const RADAR_RANGE = 97;
 const LANDMARKS = [
-  {id:'dept', icon:'🏬', label:'백화점', x:20, z:-6.9, color:'#ffd166', dy:-19},
-  {id:'realty', icon:'🏠', label:'집', x:15, z:7.3, color:'#5ce1e6', dy:18},
-  {id:'restaurant', icon:'🍜', label:'식당', x:-24, z:-17.4, color:'#ffb454', dy:18},
-  {id:'showroom', icon:'🏎️', label:'전시장', x:-12.5, z:-7.2, color:'#c6ff4d', dy:18},
-  {id:'tree', icon:'🎄', label:'트리', x:-14.5, z:17, color:'#5ee6a8', dy:18}
+  {id:'dept', icon:'🏬', label:'백화점', x:20, z:-6.9, color:'#ffd166', dy:-16},
+  {id:'realty', icon:'🏠', label:'집', x:15, z:7.3, color:'#5ce1e6', dy:17},
+  {id:'restaurant', icon:'🍜', label:'식당', x:-24, z:-17.4, color:'#ffb454', dy:17},
+  {id:'showroom', icon:'🏎️', label:'전시장', x:-12.5, z:-7.2, color:'#c6ff4d', dy:17},
+  {id:'tree', icon:'🎄', label:'트리', x:-14.5, z:17, color:'#5ee6a8', dy:17},
+  // 구역 대표 핫플 (작은 아이콘)
+  {id:'gamjatang', icon:'🍖', x:-44.2, z:-57, color:'#ff7a45', small:true, dy:-12},
+  {id:'trimage', icon:'👑', x:-42.5, z:25, color:'#ffd166', small:true, dy:13},
+  {id:'mochi', icon:'🍑', x:43.7, z:-55, color:'#ff7eb6', small:true, dy:-12},
+  {id:'busking', icon:'🎸', x:58.5, z:22, color:'#c77dff', small:true, dy:13},
+  {id:'huoguo', icon:'🍲', x:-25, z:43.7, color:'#ff5c5c', small:true, dy:-12},
+  {id:'teheran', icon:'🏢', x:25, z:57.5, color:'#5ce1e6', small:true, dy:13}
 ];
+const RADAR_ZONE_LABEL = {myeongdong:{x:0, z:-32}, seongsu:{x:-56, z:-33}, hongdae:{x:56, z:-33}, gangnam:{x:0, z:86}};
 function rrect(ctx, x, y, w, h, r){
   ctx.beginPath();
   ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y, x+w, y+r);
@@ -308,7 +355,7 @@ function rrect(ctx, x, y, w, h, r){
 }
 function drawRadar(){
   const SZ = 256, cx = 128, cy = 128;
-  const S1 = SZ/112; // ±56m 표시
+  const S1 = SZ / (RADAR_RANGE*2); // 서울 4구역 전체(±97m) 표시
   rctx.clearRect(0,0,SZ,SZ);
   rctx.save();
   rrect(rctx, 0, 0, SZ, SZ, 50); rctx.clip();
@@ -316,70 +363,89 @@ function drawRadar(){
   bgGrad.addColorStop(0,'rgba(12,20,44,.94)'); bgGrad.addColorStop(1,'rgba(6,10,24,.96)');
   rctx.fillStyle = bgGrad; rctx.fillRect(0,0,SZ,SZ);
   const sx = x => cx + x*S1, sz = z => cy + z*S1;
+  // ---- 4개 구역 색감 (명동 골드 · 성수 오렌지 · 홍대 퍼플 · 강남 시안) ----
+  const zr = (x1, z1, x2, z2, color, alpha)=>{
+    rctx.fillStyle = color; rctx.globalAlpha = alpha;
+    rctx.fillRect(sx(x1), sz(z1), (x2-x1)*S1, (z2-z1)*S1);
+    rctx.globalAlpha = 1;
+  };
+  zr(-97, 40, 97, 97, '#5ce1e6', 0.13);      // 강남·역삼 (남쪽 전체)
+  zr(-97, -97, -40, 40, '#ff7a45', 0.12);    // 성수동 (서쪽)
+  zr(40, -97, 97, 40, '#c77dff', 0.13);      // 홍대·연남 (동쪽)
+  zr(-40, -97, 0, -40, '#ff7a45', 0.10);     // 북서 = 성수 연장
+  zr(0, -97, 40, -40, '#c77dff', 0.11);      // 북동 = 홍대 연장
+  zr(-40, -40, 40, 40, '#ffd166', 0.10);     // 명동
   // 도시 경계
-  rctx.strokeStyle = 'rgba(120,150,230,.16)'; rctx.lineWidth = 1.5;
+  rctx.strokeStyle = 'rgba(120,150,230,.2)'; rctx.lineWidth = 1.5;
   rctx.strokeRect(sx(-D.cityHalf), sz(-D.cityHalf), D.cityHalf*2*S1, D.cityHalf*2*S1);
   // 건물 블록
   for(const c of W.colliders){
-    rctx.fillStyle = 'rgba(130,160,255,.13)';
+    rctx.fillStyle = 'rgba(130,160,255,.15)';
     rctx.fillRect(sx(c.x1), sz(c.z1), (c.x2-c.x1)*S1, (c.z2-c.z1)*S1);
-    rctx.strokeStyle = 'rgba(150,180,255,.2)'; rctx.lineWidth = 1;
-    rctx.strokeRect(sx(c.x1)+0.5, sz(c.z1)+0.5, (c.x2-c.x1)*S1-1, (c.z2-c.z1)*S1-1);
+    rctx.strokeStyle = 'rgba(150,180,255,.22)'; rctx.lineWidth = 0.8;
+    rctx.strokeRect(sx(c.x1)+0.4, sz(c.z1)+0.4, (c.x2-c.x1)*S1-0.8, (c.z2-c.z1)*S1-0.8);
   }
-  // 도로 그리드 (아스팔트 + 중앙 점선)
-  const RW = D.roadHalf*2*S1;
+  // 도로 그리드
+  const RW = Math.max(3.2, D.roadHalf*2*S1);
   for(const r of D.roads){
-    rctx.fillStyle = 'rgba(46,60,108,.92)';
+    rctx.fillStyle = 'rgba(52,68,120,.94)';
     rctx.fillRect(sx(r)-RW/2, 0, RW, SZ);
     rctx.fillRect(0, sz(r)-RW/2, SZ, RW);
   }
   rctx.save();
-  rctx.strokeStyle = 'rgba(255,220,140,.4)'; rctx.lineWidth = 1.4; rctx.setLineDash([7,7]);
+  rctx.strokeStyle = 'rgba(255,220,140,.36)'; rctx.lineWidth = 1; rctx.setLineDash([4,5]);
   for(const r of D.roads){
     rctx.beginPath(); rctx.moveTo(sx(r), 0); rctx.lineTo(sx(r), SZ); rctx.stroke();
     rctx.beginPath(); rctx.moveTo(0, sz(r)); rctx.lineTo(SZ, sz(r)); rctx.stroke();
   }
   rctx.restore();
-  // 교차로 횡단보도 (zebra)
-  rctx.fillStyle = 'rgba(235,242,255,.5)';
+  // 교차로 횡단보도
+  rctx.fillStyle = 'rgba(235,242,255,.42)';
   for(const ix of D.roads) for(const iz of D.roads){
-    for(let k=-2;k<=2;k++){
-      const o = k*2.2*S1*0.55;
-      rctx.fillRect(sx(ix)+o-2, sz(iz)-RW/2-6, 4, 5);
-      rctx.fillRect(sx(ix)+o-2, sz(iz)+RW/2+1, 4, 5);
-      rctx.fillRect(sx(ix)-RW/2-6, sz(iz)+o-2, 5, 4);
-      rctx.fillRect(sx(ix)+RW/2+1, sz(iz)+o-2, 5, 4);
+    for(let k=-1;k<=1;k++){
+      const o = k*2.6*S1*0.7;
+      rctx.fillRect(sx(ix)+o-1, sz(iz)-RW/2-3.4, 2, 2.6);
+      rctx.fillRect(sx(ix)+o-1, sz(iz)+RW/2+0.8, 2, 2.6);
+      rctx.fillRect(sx(ix)-RW/2-3.4, sz(iz)+o-1, 2.6, 2);
+      rctx.fillRect(sx(ix)+RW/2+0.8, sz(iz)+o-1, 2.6, 2);
     }
   }
   // 광장 트리 zone
-  rctx.fillStyle = 'rgba(94,230,168,.18)'; rctx.beginPath(); rctx.arc(sx(-20), sz(17.5), 5.5, 0, Math.PI*2); rctx.fill();
+  rctx.fillStyle = 'rgba(94,230,168,.18)'; rctx.beginPath(); rctx.arc(sx(-20), sz(17.5), 4.2, 0, Math.PI*2); rctx.fill();
   // 차량
-  rctx.fillStyle = 'rgba(255,255,255,.5)';
-  for(const c of W.cars){ rctx.beginPath(); rctx.arc(sx(c.g.position.x), sz(c.g.position.z), 2.2, 0, Math.PI*2); rctx.fill(); }
-  // 랜드마크 아이콘 + 짧은 이름 라벨
+  rctx.fillStyle = 'rgba(255,255,255,.42)';
+  for(const c of W.cars){ rctx.beginPath(); rctx.arc(sx(c.g.position.x), sz(c.g.position.z), 1.5, 0, Math.PI*2); rctx.fill(); }
+  // ---- 구역 이름 ----
   rctx.textAlign = 'center'; rctx.textBaseline = 'middle';
+  for(const z of D.zones){
+    const L = RADAR_ZONE_LABEL[z.id] || z.label;
+    rctx.font = '900 13px Pretendard, "Apple SD Gothic Neo", sans-serif';
+    rctx.lineWidth = 3.5; rctx.strokeStyle = 'rgba(4,6,14,.95)'; rctx.lineJoin = 'round';
+    rctx.strokeText(z.name, sx(L.x), sz(L.z));
+    rctx.fillStyle = z.color; rctx.fillText(z.name, sx(L.x), sz(L.z));
+    // 구역 색 밑줄 점
+    rctx.fillStyle = z.color; rctx.beginPath(); rctx.arc(sx(L.x) - 26, sz(L.z), 2.6, 0, Math.PI*2); rctx.fill();
+    rctx.beginPath(); rctx.arc(sx(L.x) + 26, sz(L.z), 2.6, 0, Math.PI*2); rctx.fill();
+  }
+  // ---- 랜드마크 아이콘 ----
   for(const lm of LANDMARKS){
     const X = sx(lm.x), Z = sz(lm.z);
-    rctx.save(); rctx.shadowColor = lm.color; rctx.shadowBlur = 8;
-    rctx.fillStyle = lm.color; rctx.beginPath(); rctx.arc(X, Z, 8, 0, Math.PI*2); rctx.fill();
+    const R = lm.small ? 6.4 : 8.2;
+    rctx.save(); rctx.shadowColor = lm.color; rctx.shadowBlur = 6;
+    rctx.fillStyle = lm.color; rctx.beginPath(); rctx.arc(X, Z, R, 0, Math.PI*2); rctx.fill();
     rctx.restore();
-    rctx.fillStyle = '#0a0e1e'; rctx.beginPath(); rctx.arc(X, Z, 5.8, 0, Math.PI*2); rctx.fill();
-    rctx.font = '13px "Apple Color Emoji","Noto Color Emoji",sans-serif';
+    rctx.fillStyle = '#0a0e1e'; rctx.beginPath(); rctx.arc(X, Z, R-1.8, 0, Math.PI*2); rctx.fill();
+    rctx.font = (lm.small ? 9 : 12) + 'px "Apple Color Emoji","Noto Color Emoji",sans-serif';
     rctx.fillText(lm.icon, X, Z + 0.5);
-    rctx.font = '800 15px Pretendard, "Apple SD Gothic Neo", sans-serif';
-    rctx.lineWidth = 4; rctx.strokeStyle = 'rgba(4,6,14,.92)'; rctx.lineJoin = 'round';
-    rctx.strokeText(lm.label, X, Z + lm.dy);
-    rctx.fillStyle = '#ffffff';
-    rctx.fillText(lm.label, X, Z + lm.dy);
   }
   // 배달 목적지
   if(G.delivery && G.mode !== 'interior'){
     const d = G.delivery, tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
     const colr = d.stage==='pickup' ? '#ffd166' : (d.cake ? '#ff7eb6' : '#5ee6a8');
-    const pulse = 8 + Math.sin(nowT*6)*4;
-    rctx.strokeStyle = colr; rctx.lineWidth = 3;
+    const pulse = 6 + Math.sin(nowT*6)*3;
+    rctx.strokeStyle = colr; rctx.lineWidth = 2.5;
     rctx.beginPath(); rctx.arc(sx(tx), sz(tz), pulse, 0, Math.PI*2); rctx.stroke();
-    rctx.fillStyle = colr; rctx.beginPath(); rctx.arc(sx(tx), sz(tz), 5, 0, Math.PI*2); rctx.fill();
+    rctx.fillStyle = colr; rctx.beginPath(); rctx.arc(sx(tx), sz(tz), 3.6, 0, Math.PI*2); rctx.fill();
   }
   // 네비 경로: 발광 라인 + 흐르는 점선
   if((G.mode === 'drive' || G.mode === 'foot') && nav.path.length > 1){
@@ -392,22 +458,22 @@ function drawRadar(){
       const X = sx(nav.path[i].x), Z = sz(nav.path[i].z);
       if(i === 0) rctx.moveTo(X, Z); else rctx.lineTo(X, Z);
     }
-    rctx.strokeStyle = ncol; rctx.globalAlpha = 0.22; rctx.lineWidth = 14; rctx.stroke();
-    rctx.globalAlpha = 0.95; rctx.lineWidth = 5; rctx.stroke();
-    rctx.globalAlpha = 1; rctx.lineWidth = 2; rctx.strokeStyle = 'rgba(255,255,255,.85)';
-    rctx.setLineDash([8, 10]); rctx.lineDashOffset = -(nowT * 34) % 18; rctx.stroke();
+    rctx.strokeStyle = ncol; rctx.globalAlpha = 0.22; rctx.lineWidth = 9; rctx.stroke();
+    rctx.globalAlpha = 0.95; rctx.lineWidth = 3.4; rctx.stroke();
+    rctx.globalAlpha = 1; rctx.lineWidth = 1.6; rctx.strokeStyle = 'rgba(255,255,255,.85)';
+    rctx.setLineDash([5, 6]); rctx.lineDashOffset = -(nowT * 22) % 11; rctx.stroke();
     rctx.setLineDash([]);
-    const pulse = 9 + Math.sin(nowT*6) * 3;
-    rctx.strokeStyle = ncol; rctx.lineWidth = 3; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), pulse, 0, Math.PI*2); rctx.stroke();
-    rctx.fillStyle = ncol; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), 5, 0, Math.PI*2); rctx.fill();
+    const pulse = 6.5 + Math.sin(nowT*6) * 2.2;
+    rctx.strokeStyle = ncol; rctx.lineWidth = 2.2; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), pulse, 0, Math.PI*2); rctx.stroke();
+    rctx.fillStyle = ncol; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), 3.6, 0, Math.PI*2); rctx.fill();
     rctx.restore();
   }
   // 도보 중 주차된 스쿠터
   if(G.mode === 'foot'){
-    rctx.fillStyle = '#5ce1e6'; rctx.strokeStyle = '#06121a'; rctx.lineWidth = 1.5;
-    rctx.beginPath(); rctx.arc(sx(G.pos.x), sz(G.pos.z), 4.4, 0, Math.PI*2); rctx.fill(); rctx.stroke();
+    rctx.fillStyle = '#5ce1e6'; rctx.strokeStyle = '#06121a'; rctx.lineWidth = 1.2;
+    rctx.beginPath(); rctx.arc(sx(G.pos.x), sz(G.pos.z), 3.2, 0, Math.PI*2); rctx.fill(); rctx.stroke();
   }
-  // 플레이어 화살표 + 시야(진행방향) 부채꼴
+  // 플레이어 화살표 + 시야 부채꼴
   let px, pz, pyaw;
   if(G.mode === 'drive'){ px = G.pos.x; pz = G.pos.z; pyaw = G.pos.yaw; }
   else if(G.mode === 'foot'){ px = G.char.x; pz = G.char.z; pyaw = G.char.yaw; }
@@ -417,15 +483,15 @@ function drawRadar(){
   if(px != null){
     const PX = sx(px), PZ = sz(pz);
     const ang = Math.PI/2 - pyaw;
-    const cone = rctx.createRadialGradient(PX, PZ, 2, PX, PZ, 40);
+    const cone = rctx.createRadialGradient(PX, PZ, 1.5, PX, PZ, 26);
     cone.addColorStop(0, 'rgba(92,225,230,.55)'); cone.addColorStop(1, 'rgba(92,225,230,0)');
     rctx.save(); rctx.fillStyle = cone;
-    rctx.beginPath(); rctx.moveTo(PX, PZ); rctx.arc(PX, PZ, 40, ang - 0.55, ang + 0.55); rctx.closePath(); rctx.fill();
+    rctx.beginPath(); rctx.moveTo(PX, PZ); rctx.arc(PX, PZ, 26, ang - 0.55, ang + 0.55); rctx.closePath(); rctx.fill();
     rctx.restore();
     rctx.save(); rctx.translate(PX, PZ); rctx.rotate(Math.PI - pyaw);
-    rctx.shadowColor = '#ff4d8d'; rctx.shadowBlur = 8;
-    rctx.fillStyle = '#ffffff'; rctx.strokeStyle = '#ff4d8d'; rctx.lineWidth = 2.5;
-    rctx.beginPath(); rctx.moveTo(0,-12); rctx.lineTo(8,9); rctx.lineTo(0,5); rctx.lineTo(-8,9); rctx.closePath(); rctx.fill(); rctx.stroke();
+    rctx.shadowColor = '#ff4d8d'; rctx.shadowBlur = 7;
+    rctx.fillStyle = '#ffffff'; rctx.strokeStyle = '#ff4d8d'; rctx.lineWidth = 2.2;
+    rctx.beginPath(); rctx.moveTo(0,-9.5); rctx.lineTo(6.4,7.2); rctx.lineTo(0,4); rctx.lineTo(-6.4,7.2); rctx.closePath(); rctx.fill(); rctx.stroke();
     rctx.restore();
   }
   rctx.restore();
@@ -603,6 +669,10 @@ function openTryOn(floor){
   const items = D.outfits.filter(o=>o.floor===floor);
   G.tryonFloor = floor;
   let h = '<div class="look-hero"><div class="lh-nm">👕 ' + fl.label + ' ' + fl.name + ' — 입어보기</div><div class="lh-sub">먼저 무료로 입어 보고, 마음에 들면 구매하세요! 피팅 중에는 잔액이 차감되지 않고 소유 목록에도 들어가지 않아요. 거울 스팟에서 확인해 보세요.</div></div>';
+  // 👤 캐릭터 성별 1탭 전환 (입어보기 시트 상단)
+  h += '<div class="set-row gender-top"><span class="sr-tx"><b>👤 캐릭터 성별</b><i>입어보는 내 캐릭터 · 남/여 즉시 전환</i></span>'
+    + '<button class="btn sm ' + (G.gender === 'male' ? 'gold' : 'ghost') + ' set-toggle" data-gender="male">👨 남자</button>'
+    + '<button class="btn sm ' + (G.gender === 'female' ? 'gold' : 'ghost') + ' set-toggle" data-gender="female">👩 여자</button></div>';
   const eff = effectiveOutfit();
   for(const it of items){
     const fitting = !!(G.tryon && G.tryon.items && G.tryon.items[it.cat] && G.tryon.items[it.cat].id === it.id);
@@ -624,23 +694,57 @@ function openTryOn(floor){
   h += '<div class="note">💡 <b>먼저 무료로 입어 보고, 마음에 들면 구매하세요!</b> 옷을 탭하면 잔액 차감 없이 3D 캐릭터·거울에 바로 반영돼요. 화면 위 <b>[💳 구매하기]</b>로 구매하거나 <b>[↩ 원래 옷으로]</b>로 돌아갈 수 있어요.<br>현금: <b>' + U.won(G.cash) + '</b> · 구매한 옷은 ' + fl.label + '에서 언제든 다시 입을 수 있어요.</div>';
   openSheet('👕 입어보기 · ' + fl.label + ' ' + fl.name, h, 'tryon');
 }
-/* GPS 미니맵 목적지 선택 시트 */
+/* GPS 미니맵 목적지 선택 시트 — 서울 4구역(명동·성수·홍대/연남·강남/역삼) 핫플 목록 + 길 안내 / 바로(빠른 이동) */
 function openNavSheet(){
   if(!G.started || G.fading) return;
   SR.Audio.sfx('tap');
   const px = G.mode === 'drive' ? G.pos.x : (G.mode === 'foot' ? G.char.x : (G.lastPortal ? G.lastPortal.x : 0));
   const pz = G.mode === 'drive' ? G.pos.z : (G.mode === 'foot' ? G.char.z : (G.lastPortal ? G.lastPortal.z : 0));
-  let h = '<div class="look-hero"><div class="lh-nm">🧭 GPS 목적지 선택</div><div class="lh-sub">' + (G.mode === 'interior' ? '건물 밖으로 나가면 길 안내가 시작돼요.' : '탭 한 번으로 길 안내를 켜고, 바로 입장도 할 수 있어요.') + (G.delivery ? '<br>🚚 배달 중엔 픽업/배달지 안내가 우선!' : '') + '</div></div>';
-  for(const id in NAV_PLACE){
-    const p = NAV_PLACE[id];
+  const curZone = D.zoneAt(px, pz);
+  let h = '<div class="look-hero"><div class="lh-nm">🧭 서울 4구역 · GPS 목적지</div><div class="lh-sub">'
+    + (G.mode === 'interior' ? '건물 밖으로 나가면 길 안내가 시작돼요.' : '📍 <b>안내</b>는 3D 바닥 네비+미니맵 경로, <b>바로</b>는 그 구역으로 즉시 빠른 이동!')
+    + (G.delivery ? '<br>🚚 배달 중엔 픽업/배달지 안내가 우선!' : '') + '</div></div>';
+  const rowHtml = (id, icon, name, sub, color, canQuick)=>{
+    const p = NAV_PLACE[id]; if(!p) return '';
     const dd = Math.round(U.dist(px, pz, p.x, p.z));
     const on = G.navTarget === id;
-    h += '<div class="order-row" style="cursor:default"><span class="ic-big">' + p.icon + '</span><span class="ib"><span class="nm">' + p.name + (on ? ' <small style="color:var(--gold)">안내 중</small>' : '') + '</span><span class="sub">' + dd + 'm 거리</span></span>'
+    return '<div class="order-row nav-row' + (on ? ' on' : '') + '" style="cursor:default">'
+      + '<span class="ic-big">' + icon + '</span>'
+      + '<span class="ib"><span class="nm">' + name + (on ? ' <small style="color:var(--gold)">안내 중</small>' : '') + '</span>'
+      + '<span class="sub">' + sub + ' · ' + dd + 'm</span></span>'
       + '<button class="btn ' + (on ? 'gold' : 'cyan') + ' sm" data-setnav="' + id + '">' + (on ? '해제' : '📍 안내') + '</button>'
-      + (id !== 'tree' ? '<button class="btn ghost sm" data-quicknav="' + id + '">바로</button>' : '') + '</div>';
+      + (canQuick ? '<button class="btn ghost sm" data-quicknav="' + id + '">바로</button>' : '')
+      + '</div>';
+  };
+  for(const z of D.zones){
+    // 이 구역 요약: 장거리 콜 최대 예상 수익
+    let maxEst = 0, cnt = 0;
+    for(const hh of D.hotspots){
+      if(hh.zone !== z.id) continue; cnt++;
+      for(const dr of D.drops){
+        if(dr.zone === z.id) continue;
+        const dd = U.dist(hh.pickup.x, hh.pickup.z, dr.x, dr.z);
+        if(dd > maxEst) maxEst = dd;
+      }
+    }
+    h += '<div class="nav-zone-head" style="--zc:' + z.color + '"><span class="nz-ico">' + z.icon + '</span><span class="nz-tx"><b>' + z.name + '</b><i>' + z.tagline + '</i></span>'
+      + (z.id === curZone ? '<span class="nz-here">현재 구역</span>' : '')
+      + (cnt ? '<span class="nz-pay">장거리 콜 ~' + U.won(callPayBreakdown(maxEst).subtotal) + '</span>' : '') + '</div>';
+    if(z.id === 'myeongdong'){
+      for(const id of ['dept','showroom','restaurant','realty']) h += rowHtml(id, NAV_PLACE[id].icon, NAV_PLACE[id].name, '입장 · ' + z.name, z.color, true);
+      h += rowHtml('tree', '🎄', '크리스마스 트리 광장', z.name, z.color, false);
+    }
+    for(const hh of D.hotspots){
+      if(hh.zone !== z.id) continue;
+      // 이 매장에서 가장 먼 다른 구역 배달지 거리 → 장거리 콜 예상액
+      let far = 0, farDrop = null;
+      for(const dr of D.drops){ if(dr.zone === z.id) continue; const dd = U.dist(hh.pickup.x, hh.pickup.z, dr.x, dr.z); if(dd > far){ far = dd; farDrop = dr; } }
+      const est = farDrop ? callPayBreakdown(far, false, false).subtotal : 0;
+      h += rowHtml(hh.id, hh.icon, hh.name, '픽업 매장 · 장거리 ~' + U.won(est), hh.color, true);
+    }
   }
-  h += '<div class="note">📍 지도에 표시된 🏬 백화점 · 🏠 집 · 🍜 식당 · 🎄 트리를 탭해서 목적지를 고를 수 있어요. 길 안내 중이라도 배달을 수락하면 픽업/배달지가 우선돼요.</div>';
-  openSheet('🧭 GPS 목적지', h, 'nav');
+  h += '<div class="note">📍 미니맵의 🏬 백화점 · 🏠 집 · 🍜 식당 · 🎄 트리와 구역별 대표 핫플을 탭하면 목적지를 고를 수 있어요. 길 안내 중이라도 배달을 수락하면 픽업/배달지가 우선돼요. 멀리 다른 구역으로 가는 <b>장거리 콜</b>은 ₩4만~₩10만대 수익!</div>';
+  openSheet('🧭 GPS 목적지 · 서울 4구역', h, 'nav');
 }
 function openOrderSheet(tableIdx){
   if(G.dining) return;
@@ -854,8 +958,10 @@ function enterInteriorCommon(meta){
   icam.init = false; icam.yaw = sp.yaw + Math.PI; icam.lastDrag = -9;
   setFaceView(false);
   orbit.yaw = 0;
+  G.handleView = false; setHandleBtn(false);
   syncVehicleVisual();
   W.setBeacon(null);
+  SR.Audio.sfx('bell'); // 매장/백화점 입장 벨 "띵!"
   hudEls.modePill.classList.remove('hidden');
   $('quickBar').classList.add('hidden');
   hudEls.modeLabel.textContent = meta.title;
@@ -1068,6 +1174,7 @@ function refitOutfit(){ refreshLooks(); showDock(); refreshShopSheet(); }
 /* 👕 입어보기: 잔액 차감 0원 · 소유 목록 미추가 · 임시 피팅만 */
 function tryOnOutfit(id){
   const it = D.outfits.find(o=>o.id===id); if(!it) return;
+  questEvent('tryon');
   if(G.owned.includes(id)){
     if(G.outfit[it.cat].id === id && !(G.tryon && G.tryon.items && G.tryon.items[it.cat])) return;
     if(G.tryon && G.tryon.items) delete G.tryon.items[it.cat];
@@ -1136,6 +1243,7 @@ function vehSpecHtml(v){
 function openDealer(){
   if(!G.started) return;
   SR.Audio.sfx('tap');
+  questEvent('dealer');
   const cur = activeVehId();
   let h = '<div class="look-hero"><div class="lh-nm">🏎️ Y 모터스 탈것 전시장</div><div class="lh-sub">명동 대로변 전시장 · 기본 배달 스쿠터는 무료 보유! 오토바이 · 슈퍼카 · 헬리콥터를 <b>무료 시승</b>해 보고, 마음에 들면 구매하세요.<br>현금 <b>' + U.won(G.cash) + '</b> · 보유 탈것 ' + G.vehicles.length + '/' + D.vehicles.length + '</div></div>';
   h += '<div class="sec-title">🚗 내 차고 · 탑승할 탈것</div><div class="veh-list">';
@@ -1207,6 +1315,7 @@ function startTrial(id){
     mountIfNear();
   }
   refreshLooks(); syncVehicleVisual(); renderTrialBar(); SR.Audio.sfx('warp');
+  questEvent('dealer');
   toast('🏁 <b>' + v.name + '</b> 무료 시승 시작! ' + D.vehicleTrialSec + '초 체험 · 아직 구매 전이에요', 'gold', 3000);
 }
 function endTrial(silent){
@@ -1283,7 +1392,7 @@ function startDining(tableIdx, item){
   w.path = [{x:0, z:-3.15}, {x:0, z:tb.z + 1.05}, {x:tb.x, z:tb.z + 1.05}];
   w.pi = 0; w.state = 'toTable';
   w.g.position.set(0, 0, -3.4); w.g.rotation.y = 0;
-  SR.Audio.sfx('ok');
+  SR.Audio.sfx('bell'); SR.Audio.sfx('ok');
   toast('🪑 착석! <b>' + item.ic + ' ' + item.name + '</b> 주문 완료 · 종업원이 가져다드려요', 'gold', 2600);
   updateInteriorPrompt(true);
 }
@@ -1414,59 +1523,93 @@ function upgradeBox(){
 }
 
 /* ============ 배달 ============ */
+/* 배달료: 기본 + 거리 + 🚀장거리 할증(75m~) + 🚀초장거리 보너스(150m~) + 케이크 + 신호 준수 */
+function callPayBreakdown(dist, cake, late){
+  const DL = D.delivery;
+  const base = DL.base;
+  const distPay = Math.round(dist * DL.perM / 100) * 100;
+  const longPay = dist >= DL.longMin ? Math.round(dist * DL.longPerM / 100) * 100 : 0;
+  const superPay = dist >= DL.superMin ? DL.superBonus : 0;
+  const cakePay = (cake && !late) ? DL.cakeBonus : 0;
+  return {base:base, distPay:distPay, longPay:longPay, superPay:superPay, cakePay:cakePay, long:longPay>0,
+    subtotal: base + distPay + longPay + superPay + cakePay};
+}
 function makeCall(){
-  const stores = D.pickups;
-  let store = U.pick(stores), drop = null;
-  // 거리 28m 이상인 배달지 고르기
-  const cands = D.drops.filter(x => U.dist(store.x, store.z, x.x, x.z) >= 28 && U.dist(store.x, store.z, x.x, x.z) <= 92);
-  drop = U.pick(cands.length ? cands : D.drops);
+  // 픽업지는 현재 구역 위주(65%) — 가끔 다른 구역 픽업도 등장
+  const px0 = G.mode === 'drive' ? G.pos.x : (G.mode === 'foot' ? G.char.x : (G.lastPortal ? G.lastPortal.x : 0));
+  const pz0 = G.mode === 'drive' ? G.pos.z : (G.mode === 'foot' ? G.char.z : (G.lastPortal ? G.lastPortal.z : 0));
+  const pzone = D.zoneAt(px0, pz0);
+  let pool = D.pickups.filter(s => (s.zone || D.zoneAt(s.x, s.z)) === pzone);
+  if(!pool.length || Math.random() < 0.32) pool = D.pickups;
+  const store = U.pick(pool);
+  const sz = store.zone || D.zoneAt(store.x, store.z);
+  // 58% 확률로 다른 구역까지 가는 장거리 고수익 콜!
+  const longCall = Math.random() < 0.58;
+  let cands = [];
+  if(longCall){
+    cands = D.drops.filter(x => {
+      const dz = x.zone || D.zoneAt(x.x, x.z);
+      const dd = U.dist(store.x, store.z, x.x, x.z);
+      return dz !== sz && dd >= 82;
+    });
+  }
+  if(!cands.length){
+    cands = D.drops.filter(x => { const dd = U.dist(store.x, store.z, x.x, x.z); return dd >= 26 && dd <= 92; });
+  }
+  if(!cands.length) cands = D.drops;
+  const drop = U.pick(cands);
   const dist = U.dist(store.x, store.z, drop.x, drop.z);
-  const est = D.delivery.base + Math.round(dist*D.delivery.perM/100)*100 + (store.cake ? D.delivery.cakeBonus : 0);
-  G.call = {store:store, drop:drop, dist:dist, est:est, cake:!!store.cake, t:0, life:25};
+  const pay = callPayBreakdown(dist, !!store.cake, false);
+  G.call = {store:store, drop:drop, dist:dist, est:pay.subtotal, cake:!!store.cake, long:pay.long, super:pay.superPay>0, t:0, life:25};
   $('callFrom').textContent = store.icon + ' ' + store.name;
   $('callTo').textContent = drop.name;
-  $('callInfo').textContent = '픽업 ' + Math.round(U.dist(G.pos.x, G.pos.z, store.x, store.z)) + 'm · 배달 ' + Math.round(dist) + 'm' + (store.cake ? ' · ⏱80초' : '');
-  $('callPay').textContent = '~' + U.won(est);
+  $('callInfo').textContent = (pay.superPay > 0 ? '🚀 초장거리 ' : pay.longPay > 0 ? '🚀 장거리 ' : '')
+    + '픽업 ' + Math.round(U.dist(G.pos.x, G.pos.z, store.x, store.z)) + 'm · 배달 ' + Math.round(dist) + 'm' + (store.cake ? ' · ⏱80초' : '');
+  $('callPay').textContent = '~' + U.won(pay.subtotal);
+  hudEls.call.classList.toggle('long', !!pay.longPay);
   hudEls.call.classList.remove('hidden');
-  SR.Audio.sfx('honk');
+  SR.Audio.sfx('call');
 }
 function dismissCall(){ G.call = null; hudEls.call.classList.add('hidden'); G.callTimer = 9; }
 function acceptCall(){
   const c = G.call; if(!c) return;
   G.delivery = {store:c.store, drop:c.drop, dist:c.dist, stage:'pickup', compliant:true, violations:0, cake:c.cake, deadline:null, late:false};
   G.call = null; hudEls.call.classList.add('hidden');
-  toast('🛵 콜 수락! <b>' + c.store.name + '</b>로 픽업 출발', 'gold');
+  toast('🛵 콜 수락! <b>' + c.store.name + '</b>로 픽업 출발' + (c.long ? ' · 🚀 장거리 고수익 콜!' : ''), 'gold');
   SR.Audio.sfx('ok');
   if(G.mode === 'interior') toast('건물 밖으로 나가서 출발하세요!', 'gold');
 }
 function completeDelivery(){
   const d = G.delivery; if(!d) return;
   const DL = D.delivery;
-  const distPay = Math.round(d.dist * DL.perM / 100) * 100;
+  const pay = callPayBreakdown(d.dist, d.cake, d.late);
   const sigOk = d.violations === 0;
   const sigPay = sigOk ? DL.signalBonus : 0;
-  const cakePay = (d.cake && !d.late) ? Math.round(DL.cakeBonus * (1 + D.boxLevels[G.boxLv-1].boxBonus) / 100) * 100 : 0;
   const boxMul = D.boxLevels[G.boxLv-1].mul;
-  const boxPay = Math.round((DL.base + distPay + sigPay + cakePay) * (boxMul - 1) / 100) * 100;
-  const total = DL.base + distPay + sigPay + cakePay + boxPay;
+  const preTotal = pay.subtotal + sigPay;
+  const boxPay = Math.round(preTotal * (boxMul - 1) / 100) * 100;
+  const total = preTotal + boxPay;
   G.cash += total;
   G.stats.deliveries++; G.stats.earned += total; if(d.cake && !d.late) G.stats.cake++;
-  saveProfile();
+  questEvent('delivery'); if(d.store && d.store.spot) questEvent('hotplace');
+  saveProfile(); updateQuestBadge(); haptic(30);
   // 영수증
-  let h = '<div class="row"><span>기본 배달료</span><b>' + U.won(DL.base) + '</b></div>'
-    + '<div class="row"><span>거리 보상 (' + Math.round(d.dist) + 'm × ₩' + DL.perM + ')</span><b>' + U.won(distPay) + '</b></div>'
+  let h = '<div class="row"><span>기본 배달료</span><b>' + U.won(pay.base) + '</b></div>'
+    + '<div class="row"><span>거리 보상 (' + Math.round(d.dist) + 'm × ₩' + DL.perM + ')</span><b>' + U.won(pay.distPay) + '</b></div>'
+    + (pay.longPay > 0 ? '<div class="row"><span>🚀 장거리 할증 (' + Math.round(d.dist) + 'm × ₩' + DL.longPerM + ')</span><b>+' + U.won(pay.longPay) + '</b></div>' : '')
+    + (pay.superPay > 0 ? '<div class="row"><span>🚀 초장거리 보너스 (' + DL.superMin + 'm+)</span><b>+' + U.won(pay.superPay) + '</b></div>' : '')
     + (sigOk
         ? '<div class="row"><span>신호 준수 보너스</span><b>+' + U.won(sigPay) + '</b></div>'
         : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
-    + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(cakePay) + '</b></div>') : '')
+    + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(pay.cakePay) + '</b></div>') : '')
     + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '');
   $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(total);
   hudEls.receipt.classList.remove('hidden');
   G.receiptTimer = 8;
   G.delivery = null; G.callTimer = 11;
   W.setBeacon(null);
-  SR.Audio.sfx('cash');
-  toast('🧾 배달 완료! <b>' + U.won(total) + '</b> 입금', 'gold');
+  SR.Audio.sfx('complete'); SR.Audio.sfx('cash');
+  toast('🧾 배달 완료! <b>' + U.won(total) + '</b> 입금' + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : ''), 'gold');
 }
 function updateDelivery(dt, t){
   const d = G.delivery;
@@ -1480,7 +1623,7 @@ function updateDelivery(dt, t){
       d.stage = 'drop';
       d.deadline = d.cake ? t + D.delivery.cakeTime : null;
       toast('📦 픽업 완료! <b>' + d.drop.name + '</b>(으)로 출발' + (d.cake ? ' · ⏱ ' + D.delivery.cakeTime + '초 안에!' : ''), 'good');
-      SR.Audio.sfx('ok');
+      SR.Audio.sfx('bell'); SR.Audio.sfx('ok');
     } else {
       completeDelivery();
     }
@@ -1581,6 +1724,7 @@ function moveAxes(){
 /* ============ 하차 / 탑승 ============ */
 function dismount(){
   if(G.mode !== 'drive') return;
+  G.handleView = false; $('bHandle').classList.remove('on'); setHandleBtn(false);
   const vid = activeVehId();
   if(vid === 'heli'){
     const sY = surfY(G.pos.x, G.pos.z);
@@ -1626,7 +1770,7 @@ function mountIfNear(){
 
 /* ============ 주행 물리 ============ */
 function groundY(x, z){
-  for(const cx of [-20, 20]) for(const cz of [-20, 20]){
+  for(const cx of D.blocks) for(const cz of D.blocks){
     if(Math.abs(x-cx) < 14 && Math.abs(z-cz) < 14) return 0.16;
   }
   return 0;
@@ -1778,25 +1922,52 @@ function updateDrive(dt, t){
   }
   charG.visible = false;
 
-  // 추격 카메라 (GTA 시네마틱: 속도에 따른 FOV·거리 + 코너링 롤, 드래그 시 궤도)
+  // 📱 핸들 거치대: 3인칭은 라이더 표시, 핸들 뷰(1인칭)는 라이더 몸 숨김 + 폰 발광 숨쉬기
+  const twoWheel = (vid === 'scooter' || vid === 'bike');
+  if(refs.riderGroup) refs.riderGroup.visible = !(twoWheel && G.handleView);
+  if(refs.phoneMount && refs.phoneMount.userData.phone){
+    refs.phoneMount.userData.phone.halo.material.opacity = 0.26 + 0.12 * Math.sin(t*3.1);
+  }
+  // 📱 핸들 뷰 버튼은 두바퀴 탈것 주행 중에만 표시
+  setHandleBtn(twoWheel);
+
+  // 추격 카메라 (GTA 시네마틱) 또는 📱 핸들 뷰(1인칭 — 거치대 폰 지도 + 서울 야경)
   const ratioN = clamp(Math.abs(G.speed) / (vid === 'super' ? 42 : vid === 'bike' ? 28 : 24), 0, 1.25);
   if(Math.abs(G.speed) > 0.8 && (nowT - orbit.lastDrag) > 0.7) orbit.yaw = U.dampAngle(orbit.yaw, 0, 3.0, dt);
   else if(Math.abs(G.speed) < 0.4 && (nowT - orbit.lastDrag) > 12) orbit.yaw = U.dampAngle(orbit.yaw, 0, 0.7, dt);
-  const camAng = G.pos.yaw + Math.PI + orbit.yaw;
-  const dist = (vid === 'super' ? 7.4 : vid === 'bike' ? 5.6 : 6.0) + ratioN*1.3, height = (vid === 'super' ? 3.15 : vid === 'bike' ? 2.74 : 2.92) + ratioN*0.42;
-  const tx = G.pos.x + Math.sin(camAng)*dist, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist;
-  if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
-  chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
-  cam.position.set(chase.x, chase.y, chase.z);
-  const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
-  const lookAhead = 2.4*orbK + 0.3;
-  cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, vid === 'super' ? 0.9 : 1.52, 1-orbK) + (vid === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
-  cam.rotateZ(-scooterSteerVisual * 0.055 * clamp(Math.abs(G.speed)/14, 0, 1));
   const targetFov = 60 + ratioN*(vid === 'super' ? 20 : 16) + (braking ? 1.5 : 0);
-  cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
+  if(twoWheel && G.handleView){
+    const eyeY = 1.84, eyeZ = vid === 'bike' ? 0.0 : -0.06;
+    const yawOff = vid === 'bike' ? 0.40 : 0.28, pit = vid === 'bike' ? 1.9 : 0.6;
+    const lookYaw = G.pos.yaw + orbit.yaw + yawOff;
+    const ex = G.pos.x + Math.sin(G.pos.yaw)*eyeZ, ez = G.pos.z + Math.cos(G.pos.yaw)*eyeZ;
+    cam.position.set(ex, gy + eyeY, ez);
+    cam.lookAt(ex + Math.sin(lookYaw)*10, gy + eyeY - pit, ez + Math.cos(lookYaw)*10);
+    cam.rotateZ(-lean * 0.55);
+    cam.fov = U.damp(cam.fov, 86 + ratioN*10 + (braking ? 1 : 0), 8, dt); cam.updateProjectionMatrix();
+    chase.init = false; chase.x = cam.position.x; chase.y = cam.position.y; chase.z = cam.position.z;
+  } else {
+    const camAng = G.pos.yaw + Math.PI + orbit.yaw;
+    const dist = (vid === 'super' ? 7.4 : vid === 'bike' ? 5.6 : 6.0) + ratioN*1.3, height = (vid === 'super' ? 3.15 : vid === 'bike' ? 2.74 : 2.92) + ratioN*0.42;
+    const tx = G.pos.x + Math.sin(camAng)*dist, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist;
+    if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
+    chase.x = U.damp(chase.x, tx, 5.5, dt); chase.y = U.damp(chase.y, ty, 4.5, dt); chase.z = U.damp(chase.z, tz, 5.5, dt);
+    cam.position.set(chase.x, chase.y, chase.z);
+    const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
+    const lookAhead = 2.4*orbK + 0.3;
+    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, vid === 'super' ? 0.9 : 1.52, 1-orbK) + (vid === 'super' ? 0.15 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+    cam.rotateZ(-scooterSteerVisual * 0.055 * clamp(Math.abs(G.speed)/14, 0, 1));
+    cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
+  }
 
-  // 엔진음 (탈것별 배기음 차이)
+  // 엔진음 (탈것별 배기음 차이) + 고유 배기 퍼퍼링/팝콘
   SR.Audio.engine(ratio, true, vid);
+  G.popCool -= dt;
+  if(G.popCool <= 0 && throttle > 0.6 && Math.abs(G.speed) > 2){
+    if(vid === 'super' && G.speed > 12){ SR.Audio.pop(); G.popCool = 0.42 + Math.random()*0.45; }
+    else if(vid === 'bike' && G.speed > 6){ SR.Audio.puff('bike'); G.popCool = 0.3 + Math.random()*0.4; }
+    else if(vid === 'scooter' && G.speed > 2){ SR.Audio.puff('scooter'); G.popCool = 0.26 + Math.random()*0.3; }
+  }
 
   // 버튼/프롬프트
   $('bAction').textContent = Math.abs(G.speed) < 0.5 ? '🅿️ 하차' : '🅿️ 서행 후 하차';
@@ -1844,7 +2015,7 @@ function updateFlight(dt, t){
     if(hit){ const pen = Math.hypot(o.x-nx, o.z-nz); if(pen > 0.03){ if(Math.abs(G.speed) > 4) SR.Audio.sfx('err'); G.speed *= 0.35; } }
   } else {
     // 비행 중에는 신호등·지상 차량·건물 충돌을 무시하고 도시 경계(확장)만 제한
-    o.x = clamp(o.x, -62, 62); o.z = clamp(o.z, -62, 62);
+    o.x = clamp(o.x, -D.bound + 1.2, D.bound - 1.2); o.z = clamp(o.z, -D.bound + 1.2, D.bound - 1.2);
   }
   G.pos.x = o.x; G.pos.z = o.z;
   G.pos.yaw = ((G.pos.yaw + Math.PI) % (Math.PI*2) + Math.PI*2) % (Math.PI*2) - Math.PI;
@@ -2046,7 +2217,7 @@ function updateInterior(dt, t){
 function setupUI(){
   // 시작
   $('bStart').addEventListener('click', ()=>{
-    SR.Audio.init(); SR.Audio.resume(); SR.Audio.setMuted(!G.sound);
+    SR.Audio.init(); SR.Audio.resume(); SR.Audio.unlock(); SR.Audio.setMuted(!G.sound);
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden'); $('controls').classList.remove('hidden');
     G.started = true; G.mode = 'drive';
@@ -2057,7 +2228,7 @@ function setupUI(){
     $('bAction').textContent = '🅿️ 하차';
     SR.Audio.sfx('ok');
     toast('🎄 메리 크리스마스! <b>명동 한복판</b>에서 배달을 시작해요', 'gold', 3200);
-    setTimeout(()=>{ if(!G.delivery && !G.call) toast('🛵 조이스틱으로 달리고, <b>10초 뒤 첫 콜</b>이 와요', null, 3000); }, 1200);
+    setTimeout(()=>{ if(!G.delivery && !G.call) toast('🛵 명동·성수·홍대·강남 4개 구역! <b>10초 뒤 첫 콜</b>이 와요', null, 3000); }, 1200);
     updateHUD();
   });
 
@@ -2065,6 +2236,9 @@ function setupUI(){
   $('radarBtn').addEventListener('click', openNavSheet);
   $('bStocks').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openStocks(); });
   $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); openElevator(); });
+  if($('bHandle')) $('bHandle').addEventListener('click', toggleHandleView);
+  if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); openSettings(); });
+  if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); openQuests(); });
   $('bSound').addEventListener('click', ()=>{
     G.sound = !G.sound; SR.Audio.setMuted(!G.sound); $('sndIco').textContent = G.sound ? '🔊' : '🔇'; $('bSound').classList.toggle('on', !G.sound);
     S.set('sound', G.sound);
@@ -2141,8 +2315,25 @@ function setupUI(){
     const vbuy = t.closest('[data-veh-buy]'); if(vbuy){ buyVehicle(vbuy.dataset.vehBuy); return; }
     const vtr = t.closest('[data-veh-trial]'); if(vtr){ startTrial(vtr.dataset.vehTrial); return; }
     const vrd = t.closest('[data-veh-ride]'); if(vrd){ setVehicle(vrd.dataset.vehRide); return; }
+    const qst = t.closest('[data-quest]'); if(qst){ claimQuest(qst.dataset.quest); return; }
+    const gnd = t.closest('[data-gender]'); if(gnd){ setGender(gnd.dataset.gender); if(G.sheetId === 'settings') openSettings(); else if(G.sheetId === 'tryon') openTryOn(G.tryonFloor || '2'); return; }
+    const tgl = t.closest('[data-toggle]'); if(tgl){
+      const k = tgl.dataset.toggle;
+      if(k === 'haptics'){ G.settings.haptics = !G.settings.haptics; haptic(25); }
+      else if(k === 'bgm'){ SR.Audio.unlock(); SR.Audio.setBgmOn(!SR.Audio.bgmOn); }
+      else if(k === 'sfx'){ SR.Audio.unlock(); SR.Audio.setSfxOn(!SR.Audio.sfxOn); if(SR.Audio.sfxOn) SR.Audio.sfx('ok'); }
+      else if(k === 'amb'){ SR.Audio.unlock(); SR.Audio.setAmbOn(!SR.Audio.ambOn); }
+      saveProfile(); SR.Audio.sfx('tap'); openSettings(); return;
+    }
+    const qua = t.closest('[data-quality]'); if(qua){ applyQuality(qua.dataset.quality); SR.Audio.sfx('tap'); toast(qua.dataset.quality === 'saver' ? '🔋 절약 그래픽 · 눈·네온 반사 최소화' : '✨ 높음 그래픽', 'gold', 1700); openSettings(); return; }
+    const rst = t.closest('[data-reset]'); if(rst){
+      if(rst.dataset.reset === 'arm'){ G._resetArm = true; openSettings(); }
+      else if(rst.dataset.reset === 'cancel'){ G._resetArm = false; openSettings(); }
+      else if(rst.dataset.reset === 'confirm'){ resetAllData(); }
+      return;
+    }
     const snav = t.closest('[data-setnav]'); if(snav){ toggleNav(snav.dataset.setnav); closeSheet(); return; }
-    const qnav = t.closest('[data-quicknav]'); if(qnav){ closeSheet(); if(qnav.dataset.quicknav === 'realty') quickHome(); else quickEnter(qnav.dataset.quicknav); return; }
+    const qnav = t.closest('[data-quicknav]'); if(qnav){ const qid = qnav.dataset.quicknav; closeSheet(); if(qid === 'realty') quickHome(); else if(D.portals.some(p=>p.id===qid)) quickEnter(qid); else quickGoto(qid); return; }
     const st = t.closest('[data-stock]'); if(st){ G.selStock = st.dataset.stock; SR.Audio.sfx('tap'); renderStocks(); return; }
     const q = t.closest('[data-qty]'); if(q){ G.tradeQty = q.dataset.qty === 'max' ? 'max' : parseInt(q.dataset.qty, 10); SR.Audio.sfx('tap'); renderStocks(); return; }
     if(t.closest('#btnBuy')){ tradeStock(G.selStock, 'buy'); return; }
@@ -2154,6 +2345,15 @@ function setupUI(){
     const hsheet = t.closest('[data-home-sheet]'); if(hsheet){ SR.Audio.sfx('tap'); openHomes(); return; }
   });
 
+  // ⚙️ 설정 슬라이더 (BGM · SFX 볼륨)
+  $('sheetBody').addEventListener('input', e=>{
+    const r = e.target && e.target.closest ? e.target.closest('[data-range]') : null; if(!r) return;
+    const k = r.dataset.range; if(k !== 'bgmVol' && k !== 'sfxVol') return;
+    const v = Number(r.value); if(!isFinite(v)) return;
+    G.settings[k] = clamp(v, 0, 100);
+    applyAudioSettings(); saveProfile();
+    const lbl = $(k === 'bgmVol' ? 'vBgm' : 'vSfx'); if(lbl) lbl.textContent = Math.round(v) + '%';
+  });
   // 페이지 숨김 시 저장
   const onHide = ()=>{ if(G.started) saveAll(); };
   document.addEventListener('visibilitychange', ()=>{ if(document.hidden) onHide(); });
@@ -2183,10 +2383,14 @@ function buyHome(id){
 const NAV_BTN = {dept:'nDept', realty:'nRealty', restaurant:'nRest', showroom:'nShow'};
 const NAV_PLACE = {};
 for(const p of D.portals){
-  NAV_PLACE[p.id] = {id:p.id, name:p.name, x:p.x, z:p.z, color:p.color,
+  NAV_PLACE[p.id] = {id:p.id, name:p.name, x:p.x, z:p.z, color:p.color, zone:'myeongdong', portal:true,
     icon: p.id === 'dept' ? '🏬' : (p.id === 'realty' ? '🏠' : (p.id === 'showroom' ? '🏎️' : '🍜'))};
 }
-NAV_PLACE.tree = {id:'tree', name:'크리스마스 트리 광장', short:'트리 광장', x:-14.5, z:17, color:'#5ee6a8', icon:'🎄'};
+NAV_PLACE.tree = {id:'tree', name:'크리스마스 트리 광장', short:'트리 광장', x:-14.5, z:17, color:'#5ee6a8', icon:'🎄', zone:'myeongdong'};
+// 서울 4구역 핫플 매장 20곳 — 목적지 안내 & 빠른 이동 대상
+for(const h of D.hotspots){
+  NAV_PLACE[h.id] = {id:h.id, name:h.name, short:h.name, x:h.pickup.x, z:h.pickup.z, color:h.color, icon:h.icon, zone:h.zone, spot:h.id};
+}
 function navTarget(){
   const d = G.delivery;
   if(d){
@@ -2197,7 +2401,7 @@ function navTarget(){
   return {kind:'portal', id:p.id, name:p.name, short:p.short, x:p.x, z:p.z, icon:p.icon, color:p.color, isDefault:!(G.navTarget && NAV_PLACE[G.navTarget])};
 }
 function navProject(x, z){
-  const R = D.roads, LIM = 46.8; let best = null;
+  const R = D.roads, LIM = D.bound - 1.5; let best = null;
   const cl = v => clamp(v, -LIM, LIM);
   for(let i=0;i<R.length;i++){
     let dd = Math.abs(x - R[i]);
@@ -2386,6 +2590,357 @@ function toggleNav(id){
   nav.key = '';
 }
 
+/* ============ ⚙️ 설정(옵션) · 📜 퀘스트 · 캐릭터 성별 · 햅틱 ============ */
+function todayStr(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function ensureQuestDay(){
+  if(!G.quests) return;
+  const td = todayStr();
+  if(G.quests.date !== td){
+    G.quests.date = td;
+    G.quests.daily = {deliver1:0, hotplace:0, arcade:0, tryon:0, dealer:0};
+    G.quests.claimedDaily = {};
+    saveProfile();
+  }
+}
+const QUEST_DEFS = [
+  {id:'deliver1', icon:'🛵', name:'오늘의 배달 1건 완료', desc:'배달을 1건 완료하면 보상!', reward:50000, daily:true, goal:1},
+  {id:'hotplace', icon:'🍖', name:'핫플 매장 배달 완료', desc:'성수감자탕 · 과일모찌 등 핫플 매장에서 픽업해 배달 완료!', reward:100000, daily:true, goal:1},
+  {id:'arcade', icon:'🎮', name:'8F 오락실 미니게임 1회 도전', desc:'신명백화점 8F 오락실 미니게임에 도전!', reward:30000, daily:true, goal:1},
+  {id:'tryon', icon:'👕', name:'백화점 옷 무료 피팅 체험', desc:'백화점 의류층에서 무료로 입어보기!', reward:20000, daily:true, goal:1},
+  {id:'dealer', icon:'🏎️', name:'Y 모터스 전시장 방문 · 시승', desc:'탈것 전시장을 열거나 무료 시승을 시작!', reward:30000, daily:true, goal:1},
+  {id:'deliver5', icon:'🏆', name:'누적 배달 5건 달성', desc:'지금까지 배달 완료 5건을 달성!', reward:200000, daily:false, goal:5}
+];
+function questValue(q){
+  if(q.id === 'deliver5') return Math.min(q.goal, G.stats.deliveries || 0);
+  return Math.min(q.goal, (G.quests && G.quests.daily && G.quests.daily[q.id]) || 0);
+}
+function questClaimed(q){
+  if(q.id === 'deliver5') return !!(G.quests && G.quests.claimed5);
+  return !!(G.quests && G.quests.claimedDaily && G.quests.claimedDaily[q.id]);
+}
+function questClaimable(q){ return questValue(q) >= q.goal && !questClaimed(q); }
+function questEvent(name){
+  if(!G.quests) return;
+  ensureQuestDay();
+  const add = {delivery:'deliver1', hotplace:'hotplace', arcade:'arcade', tryon:'tryon', dealer:'dealer'};
+  const key = add[name] || name;
+  if(key in G.quests.daily){
+    G.quests.daily[key] = Math.min(1, (G.quests.daily[key] || 0) + 1);
+    saveProfile(); updateQuestBadge();
+  }
+}
+function updateQuestBadge(){
+  const dot = $('questDot'); if(!dot) return;
+  let any = false;
+  try{ if(G.quests) any = QUEST_DEFS.some(q => questClaimable(q)); }catch(e){}
+  dot.classList.toggle('hidden', !any);
+}
+function claimQuest(id){
+  const q = QUEST_DEFS.find(x=>x.id===id); if(!q) return;
+  ensureQuestDay();
+  if(!questClaimable(q)) return;
+  if(q.daily) G.quests.claimedDaily[id] = true; else G.quests.claimed5 = true;
+  G.cash += q.reward; G.stats.questEarned = (G.stats.questEarned || 0) + q.reward;
+  saveProfile(); updateHUD(); updateQuestBadge();
+  SR.Audio.sfx('cash'); SR.Audio.sfx('complete'); haptic(25);
+  toast('📜 퀘스트 보상! <b>' + q.name + '</b> +' + U.won(q.reward), 'gold', 2600);
+  openQuests();
+}
+function openQuests(){
+  if(!G.started) return;
+  ensureQuestDay();
+  SR.Audio.sfx('tap');
+  const claimable = QUEST_DEFS.filter(questClaimable).length;
+  let h = '<div class="look-hero"><div class="lh-nm">📜 퀘스트 · 일일 미션</div><div class="lh-sub">자동으로 진행돼요! 조건을 달성하면 <b>[보상 받기]</b>로 현금을 받으세요. 일일 미션은 매일 자정에 새로 시작돼요.'
+    + (claimable ? '<br>🎁 받을 수 있는 보상 <b>' + claimable + '개</b>!' : '') + '</div></div>';
+  for(const q of QUEST_DEFS){
+    const val = questValue(q), done = val >= q.goal, claimed = questClaimed(q);
+    const pct = Math.round(val / q.goal * 100);
+    h += '<div class="quest-row' + (claimed ? ' claimed' : done ? ' done' : '') + '">'
+      + '<div class="qr-top"><span class="qr-ic">' + q.icon + '</span><span class="qr-tx"><b>' + q.name + '</b><i>' + q.desc + '</i></span>'
+      + '<span class="qr-rw">+' + U.won(q.reward) + '</span></div>'
+      + '<div class="qr-bar"><i style="width:' + pct + '%"></i></div>'
+      + '<div class="qr-bot"><span class="qr-prog">' + (q.daily ? '오늘 ' : '누적 ') + val + ' / ' + q.goal + (q.daily ? ' · 매일 초기화' : '') + '</span>'
+      + (claimed ? '<span class="qr-done">✓ 보상 완료</span>'
+        : done ? '<button class="btn gold sm" data-quest="' + q.id + '">🎁 보상 받기</button>'
+        : '<span class="qr-wait">진행 중</span>') + '</div></div>';
+  }
+  h += '<div class="note">💡 퀘스트 보상은 즉시 현금으로 입금돼요. 상단 <b>📜</b> 버튼에 받을 보상이 생기면 빨간 점이 표시돼요!</div>';
+  openSheet('📜 퀘스트 · 일일 미션', h, 'quests');
+}
+
+/* ---------- ⚙️ 설정: 볼륨 · 햅틱 · 그래픽 품질 · 캐릭터 성별 · 초기화 ---------- */
+function haptic(ms){
+  if(!G.settings || !G.settings.haptics) return;
+  try{ if(navigator.vibrate) navigator.vibrate(ms || 15); }catch(e){}
+}
+function applyAudioSettings(){
+  SR.Audio.setBgmVol(G.settings.bgmVol / 100);
+  SR.Audio.setSfxVol(G.settings.sfxVol / 100);
+}
+function applyQuality(q){
+  G.settings.quality = q === 'saver' ? 'saver' : 'high';
+  const saver = G.settings.quality === 'saver';
+  try{
+    renderer.setPixelRatio(saver ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  }catch(e){}
+  if(W.setQuality) W.setQuality(G.settings.quality);
+  saveProfile();
+}
+function setGender(g){
+  G.gender = g === 'female' ? 'female' : 'male';
+  refreshLooks();
+  S.set('gender', G.gender);
+  SR.Audio.sfx('ok');
+  toast(G.gender === 'male' ? '👨 <b>남자 라이더</b>로 변경!' : '👩 <b>여자 라이더</b>로 변경!', 'gold', 1700);
+}
+function openSettings(){
+  if(!G.started) return;
+  SR.Audio.sfx('tap');
+  const st = G.settings, g = G.gender, Au = SR.Audio;
+  let h = '<div class="look-hero"><div class="lh-nm">⚙️ 설정 · 옵션</div><div class="lh-sub">볼륨 · 진동 · 그래픽 · 캐릭터 성별을 내 마음대로! 모든 설정은 자동 저장돼요.</div></div>';
+  // 🔈 소리
+  h += '<div class="set-sec">🔊 소리 · 볼륨</div>';
+  h += '<div class="set-row"><span class="sr-ic">🎵</span><span class="sr-tx"><b>BGM 볼륨</b><i>야간 드라이브 · 오락실 음악</i></span><b class="sr-val" id="vBgm">' + Math.round(st.bgmVol) + '%</b></div>'
+    + '<div class="set-slider"><input type="range" min="0" max="100" step="5" value="' + Math.round(st.bgmVol) + '" data-range="bgmVol" aria-label="BGM 볼륨"></div>'
+    + '<div class="set-row"><button class="btn sm ' + (Au.bgmOn !== false ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="bgm">' + (Au.bgmOn !== false ? '🎵 BGM 켜짐' : '🔇 BGM 꺼짐') + '</button><span class="sr-hint">탭해서 BGM 켜기/끄기</span></div>';
+  h += '<div class="set-row"><span class="sr-ic">🔈</span><span class="sr-tx"><b>효과음 · 엔진음 볼륨</b><i>배달 알림 · 엔진 · 오락실 효과음</i></span><b class="sr-val" id="vSfx">' + Math.round(st.sfxVol) + '%</b></div>'
+    + '<div class="set-slider"><input type="range" min="0" max="100" step="5" value="' + Math.round(st.sfxVol) + '" data-range="sfxVol" aria-label="효과음 볼륨"></div>'
+    + '<div class="set-row"><button class="btn sm ' + (Au.sfxOn !== false ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="sfx">' + (Au.sfxOn !== false ? '🔊 SFX 켜짐' : '🔇 SFX 꺼짐') + '</button>'
+    + '<button class="btn sm ' + (Au.ambOn !== false ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="amb">' + (Au.ambOn !== false ? '🌃 앰비언스 켜짐' : '🌃 앰비언스 꺼짐') + '</button></div>';
+  // 📳 진동
+  h += '<div class="set-sec">📳 진동 · 햅틱</div><div class="set-row"><span class="sr-tx"><b>진동(햅틱)</b><i>배달 완료 · 보상 받을 때 짧게 울림 (지원 기기)</i></span>'
+    + '<button class="btn sm ' + (st.haptics ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="haptics">' + (st.haptics ? 'ON' : 'OFF') + '</button></div>';
+  // 🎨 그래픽 품질
+  h += '<div class="set-sec">🎨 그래픽 품질</div><div class="set-row">'
+    + '<button class="btn sm ' + (st.quality === 'high' ? 'gold' : 'ghost') + ' set-toggle" data-quality="high">✨ 높음 (눈 + 네온)</button>'
+    + '<button class="btn sm ' + (st.quality === 'saver' ? 'gold' : 'ghost') + ' set-toggle" data-quality="saver">🔋 절약 (배터리·발열)</button></div>';
+  // 👤 성별
+  h += '<div class="set-sec">👤 캐릭터 성별</div><div class="set-row">'
+    + '<button class="btn sm ' + (g === 'male' ? 'gold' : 'ghost') + ' set-toggle" data-gender="male">👨 남자 (기본)</button>'
+    + '<button class="btn sm ' + (g === 'female' ? 'gold' : 'ghost') + ' set-toggle" data-gender="female">👩 여자</button></div>'
+    + '<div class="sr-hint" style="padding:0 4px 6px">입어보기 시트 상단에서도 바꿀 수 있어요. 의상·헬멧은 그대로 유지돼요.</div>';
+  // 🔄 초기화
+  h += '<div class="set-sec">🔄 저장 데이터</div>';
+  if(G._resetArm){
+    h += '<div class="set-warn">⚠️ <b>정말 초기화할까요?</b> 현금 · 집 · 탈것 · 옷 · 퀘스트 기록이 모두 삭제돼요. 되돌릴 수 없어요.</div>'
+      + '<div class="set-row"><button class="btn sm ghost set-toggle" data-reset="cancel">취소</button><button class="btn sm buy set-toggle" data-reset="confirm">🗑 초기화 확인</button></div>';
+  } else {
+    h += '<div class="set-row"><button class="btn sm ghost set-toggle" data-reset="arm">🗑 저장 데이터 초기화…</button><span class="sr-hint">2단계 확인 후 진행</span></div>';
+  }
+  h += '<div class="note">⏸ <b>일시정지 안내</b>: 시트를 열면 배달 콜 타이머와 콜 생성이 멈춰요. 시트를 닫으면 다시 이어져요.<br>💡 현재 현금 <b>' + U.won(G.cash) + '</b> · 배달 <b>' + G.stats.deliveries + '건</b> · 캐릭터 <b>' + (g === 'male' ? '👨 남자' : '👩 여자') + '</b></div>';
+  openSheet('⚙️ 설정 · 옵션', h, 'settings');
+}
+function resetAllData(){
+  try{
+    const keys = [];
+    for(let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if(k && k.indexOf('sr3d.') === 0) keys.push(k); }
+    for(const k of keys) localStorage.removeItem(k);
+  }catch(e){}
+  location.reload();
+}
+
+/* ============ 📱 핸들 뷰 토글 · 구역 배지/배너 · 빠른 이동 · 거치대 폰 네비 ============ */
+function setHandleBtn(on){
+  const b = $('bHandle'); if(!b) return;
+  const show = !!on && G.mode === 'drive' && G.started;
+  const k = show ? '1' : '0';
+  if(b.dataset.k !== k){ b.dataset.k = k; b.classList.toggle('hidden', !show); }
+  if(b.classList.contains('on') !== !!G.handleView) b.classList.toggle('on', !!G.handleView);
+}
+function toggleHandleView(){
+  const vid = activeVehId();
+  if(G.mode !== 'drive'){ toast('🛵 탈것을 타고 달릴 때 쓸 수 있어요', null, 1600); return; }
+  if(vid !== 'scooter' && vid !== 'bike'){ toast('📱 핸들 뷰는 배달 스쿠터 · 서울 RR-1000 슈퍼바이크에서 사용할 수 있어요', null, 2200); return; }
+  G.handleView = !G.handleView;
+  chase.init = false; orbit.yaw = 0;
+  SR.Audio.sfx('tap');
+  toast(G.handleView ? '📱 <b>핸들 뷰 ON</b> · 거치대 폰 네비와 서울 야경을 1인칭으로!' : '🎥 3인칭 추격 카메라로 복귀', 'gold', 2100);
+  $('bHandle').classList.toggle('on', G.handleView);
+  if(SR.Phone && SR.Phone.draw) SR.Phone.draw();
+}
+function showZoneBanner(z, announce){
+  if(!z) return;
+  const el = $('zoneBanner');
+  if(el){
+    el.style.setProperty('--zc', z.color);
+    el.innerHTML = '<span class="zb-ico">' + z.icon + '</span><span class="zb-tx"><b>' + z.name + '</b><i>' + z.tagline + '</i></span>';
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(showZoneBanner._t);
+    showZoneBanner._t = setTimeout(()=>el.classList.remove('show'), 2400);
+  }
+  if(announce){ toast(z.icon + ' <b>' + z.name + '</b> 진입 · ' + z.tagline, 'gold', 2000); SR.Audio.sfx('chime'); }
+}
+/* ⚡ 빠른 이동: 목적지 가장 가까운 도로 차선으로 순간이동 + 길 안내 시작 */
+function quickGoto(id){
+  const p = NAV_PLACE[id]; if(!p) return;
+  if(!G.started || G.fading) return;
+  if(G.mode === 'interior'){ toast('📍 건물 밖으로 나가면 빠른 이동을 쓸 수 있어요', null, 1900); return; }
+  const q = navProject(p.x, p.z);
+  const o = {x:q.x, z:q.z}; W.resolve(o, 0.7);
+  const yaw = Math.atan2(p.x - o.x, p.z - o.z);
+  G.speed = 0; G.alt = 0; G.vSpeed = 0;
+  G.pos.x = o.x; G.pos.z = o.z; G.pos.yaw = yaw;
+  if(G.mode === 'foot'){ G.char.x = o.x; G.char.z = o.z; G.char.yaw = yaw; }
+  G.navTarget = id; S.set('navTarget', id);
+  nav.key = ''; nav.calcT = 0;
+  chase.init = false; orbit.yaw = 0;
+  SR.Audio.sfx('warp');
+  const z = D.zoneById[p.zone || D.zoneAt(p.x, p.z)];
+  toast('⚡ 빠른 이동 · <b>' + p.name + '</b>' + (z ? ' · ' + z.icon + ' ' + z.name : ''), 'gold', 2000);
+  saveProfile();
+}
+
+/* 📱 핸들 거치대 스마트폰 — 동적 CanvasTexture 실시간 라이더 네비 */
+let phoneAcc = 0;
+function fitTxt(x, txt, maxW, font){
+  x.font = font;
+  if(x.measureText(txt).width <= maxW) return txt;
+  let t = txt;
+  while(t.length > 2 && x.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+function initPhoneNavi(){
+  const P = SR.phoneScreen();
+  P.draw = function(){
+    const x = P.ctx, CW = 256, CH = 448;
+    const d = G.delivery;
+    const tg = (nav.target && nav.target.name) ? nav.target : navTarget();
+    const gd = navGuide();
+    P._dbg = {gd:gd, remain:nav.remain, mode:G.mode, speed:G.speed};
+    let accent = '#4da3ff', modeTag = '길 안내';
+    if(d){
+      if(d.stage === 'pickup'){ accent = '#ffd166'; modeTag = '🚚 픽업 가는 중'; }
+      else { accent = d.cake ? '#ff7eb6' : '#5ee6a8'; modeTag = d.cake ? '🎂 케이크 배달' : '🚚 배달 가는 중'; }
+    } else if(tg.kind === 'portal'){ accent = '#4da3ff'; }
+    else accent = tg.color || '#4da3ff';
+    x.textBaseline = 'middle';
+    // 배경
+    x.fillStyle = '#08101f'; x.fillRect(0, 0, CW, CH);
+    // ---- 상단 상태바 ----
+    x.fillStyle = '#0b1730'; x.fillRect(0, 0, CW, 26);
+    const tm = Math.floor(G.timeMin) % 1440;
+    x.fillStyle = '#dff2ff'; x.font = '700 15px "Barlow Condensed", Pretendard, sans-serif'; x.textAlign = 'left';
+    x.fillText(String(Math.floor(tm/60)).padStart(2,'0') + ':' + String(tm%60).padStart(2,'0'), 12, 14);
+    x.textAlign = 'center'; x.fillStyle = '#5ce1e6'; x.font = '800 13px Pretendard, sans-serif';
+    x.fillText('SR NAVI', CW/2, 14);
+    x.strokeStyle = '#8fb6e6'; x.lineWidth = 1.5; x.strokeRect(CW-38, 8, 24, 11); x.fillStyle = '#8fb6e6'; x.fillRect(CW-14, 11, 2.5, 5);
+    x.fillStyle = '#5ee6a8'; x.fillRect(CW-36, 10, 15, 7);
+    // ---- 회전 안내 배너 ----
+    x.fillStyle = '#12213d'; x.fillRect(0, 26, CW, 70);
+    x.fillStyle = accent; x.fillRect(0, 26, 6, 70);
+    x.textAlign = 'left'; x.fillStyle = accent; x.font = '800 15px Pretendard, sans-serif'; x.fillText(modeTag, 16, 42);
+    x.fillStyle = '#ffffff'; x.font = '900 34px Pretendard, "Apple SD Gothic Neo", sans-serif';
+    x.fillText(fitTxt(x, gd.turnTxt, 150, '900 34px Pretendard, sans-serif'), 16, 74);
+    x.textAlign = 'right'; x.fillStyle = accent; x.font = '900 32px "Barlow Condensed", Pretendard, sans-serif';
+    x.fillText(gd.turnDist + 'm', CW - 12, 70);
+    // ---- 남은 거리 / 속도 줄 ----
+    x.fillStyle = '#0e1c36'; x.fillRect(0, 96, CW, 28);
+    x.textAlign = 'left'; x.fillStyle = '#cfe6ff'; x.font = '700 14px Pretendard, sans-serif';
+    const spd = Math.abs(G.speed);
+    const etaSec = spd > 2 ? (nav.remain || 0) / spd : 0;
+    x.fillText('남은 거리 ' + Math.round(nav.remain || 0) + 'm' + (etaSec > 0 ? ' · 약 ' + Math.max(1, Math.round(etaSec)) + '초' : ''), 12, 111);
+    x.textAlign = 'right'; x.fillStyle = accent; x.font = '800 14px Pretendard, sans-serif';
+    if(d && d.cake && d.stage === 'drop' && d.deadline != null) x.fillText('⏱ ' + U.mmss(d.deadline - nowT), CW - 12, 111);
+    else x.fillText('🛵 ' + Math.round(spd * 3.6) + ' km/h', CW - 12, 111);
+    // ---- 지도 영역 ----
+    const mx = 0, my = 124, mw = CW, mh = 250;
+    x.save(); x.beginPath(); x.rect(mx, my, mw, mh); x.clip();
+    try{
+    x.fillStyle = '#0c1830'; x.fillRect(mx, my, mw, mh);
+    const px = (G.mode === 'drive' ? G.pos.x : (G.mode === 'foot' ? G.char.x : (G.lastPortal ? G.lastPortal.x : 0)));
+    const pz = (G.mode === 'drive' ? G.pos.z : (G.mode === 'foot' ? G.char.z : (G.lastPortal ? G.lastPortal.z : 0)));
+    const cx = mx + mw/2, cy = my + mh/2, S = 2.05;
+    const SX = X => cx + (X - px) * S, SZ = Z => cy + (Z - pz) * S;
+    // 구역 색 띠
+    x.fillStyle = 'rgba(255,209,102,0.07)'; x.fillRect(SX(-40), SZ(-40), 80*S, 80*S);
+    x.fillStyle = 'rgba(92,225,230,0.07)'; x.fillRect(SX(-100), SZ(40), 200*S, 60*S);
+    x.fillStyle = 'rgba(255,122,69,0.07)'; x.fillRect(SX(-100), SZ(-100), 60*S, 140*S);
+    x.fillStyle = 'rgba(199,125,255,0.07)'; x.fillRect(SX(40), SZ(-100), 60*S, 140*S);
+    // 건물 (콜라이더)
+    x.fillStyle = 'rgba(120,150,230,0.16)';
+    for(const c of W.colliders){
+      const w = (c.x2 - c.x1) * S, h = (c.z2 - c.z1) * S;
+      const X = SX(c.x1), Z = SZ(c.z1);
+      if(X > mx - w && X < mx + mw && Z > my - h && Z < my + mh) x.fillRect(X, Z, w, h);
+    }
+    // 도로
+    x.fillStyle = '#22355f';
+    for(const r of D.roads){
+      x.fillRect(SX(r) - 6*S, my, 12*S, mh);
+      x.fillRect(mx, SZ(r) - 6*S, mw, 12*S);
+    }
+    // 경로선
+    if(nav.path.length > 1){
+      x.lineJoin = 'round'; x.lineCap = 'round';
+      x.beginPath();
+      for(let i=0;i<nav.path.length;i++){ const X = SX(nav.path[i].x), Z = SZ(nav.path[i].z); if(i===0) x.moveTo(X,Z); else x.lineTo(X,Z); }
+      x.strokeStyle = accent; x.globalAlpha = 0.35; x.lineWidth = 13; x.stroke();
+      x.globalAlpha = 1; x.lineWidth = 6; x.stroke();
+      x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = 2; x.setLineDash([7,8]); x.lineDashOffset = -(nowT*30)%15; x.stroke(); x.setLineDash([]);
+      x.globalAlpha = 1;
+    }
+    // 핀
+    const pin = (X, Z, color, ico)=>{
+      const a = SX(X), b = SZ(Z);
+      if(a < mx-14 || a > mx+mw+14 || b < my-14 || b > my+mh+14) return;
+      x.fillStyle = color; x.beginPath(); x.arc(a, b - 14, 11, 0, Math.PI*2); x.fill();
+      x.beginPath(); x.moveTo(a - 7, b - 7); x.lineTo(a, b + 3); x.lineTo(a + 7, b - 7); x.closePath(); x.fill();
+      x.fillStyle = '#0a1020'; x.font = '13px "Apple Color Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.fillText(ico || '📍', a, b - 14);
+      x.strokeStyle = color; x.lineWidth = 2; x.beginPath(); x.arc(a, b, 5 + Math.sin(nowT*6)*2, 0, Math.PI*2); x.stroke();
+    };
+    if(d){
+      pin(d.store.x, d.store.z, '#ffd166', d.store.icon || '🏪');
+      pin(d.drop.x, d.drop.z, d.cake ? '#ff7eb6' : '#5ee6a8', d.drop.icon || '📍');
+    } else {
+      pin(tg.x, tg.z, tg.color || '#4da3ff', tg.icon || '📍');
+    }
+    // 내 위치 화살표 (지도 중심)
+    x.save(); x.translate(cx, cy); x.rotate(Math.PI - (G.mode === 'drive' ? G.pos.yaw : (G.mode === 'foot' ? G.char.yaw : 0)));
+    x.shadowColor = accent; x.shadowBlur = 10;
+    x.fillStyle = '#ffffff'; x.strokeStyle = accent; x.lineWidth = 2.5;
+    x.beginPath(); x.moveTo(0,-12); x.lineTo(9,10); x.lineTo(0,5.5); x.lineTo(-9,10); x.closePath(); x.fill(); x.stroke();
+    x.restore();
+    // N 표시 + 구역명
+    x.fillStyle = 'rgba(8,16,32,0.8)'; x.beginPath(); x.arc(22, my+20, 11, 0, Math.PI*2); x.fill();
+    x.fillStyle = '#bfe9ff'; x.font = '800 13px "Barlow Condensed", sans-serif'; x.textAlign = 'center'; x.fillText('N', 22, my+20);
+    const zobj = D.zoneById[D.zoneAt(px, pz)];
+    if(zobj){ x.textAlign = 'left'; x.fillStyle = 'rgba(8,16,32,0.78)'; T.roundRect(x, mx+8, my+mh-32, 132, 24, 11); x.fill(); x.fillStyle = zobj.color; x.font = '800 14px Pretendard, sans-serif'; x.fillText(zobj.icon + ' ' + zobj.name, mx+18, my+mh-20); }
+    } finally { x.restore(); }
+    // ---- 하단 카드 ----
+    x.fillStyle = '#0b1830'; x.fillRect(0, 374, CW, 74);
+    x.fillStyle = accent; x.fillRect(0, 374, CW, 3);
+    x.textAlign = 'left';
+    if(d){
+      const line1 = d.stage === 'pickup' ? '🏪 픽업 → ' + d.store.name : '📦 배달 → ' + d.drop.name;
+      x.fillStyle = '#ffffff'; x.fillText(fitTxt(x, line1, 232, '900 18px Pretendard, "Apple SD Gothic Neo", sans-serif'), 12, 396);
+      x.fillStyle = accent;
+      const line2 = d.stage === 'pickup' ? '배달지: ' + d.drop.name + ' (' + Math.round(U.dist(d.store.x, d.store.z, d.drop.x, d.drop.z)) + 'm)' : '픽업 완료 · ' + Math.round(d.dist) + 'm 배달 · ' + U.won(callPayBreakdown(d.dist, d.cake, d.late).subtotal);
+      x.fillText(fitTxt(x, line2, 232, '700 15px Pretendard, sans-serif'), 12, 422);
+      x.fillStyle = '#7fa8d8'; x.fillText('서울 배달 라이더 · 배달 콜 진행 중', 12, 441);
+    } else {
+      x.fillStyle = '#ffffff'; x.fillText(fitTxt(x, '📍 ' + (tg.name || '목적지'), 232, '900 18px Pretendard, "Apple SD Gothic Neo", sans-serif'), 12, 396);
+      x.fillStyle = accent; x.fillText('자유주행 · 남은 거리 ' + Math.round(nav.remain || 0) + 'm', 12, 422);
+      x.fillStyle = '#7fa8d8'; x.fillText(G.trial ? '🏁 무료 시승 중 · ' + (G.trial.name || '') : (G.navTarget ? '길 안내 중' : '서울 4구역 자유주행'), 12, 441);
+    }
+    P.tex.needsUpdate = true;
+  };
+  initPhoneNavi._init = true;
+}
+function updatePhoneNavi(dt){
+  const P = SR.Phone; if(!P || !P.draw) return;
+  phoneAcc += dt;
+  if(phoneAcc < 0.16) return;
+  phoneAcc = 0;
+  if(G.mode === 'interior') return;
+  P.draw();
+}
+initPhoneNavi();
+
 /* ============ 메인 루프 ============ */
 let nowT = 0, lastT = 0, hudAcc = 0, radarAcc = 0;
 let titleA = 0.55;
@@ -2395,6 +2950,10 @@ function frame(ms){
   const t = ms / 1000;
   let dt = Math.min(0.08, Math.max(0.001, t - lastT));
   lastT = t; nowT = t;
+
+  // 🎵 BGM: 도시 주행 = 로파이 시티팝 / 오락실 미니게임 = 칩튠 (타이틀은 끔)
+  const mgOpen = !!(window.SR && SR.MG && SR.MG.isOpen && SR.MG.isOpen());
+  SR.Audio.setBgm(G.mode === 'title' ? 'none' : (mgOpen ? 'arcade' : 'city'));
 
   // 타이틀 화면
   if(G.mode === 'title'){
@@ -2428,7 +2987,7 @@ function frame(ms){
   // 콜 생성 / 타이머
   if(G.started && !G.fading){
     if(G.call){
-      G.call.t += dt;
+      if(!sheetOpen()) G.call.t += dt;
       $('callTimer').style.transform = 'scaleX(' + clamp(1 - G.call.t / G.call.life, 0, 1) + ')';
       if(G.call.t >= G.call.life) dismissCall();
     } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen()){
@@ -2448,6 +3007,22 @@ function frame(ms){
   else if(G.mode === 'foot') updateFoot(dt, t);
   else if(G.mode === 'interior') updateInterior(dt, t);
   navUpdate(dt, t);
+
+  // 🗺️ 구역 추적: 진입 시 네온 배지 + 배너 + 구역 앰비언스 전환
+  if(G.started && !G.fading){
+    let zx = 0, zz = 0;
+    if(G.mode === 'drive'){ zx = G.pos.x; zz = G.pos.z; }
+    else if(G.mode === 'foot'){ zx = G.char.x; zz = G.char.z; }
+    else if(G.lastPortal){ zx = G.lastPortal.x; zz = G.lastPortal.z; }
+    const zid = G.mode === 'interior' ? (G.zone || 'myeongdong') : D.zoneAt(zx, zz);
+    if(zid !== G.zone){
+      const prev = G.zone;
+      G.zone = zid;
+      showZoneBanner(D.zoneById[zid], prev != null);
+    }
+    SR.Audio.setAmbience(G.mode === 'interior' ? 'interior' : G.zone);
+    updatePhoneNavi(dt);
+  }
 
   if(G.mode !== 'interior'){
     updateDelivery(dt, t);
@@ -2470,6 +3045,9 @@ function frame(ms){
 function boot(){
   loadState();
   refreshLooks();
+  applyAudioSettings();
+  if(W.setQuality) W.setQuality(G.settings.quality);
+  try{ renderer.setPixelRatio(G.settings.quality === 'saver' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); }catch(e){}
   setupInput();
   setupUI();
   onResize();
@@ -2478,11 +3056,13 @@ function boot(){
   charG.visible = false;
   $('loading').style.display = 'none';
   updateHUD();
+  try{ if(SR.Phone && SR.Phone.draw) SR.Phone.draw(); }catch(e){}
   // 🎮 미니게임(오락실) 보상·차감 연동 API
   SR.GameAPI = {
     charge(price){
       if(G.cash < price) return false;
       G.cash -= price; G.stats.arcadeSpent = (G.stats.arcadeSpent || 0) + price;
+      questEvent('arcade');
       saveProfile(); updateHUD(); return true;
     },
     grant(amount){
@@ -2499,7 +3079,7 @@ function boot(){
   requestAnimationFrame(ms=>{ lastT = ms/1000; frame(ms); });
   // 디버그/테스트 훅
   SR.debug = {G:G, I:I, W:W, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
-    goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall,
+    goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall, completeDelivery:completeDelivery, updateDelivery:updateDelivery, dismissCall:dismissCall,
     buyOrWearOutfit:buyOrWearOutfit, tryOnOutfit:tryOnOutfit, buyOutfit:buyOutfit, clearTryOn:clearTryOn, toggleCosmetic:toggleCosmetic,
     openDealer:openDealer, buyVehicle:buyVehicle, setVehicle:setVehicle, startTrial:startTrial, endTrial:endTrial, activeVehId:activeVehId, VROOT:VROOT, surfY:surfY,
     buyHome:buyHome, upgradeSpeed:upgradeSpeed, upgradeBox:upgradeBox, startFilm:startFilm,
@@ -2508,6 +3088,9 @@ function boot(){
     cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath,
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
+    quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
+    openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
+    zoneAt:D.zoneAt, phoneNavi:()=>SR.Phone, updatePhoneNavi:updatePhoneNavi, setHandleBtn:setHandleBtn,
     openMinigame(id){ if(SR.MG) SR.MG.open(id); }};
 }
 window.addEventListener('error', e=>{

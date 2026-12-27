@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
-<link rel="stylesheet" href="style.css?v=20261227b">
+<link rel="stylesheet" href="style.css?v=20261227c">
 </head>
 <body>
 <canvas id="gl" aria-label="서울 배달 라이더 3D 게임 화면"></canvas>
@@ -43,7 +43,10 @@
     <div class="hud-btns">
       <button class="hbtn" id="bStocks" aria-label="주식 앱"><span>📈</span></button>
       <button class="hbtn hidden" id="bElev" aria-label="엘리베이터"><span>🛗</span></button>
-      <button class="hbtn" id="bSound" aria-label="소리 켜기/끄기"><span id="sndIco">🔊</span></button>
+      <button class="hbtn hidden" id="bHandle" aria-label="핸들 뷰 전환 (1인칭 거치대 폰 네비)"><span>📱</span></button>
+      <button class="hbtn" id="bQuest" aria-label="퀘스트 · 일일 미션"><span>📜</span><i id="questDot" class="qdot hidden"></i></button>
+      <button class="hbtn" id="bSettings" aria-label="설정 · 옵션"><span>⚙️</span></button>
+      <button class="hbtn" id="bSound" aria-label="전체 소리 켜기/끄기"><span id="sndIco">🔊</span></button>
     </div>
     <div id="quickBar" class="quick-bar" role="group" aria-label="바로가기">
       <div class="qrow">
@@ -67,6 +70,12 @@
       </div>
     </div>
   </div>
+
+  <div id="zoneBadge" class="zone-badge hidden" aria-live="polite">
+    <span id="zoneIco" class="zb-ico">🏮</span>
+    <span class="zb-tx"><b id="zoneNm">명동</b><i id="zoneTag">네온 쇼핑 거리</i></span>
+  </div>
+  <div id="zoneBanner" class="zone-banner" aria-hidden="true"></div>
 
   <div id="buffs" class="buffs"></div>
 
@@ -230,11 +239,11 @@
 <!-- ===== 시작 화면 ===== -->
 <div id="start">
   <div class="start-card">
-    <div class="start-kicker">🎄 12월 24일 · 명동 크리스마스 밤</div>
+    <div class="start-kicker">🎄 12월 24일 · 서울 4구역(명동·성수·홍대/연남·강남) 크리스마스 밤</div>
     <h1>서울 배달 라이더 <em>3D</em></h1>
     <p class="start-sub">진짜 3D 오픈월드 체험판</p>
     <div class="start-feats">
-      <span>🛵 스쿠터</span><span>🏍️ 슈퍼바이크</span><span>🏎️ 슈퍼카</span><span>🚁 헬기 비행</span><span>🏬 백화점 13층</span><span>🎮 오락실 미니게임</span><span>👕 무료 입어보기</span><span>🏠 집 사기</span><span>📈 주식</span>
+      <span>🛵 스쿠터</span><span>🏍️ 슈퍼바이크</span><span>🏎️ 슈퍼카</span><span>🚁 헬기 비행</span><span>🏬 백화점 13층</span><span>🎮 오락실 미니게임</span><span>👕 무료 입어보기</span><span>🏠 집 사기</span><span>📈 주식</span><span>🗺️ 서울 4구역</span><span>📱 핸들 거치대 네비</span><span>📜 퀘스트</span><span>⚙️ 설정</span><span>🎵 BGM</span>
     </div>
     <button id="bStart">🛵 출근하기</button>
     <div class="start-hint">왼쪽 조이스틱으로 조향 · 오른쪽 <b>가속</b> / <b>브레이크</b><br>건물 앞에서 <b>[입장]</b>, <b>[하차]</b>하면 걸어 다닐 수 있어요<br><b>화면을 드래그</b>하면 캐릭터를 360° 돌려볼 수 있어요</div>
@@ -245,14 +254,15 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="util.js?v=20261227b"></script>
-<script src="data.js?v=20261227b"></script>
-<script src="actors.js?v=20261227b"></script>
-<script src="world.js?v=20261227b"></script>
-<script src="interiors.js?v=20261227b"></script>
-<script src="main.js?v=20261227b"></script>
-<script src="chat-config.js?v=20261227b"></script>
-<script src="chat.js?v=20261227b"></script>
-<script src="minigames.js?v=20261227b"></script>
+<script src="util.js?v=20261227c"></script>
+<script src="audio.js?v=20261227c"></script>
+<script src="data.js?v=20261227c"></script>
+<script src="actors.js?v=20261227c"></script>
+<script src="world.js?v=20261227c"></script>
+<script src="interiors.js?v=20261227c"></script>
+<script src="main.js?v=20261227c"></script>
+<script src="chat-config.js?v=20261227c"></script>
+<script src="chat.js?v=20261227c"></script>
+<script src="minigames.js?v=20261227c"></script>
 </body>
 </html>

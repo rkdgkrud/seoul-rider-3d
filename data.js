@@ -4,9 +4,11 @@
 const SR = window.SR = window.SR || {};
 
 const D = SR.DATA = {
-  roads:[-40, 0, 40],
+  roads:[-80, -40, 0, 40, 80],
+  blocks:[-60, -20, 20, 60],
   roadHalf:6,
-  cityHalf:53,
+  cityHalf:92,
+  bound:86.8,
   startCash:2500000,
   startPos:{x:1.5, z:25, yaw:Math.PI - 0.24},
   startHunger:78, startEnergy:86,
@@ -178,27 +180,96 @@ const D = SR.DATA = {
     {id:'showroom', x:-12.5, z:-6.2, r:2.8, name:'Y 모터스 탈것 전시장', sub:'오토바이 · 슈퍼카 · 헬리콥터', color:'#c6ff4d', labelY:8.6}
   ],
 
+  /* ---- 서울 4대 핫플 구역 (명동 · 성수동 · 홍대/연남 · 강남/역삼) ---- */
+  zones:[
+    {id:'myeongdong', name:'명동', tagline:'네온 쇼핑 거리', icon:'🏮', color:'#ffd166', accent:'#ff6b9d', lamp:'#ffdca0',
+      label:{x:-21, z:-4}, desc:'신명백화점 · 명동칼국수 · 크리스마스 트리'},
+    {id:'seongsu', name:'성수동', tagline:'붉은 벽돌 골목', icon:'🧱', color:'#ff7a45', accent:'#ffb06a', lamp:'#ffb070',
+      label:{x:-63, z:-30}, desc:'소문난 성수감자탕 · 성수 소금빵 · 트리마제'},
+    {id:'hongdae', name:'홍대·연남', tagline:'네온 버스킹 청춘거리', icon:'🎸', color:'#c77dff', accent:'#ff5c9a', lamp:'#ff8fd0',
+      label:{x:63, z:-30}, desc:'연남 과일모찌 · 홍대 타코 · 버스킹 광장'},
+    {id:'gangnam', name:'강남·역삼', tagline:'화려한 오피스 네온', icon:'🏙️', color:'#5ce1e6', accent:'#7fb8ff', lamp:'#9fd8ff',
+      label:{x:0, z:89}, desc:'강남 대물장어 · 강남 훠궈 · 테헤란로'}
+  ],
+
+  /* ---- 핫플 매장 (3D 건물 + 간판 + 어닝 + 쇼윈도 + 바닥 포탈 + 픽업지) ---- */
+  hotspots:[
+    // ===== 명동 =====
+    {id:'gyoja', zone:'myeongdong', name:'명동교자', sub:'칼국수 · 만두 · SINCE 1966', icon:'🥟', color:'#ffd166', style:'brick', x:20, z:28.5, w:14, d:9, h:6.5, side:'S', awning:['#9b2335','#f4e9d8'], pickup:{x:20, z:36.5}},
+    // ===== 성수동 =====
+    {id:'gamjatang', zone:'seongsu', name:'소문난 성수감자탕', sub:'뼈해장국 · 24시 · 성수 본점', icon:'🍖', color:'#ff7a45', style:'brick', x:-51.5, z:-57, w:9, d:16, h:8.5, side:'E', awning:['#a3261b','#f4e6cc'], pickup:{x:-44.2, z:-57}},
+    {id:'saltbread', zone:'seongsu', name:'성수 소금빵', sub:'SALT BREAD · 갓 구운 소금빵', icon:'🥐', color:'#ffd166', style:'shop', x:-65.5, z:-51, w:13, d:9, h:6.5, side:'S', awning:['#c98a2b','#fbf1dc'], pickup:{x:-65.5, z:-43.7}},
+    {id:'specialty', zone:'seongsu', name:'성수 스페셜티 카페', sub:'SPECIALTY COFFEE · 핸드드립', icon:'☕', color:'#ffcf8a', style:'shop', x:-51.5, z:-13, w:9, d:13, h:7, side:'E', awning:['#6b4a2b','#efe2c8'], pickup:{x:-44.2, z:-13}},
+    {id:'selectshop', zone:'seongsu', name:'성수 편집샵', sub:'SELECT SHOP · 팝업스토어', icon:'🛍️', color:'#ff9fc4', style:'brick', x:-64.5, z:-11, w:13, d:9, h:8, side:'S', awning:['#2c2c34','#e8e4dc'], pickup:{x:-64.5, z:-3.7}},
+    {id:'pocha', zone:'seongsu', name:'을지로 골목포차', sub:'노포 포차 · 골목 안쪽', icon:'🍢', color:'#ffb454', style:'shop', x:-25, z:-51, w:15, d:9, h:5.5, side:'S', awning:['#b3401e','#f4e2c2'], pickup:{x:-25, z:-43.7}},
+    {id:'popup', zone:'seongsu', name:'성수 팝업스토어', sub:'POP-UP · 성수 연무장길', icon:'🎪', color:'#ff5c8a', style:'shop', x:-51.5, z:12, w:9, d:11, h:6.5, side:'E', awning:['#1f8a94','#f2efe6'], pickup:{x:-44.2, z:12}},
+    // ===== 홍대·연남 =====
+    {id:'tteokbokki', zone:'hongdae', name:'신촌 떡볶이', sub:'즉석 떡볶이 · 튀김 · 순대', icon:'🌶️', color:'#ff5c5c', style:'shop', x:15, z:-51, w:13, d:9, h:6, side:'S', awning:['#b32020','#ffe9c8'], pickup:{x:15, z:-43.7}},
+    {id:'izakaya', zone:'hongdae', name:'홍대 이자카야', sub:'IZAKAYA · 야키토리 · 사케', icon:'🍶', color:'#ff8a5c', style:'shop', x:11, z:-66, w:9, d:13, h:7, side:'W', awning:['#3a2233','#f0d8c0'], pickup:{x:3.7, z:-66}},
+    {id:'mochi', zone:'hongdae', name:'연남 과일모찌', sub:'FRUIT MOCHI · 딸기 · 샤인머스캣 · 망고', icon:'🍑', color:'#ff7eb6', style:'shop', x:51, z:-55, w:9, d:16, h:7.5, side:'W', awning:['#e0567f','#fff0f4'], pickup:{x:43.7, z:-55}},
+    {id:'strawcake', zone:'hongdae', name:'연남 딸기케이크', sub:'STRAWBERRY CAKE · 시즌 한정', icon:'🍰', color:'#ff5c8a', style:'shop', x:64, z:-51, w:12, d:9, h:6.5, side:'S', awning:['#d6336c','#fff0f0'], pickup:{x:64, z:-43.7}},
+    {id:'taco', zone:'hongdae', name:'홍대 타코', sub:'TACO · 부리또 · 나초', icon:'🌮', color:'#ffd166', style:'shop', x:51, z:-14, w:9, d:13, h:6.5, side:'W', awning:['#d98a1f','#fff3c4'], pickup:{x:43.7, z:-14}},
+    {id:'dessert', zone:'hongdae', name:'연남 디저트 카페', sub:'DESSERT · 푸딩 · 브라우니', icon:'🍮', color:'#c6a8ff', style:'shop', x:65, z:-11, w:12, d:9, h:7, side:'S', awning:['#6b4fa8','#f0e8ff'], pickup:{x:65, z:-3.7}},
+    {id:'ramen', zone:'hongdae', name:'홍대 네온 라멘', sub:'RAMEN · 돈코츠 · 24시', icon:'🍜', color:'#ff6b9d', style:'shop', x:51, z:12, w:9, d:11, h:6.5, side:'W', awning:['#2a2340','#ffd6e6'], pickup:{x:43.7, z:12}},
+    {id:'chicken', zone:'hongdae', name:'한강 치킨', sub:'CRISPY CHICKEN · 치킨 & 호프', icon:'🍗', color:'#ffcf5a', style:'shop', x:51, z:-28, w:9, d:10, h:6, side:'W', awning:['#a8322a','#f6e7c6'], pickup:{x:43.7, z:-28}},
+    // ===== 강남·역삼 =====
+    {id:'jangeo', zone:'gangnam', name:'강남 대물장어', sub:'JANGEO · 숯불 장어구이 · 1kg 대물', icon:'🐟', color:'#ffd166', style:'shop', x:-66, z:51, w:13, d:9, h:8, side:'N', awning:['#221a12','#e9c46a'], pickup:{x:-66, z:43.7}},
+    {id:'bakery', zone:'gangnam', name:'압구정 베이커리', sub:'APGUJEONG BAKERY · 크루아상', icon:'🥖', color:'#ffe2a8', style:'shop', x:-51, z:62, w:9, d:13, h:7, side:'E', awning:['#b8892a','#fdf2dc'], pickup:{x:-43.7, z:62}},
+    {id:'huoguo', zone:'gangnam', name:'강남 훠궈', sub:'HUOGUO · 마라 훠궈 · 양꼬치', icon:'🍲', color:'#ff4d4d', style:'shop', x:-25, z:51, w:15, d:9, h:8, side:'N', awning:['#9b1c1c','#ffe0c0'], pickup:{x:-25, z:43.7}},
+    {id:'malatang', zone:'gangnam', name:'강남 마라탕', sub:'MALATANG · 사천 마라', icon:'🥡', color:'#ff7a45', style:'shop', x:-11, z:63, w:9, d:13, h:7, side:'E', awning:['#b3261e','#ffe6c8'], pickup:{x:-3.7, z:63}},
+    {id:'gukbap', zone:'gangnam', name:'강남 24시 국밥', sub:'GUKBAP · 돼지국밥 · 24시', icon:'🍚', color:'#ffcf5a', style:'shop', x:13, z:51, w:12, d:9, h:7, side:'N', awning:['#7a3b1e','#f4e6cc'], pickup:{x:13, z:43.7}},
+    {id:'donkatsu', zone:'gangnam', name:'강남 수제돈카츠', sub:'TONKATSU · 등심 · 안심', icon:'🍱', color:'#ffcf8a', style:'shop', x:51, z:56, w:9, d:13, h:7, side:'W', awning:['#3b2a1e','#f0dcb8'], pickup:{x:43.7, z:56}}
+  ],
+
   /* ---- 배달 픽업/배달지 ---- */
   pickups:[
-    {id:'kal', name:'명동칼국수', x:-24, z:-15.8, icon:'🍜'},
-    {id:'cafe', name:'별빛카페', x:-12.5, z:-19.0, icon:'☕'},
-    {id:'cake', name:'명동 케이크하우스', x:-26.4, z:24.2, icon:'🎂', cake:true},
-    {id:'foodcourt', name:'신명백화점 푸드코트', x:24.8, z:-7.2, icon:'🍱'},
-    {id:'chicken', name:'한강 치킨', x:-22, z:45.0, icon:'🍗'}
+    {id:'kal', name:'명동칼국수', x:-24, z:-15.8, icon:'🍜', zone:'myeongdong'},
+    {id:'cafe', name:'별빛카페', x:-12.5, z:-19.0, icon:'☕', zone:'myeongdong'},
+    {id:'cake', name:'명동 케이크하우스', x:-26.4, z:24.2, icon:'🎂', cake:true, zone:'myeongdong'},
+    {id:'foodcourt', name:'신명백화점 푸드코트', x:24.8, z:-7.2, icon:'🍱', zone:'myeongdong'}
   ],
   drops:[
-    {id:'jai', name:'한강자이 아파트', x:-18, z:44.6, icon:'🏢'},
-    {id:'trimage', name:'성수 트리마제', x:20, z:44.6, icon:'👑'},
-    {id:'dept_side', name:'신명백화점 측면 입구', x:32.4, z:-20, icon:'🛍️'},
-    {id:'plaza', name:'크리스마스 광장 트리 앞', x:-14.5, z:17, icon:'🎄'},
-    {id:'realty', name:'한빛부동산', x:11.6, z:7.2, icon:'🏠'},
-    {id:'food_alley', name:'명동 먹자골목', x:-24, z:-13, icon:'🥢'},
-    {id:'arthall', name:'성수 아트홀', x:-6, z:45.2, icon:'🎭'}
+    // 명동
+    {id:'dept_side', name:'신명백화점 측면 입구', x:32.4, z:-20, icon:'🛍️', zone:'myeongdong'},
+    {id:'plaza', name:'크리스마스 광장 트리 앞', x:-14.5, z:17, icon:'🎄', zone:'myeongdong'},
+    {id:'realty', name:'한빛부동산', x:11.6, z:7.2, icon:'🏠', zone:'myeongdong'},
+    {id:'food_alley', name:'명동 먹자골목', x:-24, z:-13, icon:'🥢', zone:'myeongdong'},
+    // 성수동
+    {id:'trimage', name:'성수 트리마제', x:-42.5, z:25, icon:'👑', zone:'seongsu'},
+    {id:'arthall', name:'성수 아트홀', x:-78.5, z:-68, icon:'🎭', zone:'seongsu'},
+    {id:'seongsu_stn', name:'성수역 2번 출구', x:-43, z:-3, icon:'🚇', zone:'seongsu'},
+    {id:'jai', name:'한강자이 아파트', x:-25, z:-57.5, icon:'🏢', zone:'seongsu'},
+    // 홍대·연남
+    {id:'busking', name:'홍대 버스킹 광장', x:58.5, z:22, icon:'🎸', zone:'hongdae'},
+    {id:'yeonnam_park', name:'연남 경의선숲길', x:61, z:-27.5, icon:'🌳', zone:'hongdae'},
+    {id:'hongdae_stn', name:'홍대입구역 9번 출구', x:43, z:3, icon:'🚇', zone:'hongdae'},
+    // 강남·역삼
+    {id:'teheran', name:'테헤란로 오피스', x:25, z:57.5, icon:'🏢', zone:'gangnam'},
+    {id:'gangnam_stn', name:'강남역 8번 출구', x:3, z:56, icon:'🚇', zone:'gangnam'},
+    {id:'gangnam_bus', name:'강남 고속버스터미널', x:43, z:68, icon:'🚌', zone:'gangnam'},
+    {id:'apgujeong', name:'압구정 로데오 거리', x:-43, z:70, icon:'🛍️', zone:'gangnam'}
   ],
   delivery:{
     base:18000, perM:100, signalBonus:5000, cakeBonus:15000, cakeTime:80,
+    longMin:75, longPerM:180, superMin:150, superBonus:15000,
     violationFine:30000
   }
 };
+
+/* ---- 구역 판정 / 핫플 → 픽업지 연결 ---- */
+D.zoneById = {};
+for(const z of D.zones) D.zoneById[z.id] = z;
+D.zoneAt = function(x, z){
+  if(z >= 40) return 'gangnam';
+  if(x <= -40) return 'seongsu';
+  if(x >= 40) return 'hongdae';
+  if(z <= -40) return x < 0 ? 'seongsu' : 'hongdae';
+  return 'myeongdong';
+};
+for(const h of D.hotspots){
+  D.pickups.push({id:h.id, name:h.name, x:h.pickup.x, z:h.pickup.z, icon:h.icon, zone:h.zone, spot:h.id, color:h.color});
+}
+D.hotspotById = {};
+for(const h of D.hotspots) D.hotspotById[h.id] = h;
 
 })();

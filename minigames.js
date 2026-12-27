@@ -89,16 +89,16 @@ function createClaw(){
         const up = ()=>{ if(off) off(); b.classList.remove('pressed'); };
         b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
         box.appendChild(b); return b; };
-      btn('◀ 왼쪽', 'cyan', ()=>{ if(this.st) this.st.dir = -1; }, ()=>{ if(this.st && this.st.dir < 0) this.st.dir = 0; });
+      btn('◀ 왼쪽', 'cyan', ()=>{ if(this.st) this.st.dir = -1; API().sfx('motor'); }, ()=>{ if(this.st && this.st.dir < 0) this.st.dir = 0; });
       btn('집게 내리기', 'gold', ()=>this.drop(), null);
-      btn('오른쪽 ▶', 'cyan', ()=>{ if(this.st) this.st.dir = 1; }, ()=>{ if(this.st && this.st.dir > 0) this.st.dir = 0; });
+      btn('오른쪽 ▶', 'cyan', ()=>{ if(this.st) this.st.dir = 1; API().sfx('motor'); }, ()=>{ if(this.st && this.st.dir > 0) this.st.dir = 0; });
     },
     drop(){
       const s = this.st; if(!s || s.ph !== 'aim') return;
       // 흔들리는 순간의 실제 위치를 고정해 낙하 시작 (화면상 점프 없음)
       s.x = clampN(s.x + (s.swayOff || 0), 40, 316); s.swayOff = 0;
       s.ph = 'down'; s.dir = 0; s.dragX = null; s.target = null; s.dx = 999;
-      API().sfx('drop');
+      API().sfx('claw_down');
     },
     onPointer(x, y, kind){
       const s = this.st; if(!s || s.ph !== 'aim') return;
@@ -138,6 +138,7 @@ function createClaw(){
             else if(bd <= CLAW_EDGE) ok = Math.random() < CLAW_EDGE_P;
           }
           s.success = ok;
+          API().sfx('claw_bite');
           API().sfx(ok ? 'ok' : 'tap');
         }
       } else if(s.ph === 'grab'){
@@ -153,6 +154,7 @@ function createClaw(){
             s.hint = s.dx <= CLAW_EDGE ? '앗, 손끝에서 미끄러졌어요…' : '앗, 미끄러졌어요…';
           }
           s.ph = 'up'; s.timer = 0;
+          API().sfx('claw_up');
         }
       } else if(s.ph === 'up'){
         s.y -= 270 * dt;
@@ -162,13 +164,13 @@ function createClaw(){
             const tg = s.grabbed;
             s.falling.push({toy:tg, y:tg.y, vy:50, homeY:tg.by, bounce:2});
             s.grabbed = null; s.slip = false; s.hint = '앗! 집게에서 떨어졌어요…';
-            API().sfx('buzz');
+            API().sfx('fall'); API().sfx('buzz');
           }
         }
         if(s.y <= CLAW_TOP_Y){
           s.y = CLAW_TOP_Y;
-          if(s.success){ s.ph = 'move'; API().sfx('coin'); this.pickReward(); }
-          else { s.ph = 'end'; this.over = true; }
+          if(s.success){ s.ph = 'move'; API().sfx('fanfare'); API().sfx('coin'); this.pickReward(); }
+          else { s.ph = 'end'; this.over = true; API().sfx('fall'); }
         }
       } else if(s.ph === 'move'){
         s.x = Math.min(302, s.x + 210 * dt);
@@ -634,6 +636,8 @@ function createShoot(){
     shoot(ax, ay){
       const s = this.st;
       s.kick = 1; s.flashT = 0.095; s.crossKick = 1; s.shake = 0.18;
+      API().sfx('gun');
+      setTimeout(()=>{ try{ API().sfx('shell'); }catch(e){} }, 420);
       s.ret = {x:ax, y:ay, t:0};
       const pose = this.gunPose(s, this.t);
       s.muzzle.x = pose.mx; s.muzzle.y = pose.my;
@@ -647,12 +651,12 @@ function createShoot(){
           if(tg.kind === 'bomb'){
             s.hits = Math.max(0, s.hits - 1); s.bombsHit++; s.timeLoss += 1.5; s.shake = 0.4;
             s.pops.push({x:tg.x, y:tg.y, t:0, txt:'-1점 · -1.5초', col:'#ff5d6c', size:15});
-            this.burst(s, tg, true); API().sfx('buzz');
+            this.burst(s, tg, true); API().sfx('boom');
             if(this.t + s.timeLoss >= s.dur) s.over = true;
           } else {
             s.hits++;
             s.pops.push({x:tg.x, y:tg.y, t:0, txt:(s.hits % 2 ? '+1!' : 'BOOM!'), col:s.hits % 2 ? '#ffe066' : '#ff9f1c', size:19});
-            this.burst(s, tg, false); s.shake = 0.13; API().sfx('hit');
+            this.burst(s, tg, false); s.shake = 0.13; API().sfx('ricochet');
           }
           return;
         }
@@ -1154,7 +1158,7 @@ function createBasket(){
       const hx = s.hoopX, hy = 168;
       s.ball = {x:sx, y:sy, fromX:sx, fromY:sy, toX: good ? hx : (s.power < hp ? hx - 46 : hx + 46), toY: good ? hy : hy - 8, t:0, dur:0.54, good:good, scored:false};
       s.pendingHoop = hx;
-      API().sfx('tap');
+      API().sfx('whoosh');
     },
     update(dt, t){
       const s = this.st; this.t = t;
@@ -1179,11 +1183,11 @@ function createBasket(){
             const pts = s.streak >= 2 ? 4 : 2;
             s.streak++; s.makes++; s.score += pts;
             s.pops.push({x:s.hoopX, y:150, t:0, txt:(s.streak >= 3 ? '🔥 콤보 2배! +' + pts : '+ ' + pts + '점!'), col:s.streak >= 3 ? '#ff9f1c' : '#5ee6a8'});
-            s.flash = 0.3; API().sfx('coin');
+            s.flash = 0.3; API().sfx('swish'); if(s.streak >= 3) API().sfx('combo');
           } else {
             s.streak = 0;
             s.pops.push({x:b.toX, y:150, t:0, txt:'아쉽다!', col:'#ff9aa8'});
-            API().sfx('tap');
+            API().sfx('rim');
           }
         }
         // 공이 내려온 뒤 쿨다운 → 다음 슛 가능 (연타 불가)
@@ -1305,10 +1309,10 @@ function createRide(){
         b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
         box.appendChild(b); return b; };
       mk('◀', 'cyan', ()=>this.steer(-1));
-      mk('⚡ 부스터', 'gold', ()=>{ if(this.st) this.st.boosting = true; }, ()=>{ if(this.st) this.st.boosting = false; });
+      mk('⚡ 부스터', 'gold', ()=>{ if(this.st){ this.st.boosting = true; if(this.st.boost > 0.05) API().sfx('boost'); } }, ()=>{ if(this.st) this.st.boosting = false; });
       mk('▶', 'cyan', ()=>this.steer(1));
     },
-    steer(d){ const s = this.st; if(!s || s.over) return; const nl = Math.max(0, Math.min(2, s.lane + d)); if(nl !== s.lane){ s.lane = nl; API().sfx('tap'); } },
+    steer(d){ const s = this.st; if(!s || s.over) return; const nl = Math.max(0, Math.min(2, s.lane + d)); if(nl !== s.lane){ s.lane = nl; API().sfx('warn'); } },
     onPointer(x, y, kind){ if(kind === 'down'){ this.steer(x < W/2 ? -1 : 1); } },
     spawnWave(s, t){
       const p = Math.min(1, t / s.dur);
@@ -1376,6 +1380,7 @@ function createRide(){
         if(o.move && !o.switched && o.z >= o.move.at){
           o.lane = o.move.to; o.switched = true;
           s.pops.push({x:this.laneX(o.lane), y:318, t:0, txt:'↔ 차선 변경!', col:'#ffd166'});
+          API().sfx('warn');
         }
         o.visLane += (o.lane - o.visLane) * Math.min(1, 11 * dt);
         if(o.hit) continue;
@@ -1384,7 +1389,7 @@ function createRide(){
           else if(s.inv <= 0){
             o.hit = true; s.collisions++; s.inv = 0.9; s.flash = 0.35;
             s.pops.push({x:this.laneX(o.lane), y:380, t:0, txt:'💥 충돌 ' + s.collisions + '/3', col:'#ff9aa8'});
-            API().sfx('buzz');
+            API().sfx('crash');
             if(s.collisions >= 3){ s.crash = true; s.crashT = 0; }
           }
         }
@@ -1654,6 +1659,7 @@ function open(id){
   clearRetryLock();
   $('mgWrap').classList.remove('hidden'); $('mgWrap').setAttribute('aria-hidden', 'false');
   buildReadyControls();
+  if(SR.GameAPI && SR.GameAPI.sfx) SR.GameAPI.sfx('arcade');
   lastT = performance.now() / 1000;
   raf = requestAnimationFrame(loop);
 }
