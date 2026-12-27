@@ -33,7 +33,7 @@ const G = SR.G = {
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
-  ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null, life:null, event:null,
+  ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, housingTerm:240, refundArm:null, life:null, event:null,
   savings:null, stocksTab:'stocks', savingsArm:false, credit:null, autoloan:null, carLife:null, resaleArm:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
@@ -150,10 +150,12 @@ function loadState(){
     // 날짜 점프 방어: 저장된 day가 지금 게임 날짜와 다르면 현재 날짜로 맞춘다(기록은 유지)
     G.ledger = {v:1, day:G.day, today:today, history:history, unseen:unseen};
   }
-  // 🏠 v18 내 집 마련 계단 (sr3d.housing v1) — 구세이브(homes 배열) 자가 마이그레이션
+  // 🏠 v18 내 집 마련 계단 (sr3d.housing v1) — 구세이브(homes 배열) 자가 마이그레이션 · v29 주담대 mortgage 확장
   {
     const hs = S.get('housing', null);
     const entries = {}; let peak = 0; const reached = {};
+    const cd0 = S.get('credit', null);
+    const sc0 = (cd0 && typeof cd0.score === 'number' && isFinite(cd0.score)) ? cd0.score : D.credit.startScore;
     if(hs && typeof hs === 'object' && hs.entries && typeof hs.entries === 'object'){
       for(const id of Object.keys(hs.entries)){
         const hm = D.homes.find(x => x.id === id), r = hs.entries[id];
@@ -164,12 +166,17 @@ function loadState(){
         let deposit = Math.max(0, Math.round(Number(r.deposit) || 0));
         if(!deposit && stage !== 'own') deposit = stg.deposit || 0;
         const lp = (r.loan && typeof r.loan === 'object') ? r.loan : null;
+        const loan = {p: Math.max(0, Math.round(Number(lp && lp.p) || 0)), rate: (Number(lp && lp.rate) > 0 ? Number(lp.rate) : D.housing2.loanRate)};
         entries[id] = {
-          stage: stage, deposit: deposit,
-          loan: {p: Math.max(0, Math.round(Number(lp && lp.p) || 0)), rate: (Number(lp && lp.rate) > 0 ? Number(lp.rate) : D.housing2.loanRate)},
+          stage: stage, deposit: deposit, loan: loan,
           tax: Math.max(0, Math.round(Number(r.tax) || 0)),
           sinceDay: (Number.isFinite(Number(r.sinceDay)) ? Math.round(Number(r.sinceDay)) : G.day)
         };
+        // 🏠 v29 주택담보대출 — 구세이브(v18~v28: loan.p > 0인데 mortgage 없음)는 원금=loan.p · day+30 · 240개월 · 소급 청구 0
+        if(stage === 'own' && loan.p > 0){
+          const mg = mortgageMigrate(r.mortgage, loan.p, G.day, sc0);
+          if(mg) entries[id].mortgage = mg;
+        }
       }
       peak = Math.max(0, Math.round(Number(hs.peak) || 0));
       if(hs.reached && typeof hs.reached === 'object'){
@@ -177,6 +184,8 @@ function loadState(){
           if(D.housing2.milestones.some(m => String(m.v) === String(k))) reached[k] = hs.reached[k];
         }
       }
+      const tm = Number(hs.term);
+      G.housingTerm = D.mortgage.monthOptions.indexOf(tm) >= 0 ? tm : D.mortgage.months;
     }
     if(!hs){                                   // 구세이브: 기존에 구매한 집은 그대로 자가로 인정
       for(const id of (Array.isArray(G.homes) ? G.homes : [])){
@@ -393,9 +402,9 @@ function saveProfile(){
       today:Object.assign({}, t, {kmRaw:Math.round((t.kmRaw||0)*10)/10, fuelRaw:Math.round((t.fuelRaw||0)*10)/10}),
       history:G.ledger.history});
   }
-  // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1)
+  // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1) · v29 주담대 mortgage(entries 안) · 상환 기간 term
   if(G.housing){
-    S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}});
+    S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}, term: mortgageTerm()});
   }
   // 🏦 v23 파킹통장·적금 저장 (sr3d.savings v1)
   if(G.savings){
@@ -1177,8 +1186,7 @@ function openOrderSheet(tableIdx){
 function loanRateNow(){
   let add = 0;
   try { if(typeof newsFx === 'function') add = (newsFx().loanRateAdd || 0); } catch(e){}
-  add += creditLoanAdd();                    // 💳 v24 — 신용 500↓ 주택 대출금리 +1.0%p (가산은 이 한 곳에서만)
-  return D.housing2.loanRate + add;
+  return mortgageApr() + add;                // 🏠 v29 — 신용 연동 700↑ 3.9% / 500~699 4.2% / 500↓ 5.2% + 금리 속보(rate_hike)
 }
 function homeStageCost(homeId, stage){
   const hm = D.homes.find(x => x.id === homeId), st = hm && hm.stages && hm.stages[stage];
@@ -1213,7 +1221,7 @@ function housingRefund(homeId, silent){          // 계약 해지/매도 — 보
   }
   return back;
 }
-function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전액 현금
+function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전액 현금 · opt.months → 주담대 상환 기간(120/240/360)
   const hm = D.homes.find(x => x.id === homeId); const cost = homeStageCost(homeId, stage);
   if(!hm || !cost) return false;
   const prev = G.housing[homeId] || null;
@@ -1223,11 +1231,20 @@ function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전
   if(G.cash + back < due){ toast('💸 현금이 부족해요 · ' + U.won(due - G.cash - back) + ' 부족', 'warn', 2600); SR.Audio.sfx('err'); return false; }
   if(prev) housingRefund(homeId, true);                  // 이전 계약 먼저 정리
   G.cash -= due;
-  G.housing[homeId] = {stage:stage, deposit: cost.deposit, loan:{p:loan, rate:D.housing2.loanRate}, tax: cost.tax, sinceDay: G.day};
+  const rec = {stage:stage, deposit: cost.deposit, loan:{p:loan, rate:D.housing2.loanRate}, tax: cost.tax, sinceDay: G.day};
+  let mq = null;
+  if(stage === 'own' && loan > 0){                       // 🏠 v29 주택담보대출 — 30일 주기 원리금 균등 상환
+    const months = (opt && D.mortgage.monthOptions.indexOf(Number(opt.months)) >= 0) ? Number(opt.months) : mortgageTerm();
+    const apr = loanRateNow(), sch = mortgageSchedule(loan, apr, months);
+    rec.mortgage = {active:true, principal:loan, monthly:sch.monthly, apr:apr, monthsTotal:months, monthsLeft:months,
+      nextPayDay:G.day + D.mortgage.cycleDays, missCount:0, totalPaid:0};
+    mq = {apr:apr, months:months, sch:sch};
+  }
+  G.housing[homeId] = rec;
   G.homeId = homeId; syncHomes(); saveProfile(); updateHUD();
   SR.Audio.sfx('cash'); SR.Audio.sfx('buy'); haptic(25);
   const nm = {monthly:'월세', jeonse:'전세', own:'자가'}[stage];
-  toast('🏠 <b>' + hm.name + '</b> ' + nm + ' 계약 완료!' + (stage === 'own' && loan ? ' <small>대출 ' + U.won(loan) + ' · 월 이자 ' + U.won(Math.round(loan * loanRateNow() / 12)) + '</small>' : ''), 'gold', 3200);
+  toast('🏠 <b>' + hm.name + '</b> ' + nm + ' 계약 완료!' + (mq ? ' <small>대출 ' + U.won(loan) + ' · 월 원리금 ' + U.won(mq.sch.monthly) + ' × ' + mq.months + '회 · 연 ' + (mq.apr * 100).toFixed(1) + '% · 첫 납입일 Day ' + rec.mortgage.nextPayDay + '</small>' : ''), 'gold', 3800);
   setTimeout(() => { try { checkMilestones(); } catch(e){} }, 60);
   refreshHousingSheet();
   return true;
@@ -1281,15 +1298,15 @@ function homeStageRow(hm, key, label, stg){
   if(!stg) return '<div class="hs-row off"><span class="hs-k">' + label + '</span><span class="hs-s">— 이 집은 ' + (key === 'monthly' ? '월세' : key === 'jeonse' ? '전세' : '매매') + '가 없어요</span></div>';
   const c = homeStageCost(hm.id, key);
   const rate = loanRateNow();
-  const loanInt = key === 'own' ? Math.round(c.loan * rate / 12) : 0;
-  const daily = r100(((key === 'monthly' ? stg.rent : 0) + stg.mgmt + loanInt) / 30);
+  const daily = r100(((key === 'monthly' ? stg.rent : 0) + stg.mgmt) / 30);   // 🏠 v29 — 자가는 관리비만 일할, 주담대 원리금은 30일마다 상환
   const equity = c.due - (c.tax || 0);
+  const mq = key === 'own' && c.loan > 0 ? mortgageSchedule(c.loan, rate, mortgageTerm()) : null;
   const desc = key === 'monthly' ? ('보증금 ' + U.won(stg.deposit) + ' · 월 ' + U.won(stg.rent) + ' + 관리비 ' + U.won(stg.mgmt))
              : key === 'jeonse' ? ('보증금 ' + U.won(stg.deposit) + ' · 관리비 ' + U.won(stg.mgmt) + '/월')
              : ('매매 ' + U.won(stg.price) + ' · 대출 60% ' + U.won(c.loan) + ' · 자기자본 ' + U.won(equity) + ' + 취득세 ' + U.won(c.tax));
   const poor = G.cash + (cur ? housingRefundAmount(hm.id) : 0) < c.due;
   return '<div class="hs-row' + (on ? ' on' : '') + '"><span class="hs-k">' + label + '</span><span class="hs-s"><b>' + desc + '</b>'
-    + '<i>일 ' + U.won(daily) + (key === 'own' ? ' · 대출이자 ' + U.won(loanInt) + '/월 포함' : '') + '</i></span>'
+    + '<i>일 ' + U.won(daily) + (mq ? ' · 주담대 월 원리금 ' + U.won(mq.monthly) + ' × ' + mortgageTerm() + '회 (연 ' + (rate * 100).toFixed(1) + '% · 총 이자 ' + U.won(mq.totalInterest) + ')' : '') + '</i></span>'
     + (on ? '<span class="hs-on">' + (here ? '거주 중' : '계약 중') + '</span>'
           : '<button class="btn sm ' + (key === 'own' ? 'buy' : key === 'jeonse' ? 'cyan' : 'mint') + '" data-home-stage="' + hm.id + ':' + key + '"' + (poor ? ' disabled' : '') + '>' + (poor ? '현금 부족' : (key === 'monthly' ? '월세 입주' : key === 'jeonse' ? '전세 입주' : '매수')) + '</button>')
     + '</div>';
@@ -1327,9 +1344,10 @@ function openHomes(){
   const owned = G.homes.length, nwp = netWorthParts();
   let h = '<div class="realty-top"><div><b>현금 ' + U.won(G.cash) + '</b><span>순자산 ' + U.won(nwp.total) + ' · 보유 ' + owned + '/' + D.homes.length + '채</span></div>'
     + '<div class="realty-hint">🏢 한빛부동산 · 월세 → 전세 → 자가, 한 계단씩!</div></div>';
+  h += '<div class="mt-term-row"><span>🏠 주담대 상환 기간</span>' + D.mortgage.monthOptions.map(m => '<button class="mt-term' + (mortgageTerm() === m ? ' on' : '') + '" type="button" data-mterm="' + m + '">' + (m / 12) + '년<small>' + m + '회</small></button>').join('') + '</div>';
   h += '<div class="sec-title">매물 5곳 — 고시원부터 성수 트리마제까지</div>';
   for(const hm of D.homes) h += homeCard(hm);
-  h += '<div class="note">🏠 같은 집에서 월세 → 전세 → 자가로 갈아탈 때는 이전 보증금이 환급되어 새 계약에 보태져요. 전세·자가는 월세 0 — 관리비와 대출이자(연 4.2% · 60% 대출)만 나가요. 보유 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 차고, 집 등급·계약 단계마다 <b>수면 속도 버프</b>가 길어져요. 구매 전에도 <b>모델하우스 보기</b>로 미리 구경할 수 있어요.</div>';
+  h += '<div class="note">🏠 같은 집에서 월세 → 전세 → 자가로 갈아탈 때는 이전 보증금이 환급되어 새 계약에 보태져요. 전세·자가는 월세 0 — 관리비만 일할로 나가고, <b>자가 주택담보대출(매매가 60%)</b>은 30일마다 <b>원리금 균등 상환</b>(신용 연동 연 ' + (D.mortgage.goodApr * 100).toFixed(1) + '~' + (D.mortgage.badApr * 100).toFixed(1) + '% · ' + D.mortgage.monthOptions.join('/') + '개월 · 기본 ' + D.mortgage.months + '개월)으로 원금이 진짜 줄어요. 연체 1회 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매(시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 중도상환수수료 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%. 보유 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 차고, 집 등급·계약 단계마다 <b>수면 속도 버프</b>가 길어져요.</div>';
   openSheet('🏢 한빛부동산', h, 'homes');
 }
 function openMyHome(){
@@ -1341,6 +1359,7 @@ function openMyHome(){
     const ch = D.homes.find(x=>x.id===cur);
     h += '<button class="btn gold big" data-home-enter="' + cur + '">🚪 ' + ch.ic + ' ' + ch.name + ' 바로 입장</button>';
   }
+  h += mortgageHtml();                             // 🏠 v29 주택담보대출 현황 (내 집 시트)
   h += '<div class="sec-title">계약 중인 집</div>';
   for(const hm of D.homes) if(G.homes.includes(hm.id)) h += homeCard(hm);
   h += '<div class="h-more"><button class="btn cyan" data-home-sheet="1">🏢 한빛부동산 매물 보기 · 다음 계단</button></div>';
@@ -1369,6 +1388,257 @@ function enterHome(homeId, owned){
   enterInteriorCommon(meta);
   closeSheet();
   toast((owned ? '🏠 ' : '🏡 모델하우스 · ') + D.homes.find(x=>x.id===homeId).name + (owned ? ' 입장!' : ' 구경 중 (휴식은 계약 후)'), owned ? 'good' : 'gold');
+}
+
+/* ============ 🏠 v29 주택담보대출 원리금 상환 · 중도상환 1단계 ============
+   "이자만 매일 나가던 자가 대출 → 30게임일마다 원리금 균등 상환으로 원금이 진짜 줄고, 중도상환엔 수수료 1.2%"
+   대출 기록은 자가 housing 레코드의 rec.mortgage · 잔액은 기존 rec.loan.p를 그대로 쓴다(하위 호환 · 순자산 loan 항등식 유지). */
+function mortgageDefaults(){
+  return {active:false, principal:0, monthly:0, apr:0, monthsTotal:D.mortgage.months, monthsLeft:0, nextPayDay:0, missCount:0, totalPaid:0};
+}
+function mortgageTerm(){ const t = Number(G.housingTerm); return D.mortgage.monthOptions.indexOf(t) >= 0 ? t : D.mortgage.months; }
+function mortgageApr(sc){                           // 신용 연동 금리: 700↑ 3.9% / 500~699 4.2% / 500↓ 5.2%
+  sc = (sc == null ? creditScore() : sc);
+  const M = D.mortgage;
+  if(sc >= M.goodTier) return M.goodApr;
+  if(sc < M.badTier) return M.badApr;
+  return M.baseApr;
+}
+function mortgageMonthly(principal, apr, months){   // 원리금 균등 상환 · 100원 단위 반올림 (마지막 회차는 잔액 전액 정산 → 잔차 0)
+  principal = Math.max(0, Math.round(Number(principal) || 0));
+  months = Math.max(1, Math.round(Number(months) || D.mortgage.months));
+  if(principal <= 0) return 0;
+  const r = (Number(apr) || 0) / 12;
+  if(r <= 0) return Math.max(100, Math.round((principal / months) / 100) * 100);
+  const f = Math.pow(1 + r, months);
+  return Math.max(100, Math.round((principal * r * f / (f - 1)) / 100) * 100);
+}
+function mortgageSchedule(principal, apr, months){   // 회차별 상환표 시뮬 — 마지막 회차는 잔액 + 이자 전액 정산(반올림 잔차 0 · 100원 올림 반올림으로 조기 완납되면 그 회차가 마지막)
+  principal = Math.max(0, Math.round(Number(principal) || 0));
+  months = Math.max(1, Math.round(Number(months) || D.mortgage.months));
+  const monthly = mortgageMonthly(principal, apr, months), r = (Number(apr) || 0) / 12;
+  let bal = principal, totalPay = 0, totalInterest = 0, lastDue = 0, cycles = 0;
+  for(let i = 1; i <= months && bal > 0; i++){
+    const interest = Math.round(bal * r);
+    const due = (i === months) ? (bal + interest) : Math.min(monthly, bal + interest);
+    const pp = Math.max(0, due - interest);
+    bal = Math.max(0, bal - pp);
+    totalPay += due; totalInterest += interest; lastDue = due; cycles = i;
+  }
+  return {monthly:monthly, lastDue:lastDue, totalPay:totalPay, totalInterest:totalInterest, finalBalance:bal, cycles:cycles};
+}
+function mortgageQuote(principal, months, sc){     // 견적: 금리·월 원리금·마지막 회차·총 이자
+  principal = Math.max(0, Math.round(Number(principal) || 0));
+  months = (D.mortgage.monthOptions.indexOf(Number(months)) >= 0) ? Number(months) : D.mortgage.months;
+  const apr = mortgageApr(sc), sch = mortgageSchedule(principal, apr, months);
+  return {principal:principal, months:months, apr:apr, monthly:sch.monthly, lastDue:sch.lastDue, totalPay:sch.totalPay, totalInterest:sch.totalInterest, finalBalance:sch.finalBalance};
+}
+function mortgageMigrate(m, principal, day, sc){   // 저장된 mortgage 정규화 + 구세이브 안전 마이그레이션 (소급 청구 0)
+  const M = D.mortgage, d0 = (Number.isFinite(Number(day)) ? Number(day) : 0);
+  principal = Math.max(0, Math.round(Number(principal) || 0));
+  if(principal <= 0) return null;
+  if(m && typeof m === 'object' && m.active === true && Number(m.monthsLeft) > 0 && Number(m.monthly) > 0){
+    const mt = clamp(Math.floor(Number(m.monthsTotal) || M.months), 1, 600);
+    const apr = (Number(m.apr) > 0 && isFinite(Number(m.apr))) ? Number(m.apr) : mortgageApr(sc);
+    const mg = {active:true, principal: Math.max(principal, Math.round(Number(m.principal) || principal)),
+      monthly: Math.max(100, Math.round(Number(m.monthly) || mortgageMonthly(principal, apr, M.months))), apr: apr,
+      monthsTotal: mt, monthsLeft: clamp(Math.floor(Number(m.monthsLeft) || 0), 1, mt),
+      nextPayDay: Math.max(0, Math.round(Number(m.nextPayDay) || (d0 + M.cycleDays))),
+      missCount: clamp(Math.floor(Number(m.missCount) || 0), 0, M.auctionMiss),
+      totalPaid: Math.max(0, Math.round(Number(m.totalPaid) || 0))};
+    while(mg.nextPayDay <= d0) mg.nextPayDay += M.cycleDays;   // 과거 납입일은 미래로 보정(소급 청구 없음)
+    return mg;
+  }
+  if(m && typeof m === 'object' && m.active === false) return null;   // 이미 완납 처리된 잔여 기록
+  // 구세이브(v18~v28): loan.p → principal · day + 30 → nextPayDay · 240개월 · 소급 청구 없음
+  const apr = mortgageApr(sc), sch = mortgageSchedule(principal, apr, M.months);
+  return {active:true, principal:principal, monthly:sch.monthly, apr:apr, monthsTotal:M.months, monthsLeft:M.months,
+    nextPayDay:d0 + M.cycleDays, missCount:0, totalPaid:0};
+}
+function mortgageDueParts(rec){                    // 이번 회차: 납입액 · 이자 · 원금 상환분 (마지막 회차는 잔액 + 이자 전액)
+  const mg = rec && rec.mortgage; if(!mg || !mg.active) return {due:0, interest:0, principalPart:0};
+  const r = (mg.apr || 0) / 12, bal = Math.max(0, Math.round(rec.loan ? rec.loan.p : 0));
+  const interest = Math.round(bal * r);
+  if(mg.monthsLeft <= 1) return {due: bal + interest, interest: interest, principalPart: bal};
+  const due = Math.min(Math.round(mg.monthly), bal + interest);
+  return {due: due, interest: interest, principalPart: Math.max(0, Math.min(bal, due - interest))};
+}
+function mortgageRemainingInterest(rec){           // 남은 회차 이자 합계(현재 월 원리금 그대로 시뮬)
+  const mg = rec && rec.mortgage; if(!mg || !mg.active) return 0;
+  const r = (mg.apr || 0) / 12; let bal = Math.max(0, Math.round(rec.loan ? rec.loan.p : 0)), tot = 0;
+  let n = Math.max(1, mg.monthsLeft || 1);
+  for(let i = 1; i <= n && bal > 0; i++){
+    const it = Math.round(bal * r); tot += it;
+    const due = (i === n) ? (bal + it) : Math.min(mg.monthly, bal + it);
+    bal = Math.max(0, bal - Math.max(0, due - it));
+  }
+  return tot;
+}
+function mortgageMonthsRemaining(bal, apr, monthly){   // 같은 월 원리금으로 남은 회차 수(중도상환 후 기간 단축)
+  bal = Math.max(0, Math.round(bal)); monthly = Math.max(100, Math.round(monthly)); const r = (Number(apr) || 0) / 12;
+  let n = 0;
+  while(bal > 0 && n < 600){
+    const it = Math.round(bal * r), due = Math.min(monthly, bal + it), pp = due - it;
+    if(pp <= 0) break;
+    bal = Math.max(0, bal - pp); n++;
+  }
+  return n;
+}
+function mortgageActiveList(){                     // 진행 중인 주담대 목록(보통 1채)
+  const out = [];
+  for(const id of Object.keys(G.housing || {})){
+    const rec = G.housing[id], mg = rec && rec.mortgage;
+    if(rec && rec.stage === 'own' && mg && mg.active && rec.loan && rec.loan.p > 0) out.push({id:id, rec:rec, mg:mg});
+  }
+  return out;
+}
+function mortgagePrepayFee(amt){ return r100(Math.max(0, Math.round(Number(amt) || 0)) * D.mortgage.prepayFeeRate); }   // 중도상환수수료 1.2% (round100)
+function mortgagePrepay(homeId, mode){            // mode '100'(중도상환 100만) | 'all'(전액 완납) — 수수료 1.2% 포함 · 현금 부족 가드
+  const rec = G.housing && G.housing[homeId], mg = rec && rec.mortgage;
+  if(!rec || rec.stage !== 'own' || !mg || !mg.active || !(rec.loan && rec.loan.p > 0)){ toast('🏠 상환할 주택담보대출이 없어요', null, 1800); return 0; }
+  const bal = Math.round(rec.loan.p);
+  const amt = mode === 'all' ? bal : Math.min(D.mortgage.prepayPreset, bal);
+  if(amt <= 0) return 0;
+  const fee = mortgagePrepayFee(amt), total = amt + fee, hm = D.homes.find(x => x.id === homeId);
+  if(G.cash < total){
+    toast('💸 중도상환 현금이 부족해요 · ' + U.won(total - G.cash) + ' 부족<br><small>상환 ' + U.won(amt) + ' + 수수료 ' + U.won(fee) + ' = ' + U.won(total) + ' / 보유 ' + U.won(G.cash) + '</small>', 'warn', 3000);
+    SR.Audio.sfx('err'); return 0;
+  }
+  G.cash -= total;
+  rec.loan.p = Math.max(0, Math.round(bal - amt));
+  mg.totalPaid = Math.round((mg.totalPaid || 0) + amt);
+  if(rec.loan.p <= 0){                             // 전액 완납
+    mg.active = false; mg.monthsLeft = 0;
+    toast('🎉 내 집 대출 완납! <b>' + (hm ? hm.name : '내 집') + '</b> <small>원금 ' + U.won(amt) + ' + 수수료 ' + U.won(fee) + ' = ' + U.won(total) + ' · 남은 기간 이자 면제 · 이제 정말 내 집이에요</small>', 'gold', 3800);
+    SR.Audio.sfx('complete'); haptic(25);
+  } else {
+    mg.monthsLeft = Math.max(1, mortgageMonthsRemaining(rec.loan.p, mg.apr, mg.monthly));   // 월 원리금 유지 · 기간 단축
+    toast('🏠 주택담보대출 중도상환 ' + U.won(amt) + ' <small>수수료 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '% ' + U.won(fee) + ' 포함 ' + U.won(total) + ' · 남은 잔액 ' + U.won(rec.loan.p) + ' · ' + mg.monthsLeft + '회 남음</small>', 'gold', 3600);
+    SR.Audio.sfx('cash'); haptic(20);
+  }
+  saveProfile(); updateHUD(); refreshSavingsSheet(); refreshHousingSheet();
+  if(G.sheetId === 'ledger') openLedger();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  return amt;
+}
+/* 주택담보대출 결제일 정산 — settleLedgerDay의 ⑥ 순서(① 생활비 → ② 지역건보 → ③ 카드 → ④ 차 할부 → ⑤ 종소세 → ⑥ 주담대).
+   ■ 회계 규칙(이중 차감 0): 자가 housing 일할 비용에는 관리비만 넣고(대출이자 제외), 이 회차의 '이자'는 정산 당일 비용(rec.cost)에 포함 · '원금'은 빚 갚기(비용 아님 · rec.loan.p 감소 → 순자산 −loan 항등식 유지).
+   현금 충분 → due 전액 출금(이자 우선 → 원금 차감) · monthsLeft-- · 마지막 회차 잔액 전액 정산 · 완납 토스트.
+   현금 부족 → 가능한 만큼 출금 · missCount++ · 연체(신용 −25 · delinquencies++)는 settleLedgerDay에서 · missCount >= 3 → 경매. */
+function mortgageSettle(newDay){
+  if(!G.housing) return null;
+  const M = D.mortgage, ids = Object.keys(G.housing);
+  let any = false, primary = null;
+  const out = {due:0, paid:0, interest:0, principalPart:0, missed:false, missCount:0, auction:false, completed:false,
+    homeId:null, homeName:'', left:0, nextPayDay:0, cycles:0, auctionAmt:0, auctionCash:0, auctionShort:0, auctionHome:'', auctionHomeId:'', auctions:[]};
+  for(const id of ids){
+    const rec = G.housing[id], mg = rec && rec.mortgage;
+    if(!rec || rec.stage !== 'own' || !mg || !mg.active) continue;
+    if(!(rec.loan && rec.loan.p > 0)){ mg.active = false; continue; }
+    any = true;
+    const hm = D.homes.find(x => x.id === id);
+    let broke = false;
+    while(newDay >= mg.nextPayDay){
+      const part = mortgageDueParts(rec);
+      const paid = Math.min(Math.max(0, Math.floor(G.cash)), part.due);
+      G.cash -= paid;
+      const intPaid = Math.min(paid, part.interest);
+      const prinPaid = Math.max(0, Math.min(part.principalPart, paid - intPaid));
+      rec.loan.p = Math.max(0, Math.round(rec.loan.p - prinPaid));
+      mg.totalPaid = Math.round((mg.totalPaid || 0) + paid);
+      mg.monthsLeft = Math.max(0, (mg.monthsLeft || 0) - 1);
+      out.due += part.due; out.paid += paid; out.interest += intPaid; out.principalPart += prinPaid; out.cycles++;
+      out.homeId = id; out.homeName = hm ? hm.name : id;
+      if(paid < part.due){ mg.missCount = (mg.missCount || 0) + 1; out.missed = true; }
+      if(rec.loan.p > 0 && mg.monthsLeft <= 0) mg.monthsLeft = 1;   // 마지막 회차 미납 잔액은 다음 납입일에 재청구
+      mg.nextPayDay += M.cycleDays;
+      out.nextPayDay = mg.nextPayDay; out.missCount = mg.missCount || 0; out.left = rec.loan.p;
+      if(rec.loan.p <= 0){                         // 🎉 완납
+        mg.active = false; mg.monthsLeft = 0; out.completed = true; out.left = 0;
+        if(G.started){
+          toast('🎉 내 집 대출 완납! <b>' + (hm ? hm.name : '내 집') + '</b> <small>총 납입 ' + U.won(mg.totalPaid) + ' · 마지막 회차까지 빠짐없이 · 이제 정말 내 집이에요</small>', 'gold', 3800);
+          SR.Audio.sfx('complete'); haptic(25);
+        }
+        broke = true; break;
+      }
+      if((mg.missCount || 0) >= M.auctionMiss){ mortgageAuction(id, out, hm); broke = true; break; }
+    }
+    if(!primary && out.homeId === id) primary = id;
+    if(broke) continue;
+  }
+  if(!any) return null;
+  const pr = out.homeId && G.housing[out.homeId];
+  if(pr && pr.mortgage) out.missCount = pr.mortgage.missCount || 0;
+  return out;
+}
+/* 3회 연체 → 경매(강제 매각): 경매가 = 집 시세 × 85% → 대출 잔액 상환 → 차액 지급(부족분은 탕감) · 거주지 상실(남은 집 또는 무주택 임시 숙소) */
+function mortgageAuction(id, out, hm){
+  const rec = G.housing[id]; if(!rec) return out;
+  hm = hm || D.homes.find(x => x.id === id);
+  const price = (hm && hm.stages && hm.stages.own) ? hm.stages.own.price : 0;
+  const auctionAmt = r100(price * D.mortgage.auctionRate);
+  const loanRem = Math.round(rec.loan ? rec.loan.p : 0);
+  const cashBack = Math.max(0, auctionAmt - loanRem), short = Math.max(0, loanRem - auctionAmt);
+  G.cash = Math.round(G.cash + cashBack);
+  delete G.housing[id];
+  if(G.homeId === id) G.homeId = Object.keys(G.housing)[0] || null;
+  syncHomes();
+  out.auction = true; out.auctionAmt = auctionAmt; out.auctionCash = cashBack; out.auctionShort = short;
+  out.auctionHome = hm ? hm.name : id; out.auctionHomeId = id; out.left = 0;
+  out.auctions.push({id:id, name: out.auctionHome, price:price, auctionAmt:auctionAmt, loanRem:loanRem, cashBack:cashBack, short:short});
+  if(G.started){
+    const nextHome = G.homeId ? (D.homes.find(x => x.id === G.homeId) || {}).name : null;
+    toast('🏠🔨 <b>' + out.auctionHome + '</b> 경매!<br><small>주담대 ' + D.mortgage.auctionMiss + '회 연체 — 경매가 ' + U.won(auctionAmt) + ' (시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%)에서 대출 잔액 ' + U.won(loanRem) + ' 상환' + (cashBack > 0 ? ' · 차액 ' + U.won(cashBack) + ' 지급' : ' · 부족분 ' + U.won(short) + ' 탕감') + ' · 거주지 → ' + (nextHome || '무주택(임시 숙소)') + '</small>', 'warn', 5200);
+    SR.Audio.sfx('err'); haptic(40);
+  }
+  return out;
+}
+function refreshMortgageSheets(){ if(G.sheetId === 'myhome' || G.sheetId === 'homes') refreshHousingSheet(); }
+/* 🏠 주택담보대출 현황 — 예적금 탭 하단(세금·건강보험 아래) · 내 집 시트 — 잔액·원금·금리·회차·진행바·D-N·연체 + 44px 중도상환 100만 / 전액 완납 */
+function mortgageHtml(){
+  const M = D.mortgage, won = U.won;
+  let h = '<div class="sec-title">🏠 주택담보대출 현황</div>';
+  const list = mortgageActiveList();
+  if(!list.length){
+    h += '<div class="mt-card off"><div class="mt-off-tx">진행 중인 주택담보대출 없음</div>'
+      + '<div class="mt-sub">한빛부동산에서 자가 매수(매매가 60% 대출) → 신용 연동 연 ' + (M.goodApr * 100).toFixed(1) + '%(신용 ' + M.goodTier + '↑) / ' + (M.baseApr * 100).toFixed(1) + '% / ' + (M.badApr * 100).toFixed(1) + '%(신용 ' + M.badTier + '↓) · ' + M.monthOptions.join('/') + '개월 원리금 균등 상환 · 지금 신용 ' + creditScore() + '점 → 연 ' + (mortgageApr() * 100).toFixed(1) + '%</div></div>';
+    return h;
+  }
+  for(const it of list){
+    const id = it.id, rec = it.rec, mg = it.mg, hm = D.homes.find(x => x.id === id);
+    const part = mortgageDueParts(rec);
+    const pct = mg.principal > 0 ? clamp(Math.round((mg.principal - rec.loan.p) / mg.principal * 100), 0, 100) : 0;
+    const dleft = Math.max(0, (mg.nextPayDay || 0) - G.day);
+    const paidInt = Math.max(0, Math.round((mg.totalPaid || 0) - (mg.principal - rec.loan.p)));
+    const restInt = mortgageRemainingInterest(rec);
+    const preset = Math.min(M.prepayPreset, Math.round(rec.loan.p));
+    const fee100 = mortgagePrepayFee(preset), cost100 = preset + fee100;
+    const feeAll = mortgagePrepayFee(rec.loan.p), costAll = Math.round(rec.loan.p) + feeAll;
+    const can100 = G.cash >= cost100, canAll = G.cash >= costAll;
+    h += '<div class="mt-card' + (mg.missCount ? ' warn' : '') + '">'
+      + '<div class="mt-top"><span class="mt-ic">' + (hm ? hm.ic : '🏠') + '</span><b>' + (hm ? hm.name : id) + '</b><em>연 ' + (mg.apr * 100).toFixed(1) + '% · ' + mg.monthsTotal + '개월</em></div>'
+      + '<div class="mt-bal"><b>−' + won(rec.loan.p) + '</b><small>/ 원금 ' + won(mg.principal) + ' · ' + mg.monthsLeft + '회 남음</small></div>'
+      + '<div class="mt-bar"><i style="width:' + pct + '%"></i></div>'
+      + '<div class="mt-grid">'
+        + '<span>다음 납입일 <b>Day ' + mg.nextPayDay + ' (D-' + dleft + ')</b></span>'
+        + '<span>월 원리금 <b>' + won(part.due) + '</b></span>'
+        + '<span>이번 회차 원금 <b>' + won(part.principalPart) + '</b></span>'
+        + '<span>이번 회차 이자 <b>' + won(part.interest) + '</b></span>'
+        + '<span>지금까지 납입 <b>' + won(mg.totalPaid || 0) + '</b></span>'
+        + '<span>납입한 이자 <b>' + won(paidInt) + '</b></span>'
+        + '<span>남은 이자 <b>' + won(restInt) + '</b></span>'
+        + '<span>연체 <b' + (mg.missCount ? ' class="bad"' : '') + '>' + (mg.missCount || 0) + '/' + M.auctionMiss + '회</b></span>'
+      + '</div>'
+      + (mg.missCount ? '<div class="mt-warn">⚠️ 연체가 쌓였어요 — ' + M.auctionMiss + '회 연체 시 경매 (시세 ' + Math.round(M.auctionRate * 100) + '% 매각 → 대출 잔액 상환 후 차액 지급 · 거주지 상실) · 연체 1회마다 신용 −' + M.penalty + '</div>'
+                      : '<div class="mt-sub">납입일마다 정산 순서 ① 생활비 → ② 지역건보 → ③ 카드 → ④ 차 할부 → ⑤ 종소세 → ⑥ 주담대 순서로 자동 출금 · 연체 1회 신용 −' + M.penalty + ' · ' + M.auctionMiss + '회 연체 시 경매</div>')
+      + '<div class="mt-ops">'
+        + '<button class="mt-pay" type="button" data-mt-pay="' + id + ':100"' + (can100 ? '' : ' disabled') + '>' + (can100 ? '🏠 중도상환 100만 · 합계 ' + won(cost100) + ' (수수료 ' + won(fee100) + ' 포함)' : '🏠 중도상환 100만 불가 · ' + won(Math.max(0, cost100 - G.cash)) + ' 부족') + '</button>'
+        + '<button class="mt-pay ghost" type="button" data-mt-pay="' + id + ':all"' + (canAll ? '' : ' disabled') + '>' + (canAll ? '🏠 전액 완납 · 합계 ' + won(costAll) + ' (수수료 ' + won(feeAll) + ' 포함)' : '🏠 전액 완납 불가 · ' + won(Math.max(0, costAll - G.cash)) + ' 부족') + '</button>'
+      + '</div>'
+      + '<div class="mt-note">중도상환수수료 ' + (M.prepayFeeRate * 100).toFixed(1) + '% = 상환 원금 × ' + (M.prepayFeeRate * 100).toFixed(1) + '% (100원 단위 · 100만 원 수수료 ' + won(M.prepayPreset * M.prepayFeeRate) + '). 이자 우선 → 원금 차감이라 원금이 줄면 순자산의 대출 잔액도 함께 줄어요.</div>'
+      + '</div>';
+  }
+  return h;
 }
 
 /* ============ 🏦 v23 파킹통장 · 적금 (안전자산 1단계) ============ */
@@ -1585,6 +1855,7 @@ function savingsHtml(){
   h += cardHtml();                                 // 💳 v25 신용카드 & 할부 (신용·마통 아래)
   h += autoLoanHtml();                             // 🚗 v26 차량 할부 현황 (신용카드 아래 · 중도 완납)
   h += taxLifeHtml();                              // 🧾 v28 세금·건강보험 현황 (차량 할부 아래)
+  h += mortgageHtml();                             // 🏠 v29 주택담보대출 현황 (세금·건강보험 아래)
   return h;
 }
 
@@ -1602,7 +1873,7 @@ function creditScore(){ return (G.credit && typeof G.credit.score === 'number') 
 function creditHasInsDiscount(sc){ return (sc == null ? creditScore() : sc) >= D.credit.insTier; }    // 700↑ → 보험료 5% 추가 할인
 function creditHasLoanPenalty(sc){ return (sc == null ? creditScore() : sc) < D.credit.loanTier; }     // 500↓ → 주택 대출금리 +1.0%p
 function creditInsDiscount(){ return creditHasInsDiscount() ? D.credit.insDiscount : 0; }
-function creditLoanAdd(){ return creditHasLoanPenalty() ? D.credit.loanAdd : 0; }
+function creditLoanAdd(){ return Math.round((mortgageApr() - D.housing2.loanRate) * 10000) / 10000; }   // 🏠 v29 — 신용 연동 주담대 가산폭 (700↑ −0.3%p · 500↓ +1.0%p)
 function creditGrade(sc){
   sc = (sc == null ? creditScore() : sc);
   if(sc >= 850) return {name:'최상위', tone:'best'};
@@ -1611,10 +1882,10 @@ function creditGrade(sc){
   return {name:'주의', tone:'low'};
 }
 function creditHint(){
-  const sc = creditScore();
-  if(sc >= D.credit.insTier) return '신용 양호 — 보험료 5% 추가 할인 적용 중 · 주택 대출금리 정상';
-  if(sc < D.credit.loanTier) return '신용 주의 — 주택 대출금리 +1.0%p 적용 중 · 마통 사용·연체 시 추가 하락';
-  return '무연체·무마통 정산 하루 +2 (최대 850) · 700↑ 보험료 5% 할인 · 500↓ 주택 대출금리 +1.0%p';
+  const sc = creditScore(), M = D.mortgage;
+  if(sc >= D.credit.insTier) return '신용 양호 — 보험료 5% 추가 할인 · 주택담보대출 −' + (M.goodCut * 100).toFixed(1) + '%p (연 ' + (M.goodApr * 100).toFixed(1) + '%) 적용 중';
+  if(sc < D.credit.loanTier) return '신용 주의 — 주택담보대출 +' + ((M.badApr - M.baseApr) * 100).toFixed(1) + '%p (연 ' + (M.badApr * 100).toFixed(1) + '%) 적용 중 · 마통 사용·연체 시 추가 하락';
+  return '무연체·무마통 정산 하루 +2 (최대 850) · 700↑ 보험료 5% 할인 + 주담대 연 ' + (M.goodApr * 100).toFixed(1) + '% · 500↓ 주담대 연 ' + (M.badApr * 100).toFixed(1) + '%';
 }
 function overdraftDailyInterest(bal){             // 연 12% 일할 = round(잔액 × 0.12 ÷ 365)
   bal = Number(bal) || 0; if(bal <= 0) return 0;
@@ -3614,24 +3885,35 @@ function housingDailyFor(homeId){
   const st = (hm && hm.stages && hm.stages[rec.stage]) || {};
   const rent = rec.stage === 'monthly' ? (st.rent || 0) : 0;
   const mgmt = st.mgmt || 0;
-  const rate = loanRateNow();
-  const loanInt = (rec.loan && rec.loan.p > 0) ? Math.round(rec.loan.p * rate / 12) : 0;   // 월 이자
+  const mg = rec.mortgage;
+  const hasMort = !!(mg && mg.active && rec.loan && rec.loan.p > 0);   // 🏠 v29 주담대는 30일 주기 원리금 균등 상환으로 통합
+  const rate = hasMort ? mg.apr : loanRateNow();
+  let loanInt = 0, mortgageDue = 0, mortgageInt = 0;
+  if(rec.stage === 'own' && rec.loan && rec.loan.p > 0){
+    if(hasMort){
+      const dp = mortgageDueParts(rec);                               // 일일 이자 이중 차감 0 — 이자는 30일마다 원리금으로
+      mortgageDue = dp.due; mortgageInt = dp.interest;
+    } else {
+      loanInt = Math.round(rec.loan.p * rate / 12);                   // 주담대 기록 없는 예외만 기존 일할 이자
+    }
+  }
   const daily = r100((rent + mgmt + loanInt) / 30);
   return {id:homeId, name:hm ? hm.name : homeId, stage:rec.stage,
     stageName:{monthly:'월세', jeonse:'전세', own:'자가'}[rec.stage] || rec.stage,
-    daily:daily, rent:rent, mgmt:mgmt, loanInt:loanInt, rate:rate};
+    daily:daily, rent:rent, mgmt:mgmt, loanInt:loanInt, rate:rate, mortgage:hasMort, mortgageDue:mortgageDue, mortgageInt:mortgageInt};
 }
 function housingDaily(){
   const hd = (G.homeId && G.housing && G.housing[G.homeId]) ? housingDailyFor(G.homeId) : null;
   if(hd) return hd;
   const h = D.ledger.housing.none;                  // 무주택 = 고시원 임시 숙소 일박
-  return {id:'none', name:h.name, stage:'none', stageName:'임시 숙소', daily:r100((h.rent + h.mgmt) / 30), rent:h.rent, mgmt:h.mgmt, loanInt:0, rate:D.housing2.loanRate};
+  return {id:'none', name:h.name, stage:'none', stageName:'임시 숙소', daily:r100((h.rent + h.mgmt) / 30), rent:h.rent, mgmt:h.mgmt, loanInt:0, rate:D.housing2.loanRate, mortgage:false, mortgageDue:0, mortgageInt:0};
 }
 function housingBreakdownText(){
   const hd = housingDaily(), rec = (G.housing && G.housing[hd.id]) || {};
   if(hd.stage === 'none') return '무주택 · 임시 숙소 월세 ' + U.won(hd.rent) + ' + 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일';
   if(hd.stage === 'monthly') return '월세 ' + U.won(hd.rent) + ' + 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일';
   if(hd.stage === 'jeonse') return '전세 보증금 ' + U.won(rec.deposit || 0) + ' · 월세 0 — 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일';
+  if(hd.mortgage) return '자가 · 월세 0 — 관리비 ' + U.won(hd.mgmt) + ' ÷ 30일 · 🏠 주담대 원리금 ' + U.won(hd.mortgageDue) + '/월 (이자 ' + U.won(hd.mortgageInt) + ' 포함 · 대출 ' + U.won(rec.loan ? rec.loan.p : 0) + ' · 연 ' + (hd.rate * 100).toFixed(1) + '%)은 30일마다 상환 — 매일 이자 차감 없음';
   return '자가 · 월세 0 — 관리비 ' + U.won(hd.mgmt) + ' + 대출이자 ' + U.won(hd.loanInt) + ' (대출 ' + U.won(rec.loan ? rec.loan.p : 0) + ' · 연 ' + (hd.rate * 100).toFixed(1) + '% ÷ 12) ÷ 30일';
 }
 /* 오늘 원시 누적값 → 매출·현실 비용 4줄·진짜 순수익 (시트 열 때마다 미리보기, 정산 때 같은 함수 사용) */
@@ -3721,6 +4003,11 @@ function settleLedgerDay(newDay){
   // 🧾 v28 종합소득세 — ⑤ 순서(차 할부 다음 · 365게임일 주기 · 환급은 즉시 입금 · 추가 납부 부족 시 unpaidTax 이월)
   const incomeRes = incomeTaxSettle(newDay);
   const taxMiss = !!(incomeRes && incomeRes.missed);
+  // 🏠 v29 주택담보대출 원리금 — ⑥ 순서(생활비 → 건보 → 카드 → 차 할부 → 종소세 다음 · 30게임일 주기 · 이자 우선 → 원금 차감 · 부족 시 연체 · 3회 연체 경매)
+  const mortRes = mortgageSettle(newDay);
+  const mortMiss = !!(mortRes && mortRes.missed);
+  const mortAuction = !!(mortRes && mortRes.auction);
+  const mortInt = mortRes ? (mortRes.interest || 0) : 0;   // 이 회차 이자 = 정산 당일 비용(rec.cost) · 원금은 빚 깊기(비용 아님 · rec.loan.p 감소)
   // 💳 v24/v25/v26/v28 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 건강보험 미납 −10 · 종합소득세 미납 −15 · 무연체·무마통 정상 정산 +2 (상한 850)
   let creditDelta = 0; const why = [];
   if(shortfall > 0){
@@ -3748,7 +4035,12 @@ function settleLedgerDay(newDay){
     creditDelta += creditAddScore(-D.taxLife.incomeTax.penalty);
     why.push('taxDelinq');
   }
-  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && CR.overdraft === 0){
+  if(mortMiss){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta += creditAddScore(-D.mortgage.penalty);
+    why.push('mortgageDelinq');
+  }
+  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && !mortMiss && CR.overdraft === 0){
     if(CR.score < D.credit.recoverCap){
       const d = creditAddScore(Math.min(D.credit.delta.cleanDay, D.credit.recoverCap - CR.score));
       creditDelta += d;
@@ -3757,7 +4049,7 @@ function settleLedgerDay(newDay){
   }
   // 💳 v25 무연체 신용 회복 루틴 — newDay에 연체가 없으면 cleanStreakDays++, 30일 달성 시 0으로 리셋 + 신용 +10 (상한 850 · 절대 클램프 1000)
   let cardCleanBonus = 0;
-  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss){
+  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss || mortMiss){
     CD.cleanStreakDays = 0;
   } else {
     CD.cleanStreakDays = (CD.cleanStreakDays || 0) + 1;
@@ -3772,6 +4064,8 @@ function settleLedgerDay(newDay){
     }
   }
   const creditWhy = why.join('+');
+  const recCost = tot.cost + mortInt;              // 🏠 v29 주담대 이자 = 그날 비용(원금 상환은 빚 깊기 · 이중 차감 0)
+  const recNet = tot.gross - recCost;
   const rec = { day:L.day, gross:tot.gross,
     base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay, zonePay:t.zonePay || 0,
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
@@ -3780,7 +4074,7 @@ function settleLedgerDay(newDay){
     investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest, odInterest:tot.odInterest,
     insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax, taxWithheld:tot.withheld,
     prepaid:prepaid, cashDue:cashDue,
-    cost:tot.cost, net:tot.net, shortfall:shortfall,
+    cost:recCost, net:recNet, shortfall:shortfall,
     nhiDue:(nhiRes ? nhiRes.due : 0), nhiAmt:(nhiRes ? nhiRes.amount : 0), nhiPaid:(nhiRes ? nhiRes.paid : 0), nhiUnpaid:(nhiRes ? nhiRes.unpaid : 0), nhiMiss:nhiMiss,
     incomeTaxGross:(incomeRes ? incomeRes.gross : 0), incomeTaxWithheld:(incomeRes ? incomeRes.withheld : 0), incomeTaxSettle:(incomeRes ? incomeRes.settle : 0),
     incomeTaxPaid:(incomeRes ? incomeRes.paid : 0), incomeTaxRefund:(incomeRes ? incomeRes.refund : 0), incomeTaxUnpaid:(incomeRes ? incomeRes.unpaid : 0), incomeTaxMiss:taxMiss,
@@ -3791,6 +4085,11 @@ function settleLedgerDay(newDay){
     autoLoanMiss:autoMiss, autoLoanMissCount:(autoRes ? autoRes.missCount : (AL.active ? (AL.missCount || 0) : 0)), autoLoanRepo:autoRepo,
     autoLoanLeft:(autoRes ? autoRes.left : (AL.active ? Math.round(AL.remaining || 0) : 0)), autoLoanVeh:(autoRes ? (autoRes.label || '') : ''),
     autoLoanCompleted:!!(autoRes && autoRes.completed),
+    mortgageDue:(mortRes ? mortRes.due : 0), mortgagePaid:(mortRes ? mortRes.paid : 0), mortgageInterest:(mortRes ? mortRes.interest : 0),
+    mortgagePrincipal:(mortRes ? mortRes.principalPart : 0), mortgageMiss:mortMiss, mortgageMissCount:(mortRes ? (mortRes.missCount || 0) : 0),
+    mortgageAuction:mortAuction, mortgageAuctionAmt:(mortRes ? (mortRes.auctionAmt || 0) : 0), mortgageAuctionCash:(mortRes ? (mortRes.auctionCash || 0) : 0),
+    mortgageAuctionHome:(mortRes ? (mortRes.auctionHome || '') : ''), mortgageAuctionShort:(mortRes ? (mortRes.auctionShort || 0) : 0),
+    mortgageLeft:(mortRes ? (mortRes.left || 0) : 0), mortgageHome:(mortRes ? (mortRes.homeName || '') : ''), mortgageCompleted:!!(mortRes && mortRes.completed),
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -3830,8 +4129,10 @@ function ledgerSettleToast(rec){
   if((rec.nhiDue || 0) > 0) s += '<br><small>🏥 지역 건강보험료 ' + U.won(rec.nhiAmt) + ' → 자동 출금 ' + U.won(rec.nhiPaid || 0) + ((rec.nhiUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.nhiUnpaid) + ' 이월 · 신용 −' + D.taxLife.nhi.penalty : ' 완납') + '</small>';
   if((rec.incomeTaxRefund || 0) > 0) s += '<br><small>💰 종합소득세 환급 +' + U.won(rec.incomeTaxRefund) + ' (산출세액 ' + U.won(rec.incomeTaxGross) + ' − 기납부 ' + U.won(rec.incomeTaxWithheld) + ')</small>';
   else if((rec.incomeTaxSettle || 0) > 0) s += '<br><small>🧾 종합소득세 ' + U.won(rec.incomeTaxSettle) + ' → 자동 출금 ' + U.won(rec.incomeTaxPaid || 0) + ((rec.incomeTaxUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.incomeTaxUnpaid) + ' 이월 · 신용 −' + D.taxLife.incomeTax.penalty : ' 완납') + '</small>';
+  if((rec.mortgageDue || 0) > 0) s += '<br><small>🏠 주담대 원리금 ' + U.won(rec.mortgageDue) + ' → 자동 출금 ' + U.won(rec.mortgagePaid || 0) + ' (원금 ' + U.won(rec.mortgagePrincipal || 0) + ' + 이자 ' + U.won(rec.mortgageInterest || 0) + ')' + (rec.mortgageMiss ? ' · 연체 ' + (rec.mortgageMissCount || 0) + '/' + D.mortgage.auctionMiss + ' (신용 −' + D.mortgage.penalty + ')' : ((rec.mortgageLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(rec.mortgageLeft) : ' 완납')) + '</small>';
+  if(rec.mortgageAuction) s += '<br><small>🏠🔨 주담대 ' + D.mortgage.auctionMiss + '회 연체 — 경매 ' + U.won(rec.mortgageAuctionAmt || 0) + ' (시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 대출 상환 후 차액 ' + U.won(rec.mortgageAuctionCash || 0) + ' 지급 · ' + (rec.mortgageAuctionHome || '') + ' 상실</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
-    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납'}[k] || k)).join(' · ') : '') + '</small>';
+    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
 }
 /* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
@@ -3969,7 +4270,7 @@ function openLedger(){
   h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + (Math.round(fuelRate*100)/100) + ')', U.won(tot.fuel), 'sub');
   h += row('🍚 식비 (' + foodDetail + ')', U.won(tot.food), 'sub');
   h += row('🏠 주거비 (' + tot.housingName + (tot.housingStage && tot.housingStage !== 'none' ? ' ' + tot.housingStageName : '') + ' 일할)', U.won(tot.housing), 'sub');
-  h += '<div class="lg-hnote">' + housingBreakdownText() + ' · 전세·자가는 월세 0 — 관리비와 대출이자만 나가요.</div>';
+  h += '<div class="lg-hnote">' + housingBreakdownText() + (housingDaily().mortgage ? ' · 전세·자가는 월세 0 — 관리비만 일할, 주담대 원리금은 30일마다 상환돼요.' : ' · 전세·자가는 월세 0 — 관리비와 대출이자만 나가요.') + '</div>';
   h += row('🔧 소모품·수리비 (' + t.deliveries + '건 + ' + tot.km + 'km)', U.won(tot.repair), 'sub');
   if(tot.investFee > 0) h += row('📈 주식 매매 수수료 (0.25%)', U.won(tot.investFee), 'sub');
   if(tot.tax > 0) h += row('📈 증권거래세 (0.18%)', U.won(tot.tax), 'sub');
@@ -4016,6 +4317,21 @@ function openLedger(){
         + '<div class="lg-al-bar"><i style="width:' + apct + '%"></i></div>'
         + (ALo.missCount ? '<div class="lg-al-warn">⚠️ 연체 ' + ALo.missCount + '/' + D.vehicleLoan.repoMiss + '회 — ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수 (스쿠터 복귀)</div>' : '')
         + (alTonight ? '<div class="lg-al-warn">⏰ 오늘 자정 정산 때 차 할부 ' + U.won(ap.due) + '도 자동 출금 (생활비 → 카드 청구서 다음 순서)</div>' : '')
+        + '</div>';
+    }
+  }
+  // 🏠 v29 주담대 원리금 — 납입일 D-N · 잔액·회차 · 원금/이자 분해 · 연체 경고 (원금은 빚 깊기 · 이자만 비용 · ⑥ 순서)
+  {
+    for(const it of mortgageActiveList()){
+      const rec = it.rec, mg = it.mg, hm = D.homes.find(x => x.id === it.id);
+      const dl = Math.max(0, (mg.nextPayDay || 0) - G.day), mp = mortgageDueParts(rec);
+      const mpct = mg.principal > 0 ? clamp(Math.round((mg.principal - rec.loan.p) / mg.principal * 100), 0, 100) : 0;
+      const mtTonight = (G.day + 1 >= mg.nextPayDay);
+      h += '<div class="lg-mt' + (mg.missCount ? ' warn' : '') + '"><div class="lg-ct-top"><span>🏠 주담대 원리금 · ' + (hm ? hm.ic + ' ' + hm.name : it.id) + '</span><b>−' + U.won(rec.loan.p) + '</b></div>'
+        + '<div class="lg-ct-sub">연 ' + (mg.apr * 100).toFixed(1) + '% · ' + mg.monthsLeft + '/' + mg.monthsTotal + '회 남음 · 월 원리금 ' + U.won(mp.due) + ' (원금 ' + U.won(mp.principalPart) + ' + 이자 ' + U.won(mp.interest) + ') · 납입일 Day ' + mg.nextPayDay + ' (D-' + dl + ')</div>'
+        + '<div class="lg-mt-bar"><i style="width:' + mpct + '%"></i></div>'
+        + (mg.missCount ? '<div class="lg-ct-warn">⚠️ 연체 ' + mg.missCount + '/' + D.mortgage.auctionMiss + '회 — ' + D.mortgage.auctionMiss + '회 연체 시 경매 (시세 ' + Math.round(D.mortgage.auctionRate * 100) + '% 매각 · 대출 상환 후 차액 지급 · 거주지 상실)</div>' : '')
+        + (mtTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 주담대 원리금 ' + U.won(mp.due) + '도 자동 출금 (생활비 → 건보 → 카드 → 차 할부 → 종소세 다음 ⑥ 순서 · 이자 우선 → 원금 차감)</div>' : '')
         + '</div>';
     }
   }
@@ -4122,20 +4438,23 @@ function openLedger(){
       + ((last.cardBill || 0) > 0 ? row('💳 카드 청구서 (자동 출금)', U.won(last.cardPaid || 0) + ((last.cardUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.cardUnpaid) : ' 완납'), 'sub') : '')
       + ((last.autoLoanDue || 0) > 0 ? row('🚗 차 할부 (자동 출금)', U.won(last.autoLoanPaid || 0) + (last.autoLoanMiss ? ' · 연체 ' + (last.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss : ((last.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.autoLoanLeft) : ' 완납')), 'sub') : '')
       + (last.autoLoanRepo ? row('🚗 차 할부 차량 압류·회수', '연체 ' + D.vehicleLoan.repoMiss + '회 · 스쿠터 복귀', 'minus sub') : '')
-      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
+      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.carTax || 0) > 0 ? row('🚗 자동차세', U.won(last.carTax), 'sub') : '')
       + ((last.taxWithheld || 0) > 0 ? row('💰 원천징수 3.3% (기납부)', U.won(last.taxWithheld), 'sub') : '')
       + ((last.nhiDue || 0) > 0 ? row('🏥 지역 건강보험료 (자동 출금)', U.won(last.nhiPaid || 0) + ((last.nhiUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.nhiUnpaid) : ' 완납'), 'sub') : '')
       + ((last.incomeTaxRefund || 0) > 0 ? row('💰 종합소득세 환급', '+' + U.won(last.incomeTaxRefund), 'sub') : ((last.incomeTaxSettle || 0) > 0 ? row('🧾 종합소득세 (자동 출금)', U.won(last.incomeTaxPaid || 0) + ((last.incomeTaxUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.incomeTaxUnpaid) : ' 완납'), 'sub') : ''))
+      + ((last.mortgageDue || 0) > 0 ? row('🏠 주담대 원리금 (자동 출금)', U.won(last.mortgagePaid || 0) + (last.mortgageMiss ? ' · 연체 ' + (last.mortgageMissCount || 0) + '/' + D.mortgage.auctionMiss : ((last.mortgageLeft || 0) > 0 ? '' : ' 완납')), 'sub') : '')
+      + ((last.mortgageDue || 0) > 0 ? '<div class="lg-hnote">원금 ' + U.won(last.mortgagePrincipal || 0) + ' + 이자 ' + U.won(last.mortgageInterest || 0) + ' (이자만 그날 비용 · 원금은 대출 잔액 차감)' + ((last.mortgageLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.mortgageLeft) : ' · 대출 완납') + '</div>' : '')
+      + (last.mortgageAuction ? row('🏠 주담대 경매 (강제 매각)', '경매 ' + U.won(last.mortgageAuctionAmt || 0) + ' · 차액 ' + U.won(last.mortgageAuctionCash || 0) + ' · ' + (last.mortgageAuctionHome || ''), 'minus sub') : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -5340,6 +5659,9 @@ function setupUI(){
     const crdp = t.closest('[data-card-pay]'); if(crdp){ cardPrepay(crdp.dataset.cardPay === 'all' ? 'all' : parseInt(crdp.dataset.cardPay, 10)); return; }
     // 🚗 v26 차 할부 중도 완납 · 전시장 할부 구매
     const alp = t.closest('[data-al-pay]'); if(alp){ autoLoanPrepayAll(); return; }
+    // 🏠 v29 주택담보대출 중도상환 (100만 / 전액) · 상환 기간 선택
+    const mtp = t.closest('[data-mt-pay]'); if(mtp){ const mp = String(mtp.dataset.mtPay).split(':'); mortgagePrepay(mp[0], mp[1]); return; }
+    const mtm = t.closest('[data-mterm]'); if(mtm){ G.housingTerm = parseInt(mtm.dataset.mterm, 10); saveProfile(); SR.Audio.sfx('tap'); refreshHousingSheet(); refreshSavingsSheet(); return; }
     // 🧾 v28 미납 세금·건보 납부
     const txp = t.closest('[data-tax-pay]'); if(txp){ payUnpaidTax(); return; }
     const vln = t.closest('[data-veh-loan]'); if(vln){ const lp = String(vln.dataset.vehLoan).split(':'); buyVehicleLoan(lp[0], parseInt(lp[1], 10)); return; }
@@ -6345,6 +6667,7 @@ function boot(){
     autoLoanDefaults:autoLoanDefaults, autoLoanEligible:autoLoanEligible, autoLoanApr:autoLoanApr, autoLoanMonthly:autoLoanMonthly, autoLoanSchedule:autoLoanSchedule, autoLoanQuote:autoLoanQuote, autoLoanDueParts:autoLoanDueParts, autoLoanNextDue:autoLoanNextDue, autoLoanRemainingInterest:autoLoanRemainingInterest, autoLoanInfo:autoLoanInfo, buyVehicleLoan:buyVehicleLoan, autoLoanSettle:autoLoanSettle, autoLoanRepossess:autoLoanRepossess, autoLoanPrepayAll:autoLoanPrepayAll, autoLoanHtml:autoLoanHtml,
     carLifeDefaults:carLifeDefaults, carEligible:carEligible, carOwnedEligible:carOwnedEligible, carMonthsOwned:carMonthsOwned, carValueOn:carValueOn, carValue:carValue, carDepPct:carDepPct, vehicleValue:vehicleValue, carTaxDue:carTaxDue, vehicleInsTopId:vehicleInsTopId, vehicleInsDaily:vehicleInsDaily, carAcquire:carAcquire, carRelease:carRelease, resaleQuote:resaleQuote, resaleHtml:resaleHtml, sellVehicle:sellVehicle,
     taxLifeDefaults:taxLifeDefaults, taxOf:taxOf, taxWithhold:taxWithhold, taxNetAssets:taxNetAssets, nhiAmount:nhiAmount, nhiPreview:nhiPreview, incomeTaxGross:incomeTaxGross, incomeTaxPreview:incomeTaxPreview, unpaidTaxDebt:unpaidTaxDebt, taxWithholdDelivery:taxWithholdDelivery, nhiSettle:nhiSettle, incomeTaxSettle:incomeTaxSettle, payUnpaidTax:payUnpaidTax, taxLifeHtml:taxLifeHtml,
+    mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,
