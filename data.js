@@ -391,6 +391,20 @@ const D = SR.DATA = {
     firstDelay: 25, gap: [24, 42], idleGap: [18, 30], logMax: 20
   },
 
+  /* ---- v20 주유(연료 게이지 · 주유소/호출) ---- */
+  fuel: {
+    pricePerL: 1600,                                  // v17 oil_spike 속보 활성 시 ×1.15
+    tankL: {scooter:8, bike:14, super:55},            // 헬기는 주유 없음
+    kmPerL: {scooter:35, bike:26, super:9},           // 1600/35≈45.7 · /26≈61.5 · /9≈177.8 원/km (v16 fuelPerKm와 정합)
+    warnPct: 20, callFee: 2000, dryMul: 0.45
+  },
+
+  /* ---- v20 정비 상태 (정비소) ---- */
+  vehicleUpkeep: { condPerKm: 0.06, warnCond: 30, lowCond: 10, lowMul: 0.90, repairPerPt: 400, violationCond: 2, accidentCond: 8 },
+
+  /* ---- v20 보험 (무사고 7일 할인 · 사고 처리) ---- */
+  insurance: { monthly: 60000, discountPerLvl: 0.15, maxLvl: 3, streakDays: 7, accidentFine: 30000, accidentRep: 3, overspeedFine: 30000, overspeedRep: 1 },
+
   /* ---- v19 현실 세태 랜덤 이벤트 28종 (세태 22종 + 주유·정비·보험 6종) ---- */
   events: [
     /* ===== v19 — 현실 세태 22종 ===== */
@@ -479,7 +493,7 @@ const D = SR.DATA = {
      text:'주문한 물건이 분실됐다며 보상 안내 문자가 왔다.',
      c:[{t:'문의한다', fx:{energy:-5, cash:15000}, r:'환불 15,000원 확인. 전화 한 통의 값.'},
         {t:'포기한다', fx:{mental:-3}, r:'그냥 잊었다. 기분이 조금 상한다.'}]},
-    /* ===== v20 준비 — 주유·정비·보험 6종 ===== */
+    /* ===== v20 — 주유·정비·보험 6종 ===== */
     {id:'battery_dead', icon:'🔋', title:'배터리 방전', cd:8, when:{condBelow:50},
      text:'시동이 힘없이 걸린다. 배터리가 방전된 것 같다.',
      c:[{t:'점프 케이블로 시동한다', fx:{cash:-25000, cond:5, energy:-8}, r:'한 통에 다시 살아났다. 다음엔 새 배터리를 봐야지.'},

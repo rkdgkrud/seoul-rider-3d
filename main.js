@@ -2470,7 +2470,8 @@ function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
-    kmRaw:0, fuelRaw:0, food:0, investFee:0, tax:0, eventPay:0, eventGain:0,
+    kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0,
+    fuelPaid:0, repairPaid:0, insurance:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
@@ -2517,11 +2518,20 @@ function ledgerTotals(t){
   const tax = Math.round(t.tax || 0);               // v17 매도 시 증권거래세 0.18%
   const eventPay = Math.round(t.eventPay || 0);     // 🎭 v19 현실 이벤트 지출 (선택 시 이미 현금 결제)
   const eventGain = Math.round(t.eventGain || 0);   // 🎭 v19 현실 이벤트 수입 (중고 거래·환불 등)
-  const cost = fuel + food + housing + repair + investFee + tax + eventPay;
+  // v20 — 주유·정비·보험 + 선불(이미 현금에서 빠진 돈) 통합: 정산 때 다시 차감하지 않는다
+  const insurance = policyDaily();                                   // 🛡️ 보험료 일할 (무사고 등급 할인)
+  const fuelPaid = Math.round(t.fuelPaid || 0);                     // ⛽ 주유 선불 (호출 수수료 제외한 기름값)
+  const repairPaid = Math.round(t.repairPaid || 0);                 // 🔧 정비 선불
+  const foodPaid = Math.min(foodActual, Math.max(0, Math.round(t.foodPaid || 0)));   // 🍚 식사 실제 결제분 (v19 이중 차감 버그 수정)
+  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid;      // 선불 합계 = eventPay + 주유 + 정비 + 식사
+  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance;
   const gross = (t.gross || 0) + eventGain;
+  const cashDue = Math.max(0, cost - prepaid);
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
-    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, prepaid: eventPay,
+    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain,
+    insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid,
+    prepaid: prepaid, cashDue: cashDue,
     cost: cost, gross: gross, net: gross - cost };
 }
 /* 하루 정산 — 자정 wrap·취침 두 곳에서만 호출. L.day === newDay면 즉시 리턴(멱등) */
@@ -2531,7 +2541,7 @@ function settleLedgerDay(newDay){
   const t = L.today;
   const tot = ledgerTotals(t);
   const line = ledgerLine(tot, t);
-  const prepaid = tot.prepaid || 0;              // 🎭 v19 이벤트 지출은 선택할 때 이미 현금에서 빠졌다 — 정산 때 다시 차감 금지
+  const prepaid = tot.prepaid || 0;              // 🎭 v19 이벤트 + v20 주유·정비·식사 선불은 이미 현금에서 빠졌다 — 정산 때 다시 차감 금지
   const cashDue = Math.max(0, tot.cost - prepaid);
   const paid = Math.min(Math.max(0, G.cash), cashDue);
   G.cash -= paid;
@@ -2543,12 +2553,30 @@ function settleLedgerDay(newDay){
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
-    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, prepaid:prepaid,
+    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain,
+    insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid,
+    prepaid:prepaid, cashDue:cashDue,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
   if(L.history.length > D.ledger.historyMax) L.history.shift();
+  // 🛡️ v20 무사고 스트릭 — 사고·신호위반·과속 없이 보낸 날 streak++, 7일마다 보험료 15% 할인 (Lv.0~3)
+  if(G.life && G.life.ins){
+    const ins = G.life.ins, I = D.insurance;
+    if(ins.cleanToday){
+      ins.streak++;
+      if(ins.streak >= I.streakDays){
+        if(ins.level < I.maxLvl){
+          ins.level++;
+          toast('🛡️ 무사고 ' + I.streakDays + '일 달성! 보험료 ' + Math.round(I.discountPerLvl * 100) + '% 할인 (Lv.' + ins.level + ')', 'gold', 3200);
+          SR.Audio.sfx('complete');
+        }
+        ins.streak = 0;
+      }
+    } else { ins.streak = 0; }
+    ins.cleanToday = true;
+  }
   L.day = newDay; L.today = ledgerBlankToday(); L.unseen = rec.day;
   saveProfile(); updateHUD();
   if(G.started) toast(ledgerSettleToast(rec), rec.net >= 0 ? 'gold' : 'warn', 4200);
@@ -2584,6 +2612,7 @@ function ledgerOnAdBonus(bonus){
 function ledgerAddFood(amt){
   if(!G.ledger || !(amt > 0)) return;
   G.ledger.today.food += amt;
+  G.ledger.today.foodPaid = (G.ledger.today.foodPaid || 0) + amt;   // v20 — 실제 현금 결제분(정산 때 이중 차감 금지)
 }
 /* 주행 거리 · 기름값 실시간 누적 (게임 m × 0.25km × 탈것별 원/km) */
 function ledgerAddKm(dt){
@@ -2595,6 +2624,8 @@ function ledgerAddKm(dt){
   const rate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   L.today.kmRaw += km;
   L.today.fuelRaw += km * rate;
+  fuelBurn(km);                                                                // ⛽ v20 연료 게이지 소모
+  if(G.life) G.life.cond = clamp(G.life.cond - km * D.vehicleUpkeep.condPerKm, 0, 100);   // 🔧 v20 정비 상태 마모
 }
 /* 🙏 고객 팁 — 기본 12% + 폭우 +18%p + 신호준수 +5%p · 2,000/3,000 · 90m↑ ×1.5 · 지연 0 */
 function rollTip(d, sigOk, rain){
@@ -2635,6 +2666,8 @@ function driveMaxSpeed(V){
   if(G.hunger <= 0) maxS *= 0.85;
   if(G.energy <= 0) maxS *= 0.9;
   if(G.life && G.life.mental <= D.life.lowMental) maxS *= D.life.lowSpeedMul;   // 🎭 v19 멘탈 ≤ 20 → 최고속도 −3%
+  if(kind !== 'heli' && fuelPct(kind) <= 0) maxS *= D.fuel.dryMul;              // ⛽ v20 연료 0 → 최고속도 ×0.45
+  if(G.life && G.life.cond <= D.vehicleUpkeep.lowCond) maxS *= D.vehicleUpkeep.lowMul;   // 🔧 v20 정비 ≤ 10% → ×0.90
   return maxS;
 }
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
@@ -2647,11 +2680,18 @@ function openLedger(){
   const dateOf = dayLabel;   // v19 — 12/31 다음은 1/1 (월 경계 표기 수정)
   const row = (label, val, cls) => '<div class="lg-row' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span><b>' + val + '</b></div>';
   const LV = G.life || lifeDefaults();
+  const kind = vehKind(activeVehId());
   let h = '';
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
     + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div>'
     + '<div class="lh-sub lg-life"><span>🧠 멘탈 <b>' + Math.round(LV.mental) + '</b></span><span>⭐ 평판 <b>' + Math.round(LV.rep) + '</b></span></div>'
     + '<div class="lg-life-hint">' + lifeHint(LV) + '</div></div>';
+  // ── ⛽🔧🛡️ v20 유지비 상태 카드 — 주유 · 호출 주유 · 정비 (새 HUD 버튼 없이 이 시트에서만)
+  h += '<div class="lg-status"><span class="lg-st-line">⛽ 연료 <b>' + (kind === 'heli' ? '—' : Math.round(fuelPct(kind)) + '%') + '</b>' + (kind === 'heli' ? ' <small>(헬기 제외)</small>' : '')
+    + ' · 🔧 정비 <b>' + Math.round(LV.cond) + '%</b> · 🛡️ 무사고 <b>' + LV.ins.streak + '/' + D.insurance.streakDays + '일</b> · Lv.' + LV.ins.level + '</span>'
+    + '<span class="lg-st-btns"><button class="btn sm cyan" data-refuel="1">⛽ 주유</button>'
+    + (kind !== 'heli' ? '<button class="btn sm ghost" data-refuel="call">📞 호출 +' + U.won(D.fuel.callFee) + '</button>' : '')
+    + '<button class="btn sm mint" data-repair="1">🔧 정비</button></span></div>';
   // ── 오늘 영수증: 배달 매출 → 현실 비용 → 진짜 순수익
   h += '<div class="lg-sec">💵 배달 매출</div><div class="lg-receipt">';
   h += row('<b>매출 합계</b>', U.won(tot.gross), 'plus');
@@ -2667,7 +2707,6 @@ function openLedger(){
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
   if(tot.eventGain > 0) h += row('🎭 현실 이벤트 수입', '+' + U.won(tot.eventGain), 'sub');
-  const kind = vehKind(activeVehId());
   const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   const foodDetail = tot.foodShort > 0 ? '식사 ' + U.won(tot.foodActual) + ' + 컵라면 ' + U.won(tot.foodShort) : '식사 ' + U.won(tot.foodActual);
   h += '<div class="lg-sum"><span>현실 비용</span><b>' + U.won(tot.cost) + '</b></div>';
@@ -2679,7 +2718,19 @@ function openLedger(){
   if(tot.investFee > 0) h += row('📈 주식 매매 수수료 (0.25%)', U.won(tot.investFee), 'sub');
   if(tot.tax > 0) h += row('📈 증권거래세 (0.18%)', U.won(tot.tax), 'sub');
   if(tot.eventPay > 0) h += row('🎭 현실 이벤트 지출 (이미 결제)', U.won(tot.eventPay), 'sub');
-  if(tot.eventPay > 0) h += '<div class="lg-hnote">🎭 이벤트 지출은 선택할 때 현금에서 바로 빠져요 — 정산 때 다시 차감하지 않아요.</div>';
+  h += row('🛡️ 보험료 (무사고 Lv.' + LV.ins.level + (LV.ins.level ? ' · ' + Math.round(LV.ins.level * D.insurance.discountPerLvl * 100) + '% 할인' : '') + ')', U.won(tot.insurance), 'sub');
+  // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0)
+  if(tot.prepaid > 0){
+    const pp = [];
+    if(tot.foodPaid > 0) pp.push('🍚 식사 ' + U.won(tot.foodPaid));
+    if(tot.fuelPaid > 0) pp.push('⛽ 주유 ' + U.won(tot.fuelPaid));
+    if(tot.repairPaid > 0) pp.push('🔧 정비 ' + U.won(tot.repairPaid));
+    if(tot.eventPay > 0) pp.push('🎭 이벤트 ' + U.won(tot.eventPay));
+    h += '<div class="lg-prepaid"><div class="lg-pp-top"><span>이미 결제한 선불 (정산 때 다시 차감 안 함)</span><b>−' + U.won(tot.prepaid) + '</b></div>'
+      + '<div class="lg-pp-parts">' + pp.join(' · ') + '</div></div>';
+  }
+  h += '<div class="lg-hnote">🎭 이벤트·🍚 식사·⛽ 주유·🔧 정비는 결제할 때 현금에서 바로 빠졌어요 — 정산 때는 현실 비용에서 선불을 뺀 금액만 차감해요.</div>';
+  h += '<div class="lg-cashdue"><span>정산 때 현금으로 나갈 돈</span><b>' + U.won(tot.cashDue) + '</b></div>';
   h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
   h += '</div>';
   h += '<div class="lg-risk' + (rain ? ' rain' : '') + '">⚠️ 폭우·피크엔 단가가 오르지만, 지연 180초 초과 시 주문 취소 · 신호위반 1회 ★-0.5 · 지연 ★-1.0</div>';
@@ -2744,6 +2795,8 @@ function openLedger(){
       + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
       + ((last.eventGain || 0) > 0 ? row('🎭 현실 이벤트 수입', U.won(last.eventGain), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
+      + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
+      + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
@@ -2874,6 +2927,66 @@ function applyEventChoice(i){
   openSheet(ev.title, t, 'event');                    // 결과 카드 — #sheetClose(44px)로 닫기
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
   updateHUD();
+}
+
+/* ============ ⛽ v20 주유 · 🔧 정비 · 🛡️ 보험 유지비 ============ */
+function fuelPct(kind){
+  kind = kind || vehKind(activeVehId());
+  return (G.life && G.life.fuel && G.life.fuel[kind] != null) ? G.life.fuel[kind] : 100;
+}
+function fuelBurn(km){
+  const kind = vehKind(activeVehId()); if(kind === 'heli' || !G.life || !G.life.fuel) return;
+  const F = D.fuel, tank = F.tankL[kind], kpl = F.kmPerL[kind]; if(!tank || !kpl) return;
+  G.life.fuel[kind] = clamp(fuelPct(kind) - (km / kpl) / tank * 100, 0, 100);
+}
+function refuel(call){                               // call=true → 호출 주유 (+₩2,000)
+  const L = lifeOf();
+  const kind = vehKind(activeVehId());
+  if(kind === 'heli') return toast('🚁 헬기는 주유소가 없어요', null, 1800);
+  const F = D.fuel, pct = fuelPct(kind);
+  if(pct >= 99.5) return toast('⛽ 기름이 가득해요', null, 1600);
+  const liters = F.tankL[kind] * (100 - pct) / 100;
+  const fuelCost = Math.round(F.pricePerL * liters * ((typeof newsFx === 'function' ? newsFx().fuelMul : 1) || 1));
+  const price = fuelCost + (call ? F.callFee : 0);
+  if(G.cash < price){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= price;
+  if(G.ledger) G.ledger.today.fuelPaid = (G.ledger.today.fuelPaid || 0) + fuelCost;   // v20 선불 회계 — 기름값만 (호출 수수료는 비용)
+  L.fuel[kind] = 100; L.fuelWarned = false; L.dryWarned = false;
+  saveProfile(); updateHUD(); SR.Audio.sfx('cash');
+  toast('⛽ 주유 완료 · ' + liters.toFixed(1) + 'L · ' + U.won(price) + (call ? ' <small>호출 +₩' + F.callFee + '</small>' : ''), 'gold', 2600);
+}
+function repairVehicle(){
+  const L = lifeOf(), c = L.cond, cost = r100((100 - c) * D.vehicleUpkeep.repairPerPt);
+  if(cost <= 0) return toast('🔧 정비 상태가 최고예요', null, 1600);
+  if(G.cash < cost){ toast('💸 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
+  G.cash -= cost;
+  if(G.ledger) G.ledger.today.repairPaid = (G.ledger.today.repairPaid || 0) + cost;   // v20 선불 회계
+  L.cond = 100; L.condWarned = false;
+  saveProfile(); updateHUD(); SR.Audio.sfx('buy');
+  toast('🔧 정비 완료 · ' + U.won(cost) + ' <small>정비 상태 100%</small>', 'gold', 2400);
+}
+function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.life.ins : {level:0}; return r100(I.monthly * (1 - I.discountPerLvl * L.level) / 30); }
+function onAccident(){
+  const I = D.insurance, L = lifeOf(); if(!L) return;
+  L.ins.cleanToday = false;
+  G.cash = Math.max(0, G.cash - I.accidentFine);
+  L.rep = clamp(L.rep - I.accidentRep, 0, 100);
+  L.cond = clamp(L.cond - D.vehicleUpkeep.accidentCond, 0, 100);
+  toast('💥 접촉사고! 합의금 ' + U.won(I.accidentFine) + ' · 평판 −' + I.accidentRep + ' · 정비 −' + D.vehicleUpkeep.accidentCond + ' · 무사고 기록 리셋', 'warn', 3200);
+  saveProfile(); updateHUD();
+}
+/* ⛽🔧 연료 · 정비 경고 토스트 (1회씩) — frame()에서 호출 */
+function updateUpkeepWarn(){
+  const L = G.life; if(!L || !G.started || G.fading || sheetOpen()) return;
+  if(G.mode === 'drive'){
+    const kind = vehKind(activeVehId());
+    if(kind !== 'heli'){
+      const fp = fuelPct(kind);
+      if(fp <= 0 && !L.dryWarned){ L.dryWarned = true; toast('⛽ 시동이 꺼질 듯… 🧾 가계부에서 주유하세요', 'warn', 3200); SR.Audio.sfx('err'); }
+      else if(fp > 0 && fp <= D.fuel.warnPct && !L.fuelWarned){ L.fuelWarned = true; toast('⛽ 연료 부족 (' + Math.round(fp) + '%) — 🧾 가계부 → 주유하기', 'warn', 3200); }
+    }
+  }
+  if(L.cond <= D.vehicleUpkeep.warnCond && !L.condWarned){ L.condWarned = true; toast('🔧 정비 상태 ' + Math.round(L.cond) + '% — 🧾 가계부 → 정비하기', 'warn', 3200); }
 }
 
 /* ============ 배달 ============ */
@@ -3183,7 +3296,8 @@ function redLightViolation(){
   if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
   G.sigCool = 1.6;
   flash(); SR.Audio.sfx('buzz');
-  toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감', 'warn', 2800);
+  if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - 1, 0, 100); G.life.cond = clamp(G.life.cond - D.vehicleUpkeep.violationCond, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
+  toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감 · ⭐ 평판 −1 · 🔧 정비 −' + D.vehicleUpkeep.violationCond, 'warn', 2800);
   saveProfile();
 }
 let scooterSteerVisual = 0, scooterPrevSpeed = 0;
@@ -3224,6 +3338,16 @@ function updateDrive(dt, t){
   }
   G.speed = clamp(G.speed, -3.5, maxS);
   if(Math.abs(G.speed) < 0.02) G.speed = 0;
+  // 📸 v20 과속 단속 — 최고속도 95% 이상으로 5초 넘게 달리면 단속 (확률 50% · 쿨다운 120초)
+  G.overCool = Math.max(0, (G.overCool || 0) - dt);
+  if(Math.abs(G.speed) > maxS * 0.95 && kind !== 'heli'){ G.overT = (G.overT || 0) + dt; } else G.overT = 0;
+  if(G.overT > 5 && G.overCool <= 0 && Math.random() < 0.5){
+    G.overT = 0; G.overCool = 120;
+    G.cash = Math.max(0, G.cash - D.insurance.overspeedFine);
+    const oL = lifeOf(); oL.rep = clamp(oL.rep - D.insurance.overspeedRep, 0, 100); oL.ins.cleanToday = false;
+    toast('📸 과속 단속! 범칙금 ' + U.won(D.insurance.overspeedFine) + ' · 평판 −' + D.insurance.overspeedRep, 'warn', 2800);
+    saveProfile(); updateHUD();
+  }
 
   const ratio = clamp(Math.abs(G.speed) / (kind === 'super' ? 40 : kind === 'bike' ? 24 : 14), 0, 1.4);
   const turn = turnRate * clamp(Math.abs(G.speed) / (kind === 'super' ? 8.5 : 5.5), 0, 1) * (wet ? WK.turnMul : 1) * Math.sign(G.speed || 1);
@@ -3247,10 +3371,13 @@ function updateDrive(dt, t){
     const gp = c.g.position;
     const dd = U.dist(G.pos.x, G.pos.z, gp.x, gp.z);
     if(dd < 2.55 && G.carHitCool <= 0 && Math.abs(G.speed) > 1){
+      const hardHit = Math.abs(G.speed) > 6;                        // v20 — 속도 > 6 이면 접촉사고 처리
       const dx = G.pos.x - gp.x, dz = G.pos.z - gp.z, l = Math.hypot(dx,dz) || 1;
       const oo = {x:gp.x + dx/l*2.7, z:gp.z + dz/l*2.7}; W.resolve(oo, 0.7);
       G.pos.x = oo.x; G.pos.z = oo.z; G.speed *= 0.25; G.carHitCool = 1.5;
-      toast('💥 쿵! 차량 조심하세요', 'warn', 1500); SR.Audio.sfx('honk');
+      SR.Audio.sfx('honk');
+      if(hardHit) onAccident();                                     // 💥 v20 접촉사고 — 합의금·평판·정비·무사고 기록 리셋
+      else toast('💥 쿵! 차량 조심하세요', 'warn', 1500);
     }
   }
 
@@ -3738,6 +3865,9 @@ function setupUI(){
     const t = e.target;
     // 🎭 v19 현실 세태 이벤트 선택지
     const evb = t.closest('[data-evt-choice]'); if(evb){ applyEventChoice(parseInt(evb.dataset.evtChoice, 10)); return; }
+    // ⛽🔧 v20 가계부 유지비 버튼 (주유 · 호출 주유 · 정비)
+    const rf = t.closest('[data-refuel]'); if(rf){ refuel(rf.dataset.refuel === 'call'); openLedger(); return; }
+    const rp = t.closest('[data-repair]'); if(rp){ repairVehicle(); openLedger(); return; }
     // 🎒 내 보관함 · 💎 다이아/캐시 전용 · 전시장 탭
     const dtab = t.closest('[data-dealer-tab]'); if(dtab){ openDealer(dtab.dataset.dealerTab); return; }
     const itab = t.closest('[data-inv-tab]'); if(itab){ openInventory(itab.dataset.invTab); return; }
@@ -4593,6 +4723,7 @@ function frame(ms){
 
   // 🎭 v19 현실 세태 랜덤 이벤트 — 시간이 되면 선택 카드 (배달·콜·시트·실내·힐링 뷰 중엔 멈춤)
   updateEvents(dt);
+  updateUpkeepWarn();   // ⛽🔧 v20 연료 부족 · 정비 상태 경고 (1회씩)
 
   // 콜 생성 / 타이머
   if(G.started && !G.fading){
@@ -4725,6 +4856,7 @@ function boot(){
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
+    fuelPct:fuelPct, fuelBurn:fuelBurn, refuel:refuel, repairVehicle:repairVehicle, policyDaily:policyDaily, onAccident:onAccident, updateUpkeepWarn:updateUpkeepWarn, redLightViolation:redLightViolation,
     healSpots:D.healSpots, updateHealSpots:updateHealSpots, claimHealSpot:claimHealSpot,
     openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
     openPrivacyModal:openPrivacyModal, closePrivacyModal:closePrivacyModal, haptic:haptic,
