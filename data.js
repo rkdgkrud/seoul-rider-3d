@@ -500,6 +500,20 @@ const D = SR.DATA = {
     delta: { use: -10, fullRepay: 15, delinquent: -15, cleanDay: 2 }   // 마통 사용 1회 −10 · 전액 상환 +15 · 연체 −15 · 무연체·무마통 정산 +2
   },
 
+  /* ---- v25 신용카드 · 할부 · 무연체 신용 회복 루틴 ---- */
+  card: {
+    v: 1,
+    // 한도는 신용점수 연동: 700↑ 100만 / 500~699 50만 / 500↓ 25만 (creditScore 기준)
+    limits: [{ min: 700, limit: 1000000 }, { min: 500, limit: 500000 }, { min: 0, limit: 250000 }],
+    cycleDays: 30,                   // 30게임일마다 결제일 도래
+    installmentMonths: 2,            // 무이자 2개월 할부 (100원 단위 반올림 · 마지막 회차 잔액 정산 → 합계 불일치 0)
+    installmentMin: 100000,          // 카드에 올리는 금액이 10만 원 이상이면 2개월 할부 선택 가능
+    penalty: 20,                     // 결제일 청구액 부족(카드 연체) → 신용 −20 · delinquencies++ · 미납 이월
+    cleanDays: 30,                   // 무연체 30일 달성
+    cleanBonus: 10,                  // → 신용 +10 회복 루틴 (상한 D.credit.recoverCap 850 · 절대 클램프 1000)
+    historyMax: 12
+  },
+
   /* ---- v19 현실 세태 랜덤 이벤트 · 멘탈/평판 ---- */
   life: {
     v: 1,

@@ -1226,3 +1226,58 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .cr-repay:active{transform:scale(.96);}
 .cr-repay[disabled]{opacity:.36; pointer-events:none;}
 .cr-od-note{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+
+/* 💳 v25 신용카드 & 할부 섹션 (예적금 탭 하단 · 신용·마통 아래) */
+.cd-card{margin-top:8px; border-radius:16px; padding:10px 11px 11px; background:linear-gradient(160deg, rgba(255,209,102,.10), rgba(120,150,255,.06)); border:1px solid rgba(255,209,102,.38); display:flex; flex-direction:column; gap:6px;}
+.cd-top{display:flex; align-items:center; gap:6px; font-size:13px;}
+.cd-top .cd-ic{font-size:18px; line-height:1;}
+.cd-top b{font-weight:800;}
+.cd-top em{font-style:normal; margin-left:auto; font-size:10.5px; font-weight:800; color:#fff0c8; padding:2px 8px; border-radius:999px; background:rgba(255,209,102,.16); border:1px solid rgba(255,209,102,.42); white-space:nowrap;}
+.cd-lim{display:flex; align-items:baseline; flex-wrap:wrap; gap:6px;}
+.cd-lim b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:22px; font-weight:700; line-height:1.05; color:#fff;}
+.cd-lim small{font-size:9.5px; color:var(--muted); line-height:1.35; word-break:keep-all;}
+.cd-bar{height:8px; border-radius:5px; background:rgba(255,255,255,.09); overflow:hidden;}
+.cd-bar i{display:block; height:100%; border-radius:5px; background:linear-gradient(90deg,#ffd166,#ff9f5a); transition:width .25s;}
+.cd-bar.small{height:6px;}
+.cd-bar.clean i{background:linear-gradient(90deg,#5ee6a8,#5ce1e6);}
+.cd-sub{font-size:11px; color:#e7ecff;}
+.cd-sub b{color:#fff3d0;}
+.cd-lines{display:flex; gap:5px; flex-wrap:wrap;}
+.cd-lines span{flex:1 1 0; min-width:0; font-size:10px; color:var(--muted); padding:4px 6px; border-radius:9px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.cd-lines b{display:block; font-size:11.5px; color:#f2f5ff; margin-top:1px;}
+.cd-lines b.bad{color:#ff9d9d;}
+.cd-bill{display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-top:2px; font-size:11.5px; font-weight:700; color:#ffe9b0;}
+.cd-bill b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:19px; color:#ffd166; white-space:nowrap;}
+.cd-bill-sub{font-size:10px; color:var(--muted); line-height:1.4;}
+.cd-inst-title{font-size:11.5px; font-weight:800; margin-top:3px;}
+.cd-inst.on{border-radius:11px; padding:7px 9px; background:rgba(8,10,24,.5); border:1px solid rgba(255,255,255,.1); display:flex; flex-direction:column; gap:4px;}
+.cd-inst.off{font-size:10.5px; color:var(--muted); padding:6px 8px; border-radius:11px; background:rgba(255,255,255,.03); border:1px dashed rgba(255,255,255,.14); line-height:1.45; word-break:keep-all;}
+.cd-inst-top{display:flex; justify-content:space-between; align-items:baseline; gap:6px; font-size:11.5px;}
+.cd-inst-top b{font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.cd-inst-top em{font-style:normal; font-size:10px; font-weight:800; color:#ffe9b0; white-space:nowrap;}
+.cd-inst-sub{font-size:10px; color:var(--muted); line-height:1.4;}
+.cd-clean{margin-top:3px; border-radius:12px; padding:8px 9px; background:rgba(56,217,169,.07); border:1px solid rgba(94,230,168,.26); display:flex; flex-direction:column; gap:5px;}
+.cd-clean-top{display:flex; justify-content:space-between; align-items:baseline; gap:6px; font-size:11.5px; font-weight:800; color:#dffbee;}
+.cd-clean-top b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; color:#5ee6a8; white-space:nowrap;}
+.cd-clean-sub{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.cd-clean-sub b{color:#b9f3cf;}
+.cd-ops{display:flex; gap:5px; margin-top:2px;}
+.cd-pay{flex:1; min-width:0; min-height:44px; border-radius:11px; padding:0 4px; font-size:11.5px; font-weight:800; white-space:nowrap; color:#fff3d0; background:rgba(255,209,102,.14); border:1px solid rgba(255,209,102,.45); transition:transform .07s;}
+.cd-pay.all{background:rgba(255,209,102,.26); border-color:rgba(255,209,102,.7); color:#fffaf0;}
+.cd-pay small{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9.5px; opacity:.85;}
+.cd-pay:active{transform:scale(.96);}
+.cd-pay[disabled]{opacity:.36; pointer-events:none;}
+.cd-note{font-size:10px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.ev-fbtn.card{background:rgba(255,209,102,.13); border-color:rgba(255,209,102,.45); color:#fff0c8;}
+.ev-fbtn.card.inst{background:rgba(120,150,255,.14); border-color:rgba(140,165,255,.48); color:#dfe8ff;}
+/* 💳 v25 가계부 카드 청구서 */
+.lg-cb{margin-top:6px; padding:8px 9px; border-radius:12px; background:rgba(255,209,102,.07); border:1px solid rgba(255,209,102,.28); display:flex; flex-direction:column; gap:3px;}
+.lg-cb-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:11.5px; font-weight:800; color:#ffe9b0;}
+.lg-cb-top b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:#ffd166; white-space:nowrap;}
+.lg-cb-sub{font-size:10px; color:var(--muted); line-height:1.4; word-break:keep-all;}
+.lg-cb-clean{display:flex; align-items:center; gap:6px; font-size:10px; color:#dffbee;}
+.lg-cb-clean b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; color:#5ee6a8;}
+.lg-cb-bar{flex:1; height:6px; border-radius:4px; background:rgba(255,255,255,.09); overflow:hidden;}
+.lg-cb-bar i{display:block; height:100%; border-radius:4px; background:linear-gradient(90deg,#5ee6a8,#5ce1e6);}
+.lg-cb-clean small{font-size:9.5px; color:var(--muted); white-space:nowrap;}
+.lg-cb-warn{font-size:10px; color:#ffd9a8; line-height:1.4;}
