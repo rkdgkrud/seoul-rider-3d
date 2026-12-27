@@ -1089,3 +1089,25 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-ms-bar i{display:block; height:100%; background:linear-gradient(90deg,#ffd166,#ffa94d); border-radius:4px;}
 .lg-ms.done{color:#ffe8b0;}
 .lg-ms.done small{color:#ffe8b0; opacity:.75;}
+
+/* ============================================================
+   v19 — 🎭 현실 세태 랜덤 이벤트(선택 카드·결과 칩) · 🧠 멘탈 ⭐ 평판(가계부 헤더)
+   ============================================================ */
+.ev-hero{display:flex; gap:12px; align-items:flex-start; padding:12px; border-radius:18px; background:linear-gradient(135deg,rgba(255,209,102,.10),rgba(120,150,255,.07)); border:1px solid rgba(255,255,255,.12); margin-bottom:12px;}
+.ev-ic{flex:0 0 auto; width:52px; height:52px; border-radius:16px; display:flex; align-items:center; justify-content:center; font-size:28px; line-height:1; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12);}
+.ev-tx{min-width:0; flex:1;}
+.ev-tx b{display:block; font-size:15px; font-weight:800; letter-spacing:-.01em; color:#fff; line-height:1.32; word-break:keep-all;}
+.ev-tx i{display:block; margin-top:5px; font-style:normal; font-size:12.5px; color:var(--muted); line-height:1.55; word-break:keep-all;}
+.ev-choices{display:flex; flex-direction:column; gap:8px;}
+.ev-btn{width:100%; min-height:48px; justify-content:flex-start; text-align:left; padding:10px 14px; font-size:13px; line-height:1.4; border-radius:14px; white-space:normal; word-break:keep-all;}
+.ev-btn small{font-size:10.5px; opacity:.85; margin-left:6px; white-space:nowrap;}
+.ev-result{display:flex; gap:12px; align-items:flex-start; padding:12px; border-radius:18px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12);}
+.ev-result .ev-tx b{font-size:14.5px; font-weight:700; line-height:1.55;}
+.ev-fx{display:flex; flex-wrap:wrap; gap:6px; margin-top:12px;}
+.fx-chip{display:inline-flex; align-items:center; height:28px; padding:0 10px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.01em; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#eaf1ff; white-space:nowrap;}
+.fx-chip.up{color:#b8ffd9; border-color:rgba(120,240,190,.4); background:rgba(60,200,150,.16);}
+.fx-chip.down{color:#ffc2b8; border-color:rgba(255,120,120,.4); background:rgba(255,90,90,.14);}
+.lg-hero .lg-life{display:flex; flex-wrap:wrap; gap:10px; margin-top:5px;}
+.lg-hero .lg-life span{white-space:nowrap; color:#dfe8ff;}
+.lg-hero .lg-life b{font-size:13px; color:#fff3d0;}
+.lg-life-hint{font-size:10.5px; color:var(--muted); line-height:1.45; margin-top:2px; word-break:keep-all;}

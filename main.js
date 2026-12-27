@@ -33,7 +33,7 @@ const G = SR.G = {
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
   charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
-  ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null,
+  ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, refundArm:null, life:null, event:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
 
@@ -189,6 +189,39 @@ function loadState(){
     if(!G.homeId || !G.housing[G.homeId]) G.homeId = Object.keys(G.housing)[0] || null;
     try { const nw0 = netWorth(); if(nw0 > G.housingMeta.peak) G.housingMeta.peak = nw0; } catch(e){}
   }
+  // 🎭 v19 현실 세태 랜덤 이벤트 · 멘탈/평판 (sr3d.life v1)
+  {
+    const lf = S.get('life', null);
+    const L = lifeDefaults();
+    if(lf && typeof lf === 'object'){
+      if(typeof lf.mental === 'number' && isFinite(lf.mental)) L.mental = clamp(lf.mental, 0, 100);
+      if(typeof lf.rep === 'number' && isFinite(lf.rep)) L.rep = clamp(lf.rep, 0, 100);
+      if(typeof lf.nextMin === 'number' && isFinite(lf.nextMin)) L.nextMin = lf.nextMin;
+      if(lf.seen && typeof lf.seen === 'object'){
+        for(const k of Object.keys(lf.seen)){
+          if(D.events.some(e => e.id === k) && typeof lf.seen[k] === 'number' && isFinite(lf.seen[k])) L.seen[k] = Math.floor(lf.seen[k]);
+        }
+      }
+      if(Array.isArray(lf.log)){
+        L.log = lf.log.filter(x => x && typeof x === 'object' && typeof x.id === 'string' && D.events.some(e => e.id === x.id))
+          .map(x => ({day:Number(x.day) || 0, id:x.id, choice:Math.max(0, Math.floor(Number(x.choice) || 0))})).slice(-D.life.logMax);
+      }
+      if(lf.fuel && typeof lf.fuel === 'object'){
+        for(const k of ['scooter','bike','super']){ const v = Number(lf.fuel[k]); if(isFinite(v)) L.fuel[k] = clamp(v, 0, 100); }
+      }
+      L.fuelWarned = lf.fuelWarned === true;
+      if(typeof lf.cond === 'number' && isFinite(lf.cond)) L.cond = clamp(lf.cond, 0, 100);
+      L.condWarned = lf.condWarned === true;
+      if(lf.ins && typeof lf.ins === 'object'){
+        L.ins.level = clamp(Math.floor(Number(lf.ins.level) || 0), 0, 3);
+        L.ins.streak = Math.max(0, Math.floor(Number(lf.ins.streak) || 0));
+        L.ins.cleanToday = lf.ins.cleanToday !== false;
+      }
+    }
+    // nextMin = 절대 게임분(G.day×1440 + G.timeMin — 자정 wrap에도 끊기지 않음) · 저장 시각이 지났으면 첫 이벤트를 다시 잡는다
+    if(!(L.nextMin > gameAbsMin())) L.nextMin = Math.round(gameAbsMin() + D.life.firstDelay);
+    G.life = L;
+  }
   G.stats.spent = (G.stats.spent || 0);
   G.stats.net = (G.stats.net || 0);
 }
@@ -229,6 +262,14 @@ function saveProfile(){
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
     S.set('market', {v:1, active:G.market.active.map(a=>({id:a.id, left:a.left})), nextTick:G.market.nextTick, unseen:!!G.market.unseen});
+  }
+  // 🎭 v19 현실 세태 이벤트 · 멘탈/평판 저장 (sr3d.life v1)
+  if(G.life){
+    const L = G.life;
+    S.set('life', {v:1, mental:Math.round(L.mental*10)/10, rep:Math.round(L.rep*10)/10, nextMin:Math.round(L.nextMin),
+      seen:L.seen, log:L.log.slice(-D.life.logMax),
+      fuel:{scooter:Math.round(L.fuel.scooter*10)/10, bike:Math.round(L.fuel.bike*10)/10, super:Math.round(L.fuel.super*10)/10},
+      fuelWarned:!!L.fuelWarned, cond:Math.round(L.cond*10)/10, condWarned:!!L.condWarned, ins:L.ins});
   }
 }
 function saveStock(id){
@@ -367,6 +408,7 @@ function openSheet(title, html, sheetId){
 }
 function closeSheet(){
   $('sheetWrap').classList.add('hidden');
+  if(G.sheetId === 'event') G.event = null;   // 🎭 v19 선택하지 않고 닫은 이벤트는 버린다
   G.sheetId = null;
   // 시트를 닫으면 미구매 피팅 옷은 자동으로 원래 소유 옷으로 복원
   clearTryOn(true);
@@ -403,7 +445,7 @@ function updateSpeedo(){
 function updateHUD(){
   const tm = Math.floor(G.timeMin) % 1440;
   hudEls.clock.textContent = String(Math.floor(tm/60)).padStart(2,'0') + ':' + String(tm%60).padStart(2,'0');
-  hudEls.date.textContent = (G.day===24?'12/24':'12/'+(G.day%31||1));
+  hudEls.date.textContent = dayLabel(G.day);
   hudEls.cash.textContent = U.won(G.cash);
   if(hudEls.gems) hudEls.gems.textContent = U.fmt(G.gems);
   const rating = Math.max(3.5, 5 - G.stats.violations*0.1).toFixed(1);
@@ -1514,13 +1556,15 @@ function restAtHome(){
     const stageAdd = (rec && rec.stage === 'jeonse') ? 60 : (rec && rec.stage === 'own') ? 120 : 0;
     const buff = 300 + stageAdd + ((hm && hm.restBonus) || 0);
     G.energy = 100; G.hunger = clamp(G.hunger + 12, 0, 100);
+    if(G.life) G.life.mental = clamp(G.life.mental + D.life.sleepMental, 0, 100);   // 🎭 v19 취침 멘탈 +5
     G.buffs.rest = buff; G.timeMin = 8*60; G.day += 1;
+    if(G.life) G.life.nextMin = Math.round(gameAbsMin() + U.rand(15, 25));          // 자고 일어난 직후엔 이벤트를 잠시 쉬어 간다
     settleLedgerDay(G.day);
     saveProfile();
     setTimeout(()=>{
       fade.classList.remove('on');
       G.fading = false;
-      toast('🌅 푹 잤다! 기력 100 · ' + Math.round(buff / 60) + '분간 이동속도 +5%', 'good', 3200);
+      toast('🌅 푹 잤다! 기력 100 · ' + Math.round(buff / 60) + '분간 이동속도 +5% · 🧠 멘탈 +' + D.life.sleepMental, 'good', 3200);
     }, 900);
   }, 1100);
 }
@@ -2426,7 +2470,7 @@ function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, signalPay:0, boxPay:0,
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0,
-    kmRaw:0, fuelRaw:0, food:0, investFee:0, tax:0,
+    kmRaw:0, fuelRaw:0, food:0, investFee:0, tax:0, eventPay:0, eventGain:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
@@ -2471,11 +2515,13 @@ function ledgerTotals(t){
   const repair = r100(LG.consumablesPerDay + (t.deliveries || 0) * LG.repairPerDelivery + km * LG.wearPerKm);
   const investFee = Math.round(t.investFee || 0);   // v17 주식 매매 수수료 0.25%
   const tax = Math.round(t.tax || 0);               // v17 매도 시 증권거래세 0.18%
-  const cost = fuel + food + housing + repair + investFee + tax;
-  const gross = t.gross || 0;
+  const eventPay = Math.round(t.eventPay || 0);     // 🎭 v19 현실 이벤트 지출 (선택 시 이미 현금 결제)
+  const eventGain = Math.round(t.eventGain || 0);   // 🎭 v19 현실 이벤트 수입 (중고 거래·환불 등)
+  const cost = fuel + food + housing + repair + investFee + tax + eventPay;
+  const gross = (t.gross || 0) + eventGain;
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
-    repair: repair, investFee: investFee, tax: tax,
+    repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, prepaid: eventPay,
     cost: cost, gross: gross, net: gross - cost };
 }
 /* 하루 정산 — 자정 wrap·취침 두 곳에서만 호출. L.day === newDay면 즉시 리턴(멱등) */
@@ -2485,9 +2531,11 @@ function settleLedgerDay(newDay){
   const t = L.today;
   const tot = ledgerTotals(t);
   const line = ledgerLine(tot, t);
-  const paid = Math.min(Math.max(0, G.cash), tot.cost);
+  const prepaid = tot.prepaid || 0;              // 🎭 v19 이벤트 지출은 선택할 때 이미 현금에서 빠졌다 — 정산 때 다시 차감 금지
+  const cashDue = Math.max(0, tot.cost - prepaid);
+  const paid = Math.min(Math.max(0, G.cash), cashDue);
   G.cash -= paid;
-  const shortfall = tot.cost - paid;             // 현금 부족분은 미납(이월 없음, 통장 마이너스 없음)
+  const shortfall = cashDue - paid;              // 현금 부족분은 미납(이월 없음, 통장 마이너스 없음)
   G.stats.spent = (G.stats.spent || 0) + paid;
   G.stats.net = (G.stats.earned || 0) - (G.stats.spent || 0);
   const rec = { day:L.day, gross:tot.gross,
@@ -2495,7 +2543,7 @@ function settleLedgerDay(newDay){
     signalPay:t.signalPay, boxPay:t.boxPay, weatherPay:t.weatherPay, peakPay:t.peakPay, tipPay:t.tipPay, adBonus:t.adBonus,
     km:tot.km, fuel:tot.fuel, food:tot.food, foodActual:tot.foodActual, foodShort:tot.foodShort,
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
-    investFee:tot.investFee, tax:tot.tax,
+    investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, prepaid:prepaid,
     cost:tot.cost, net:tot.net, shortfall:shortfall,
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
@@ -2553,6 +2601,8 @@ function rollTip(d, sigOk, rain){
   const T = D.ledger.tip;
   if(d.late) return 0;
   let ch = T.baseChance + (rain ? T.rainChance : 0) + (sigOk ? T.signalChance : 0);
+  ch += (((G.life ? G.life.rep : D.life.startRep) - D.life.startRep) * D.life.repTipK);   // 🎭 v19 평판 → 팁 확률 (100 → +4%p · 0 → −6%p)
+  ch = clamp(ch, 0, 1);
   if(Math.random() >= ch) return 0;
   let amt = rain ? T.rain : T.normal;
   if(d.dist >= 90) amt = Math.round(amt * T.longMul / 100) * 100;
@@ -2584,6 +2634,7 @@ function driveMaxSpeed(V){
   let maxS = baseMax * (G.buffs.cine > 0 ? 1.10 : 1) * (G.buffs.rest > 0 ? 1.05 : 1);
   if(G.hunger <= 0) maxS *= 0.85;
   if(G.energy <= 0) maxS *= 0.9;
+  if(G.life && G.life.mental <= D.life.lowMental) maxS *= D.life.lowSpeedMul;   // 🎭 v19 멘탈 ≤ 20 → 최고속도 −3%
   return maxS;
 }
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
@@ -2593,11 +2644,14 @@ function openLedger(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
   if(L.unseen != null){ L.unseen = null; saveProfile(); updateHUD(); }
   const rain = !!(W.moodCfg && W.moodCfg.rain === 1);
-  const dateOf = d => (d === 24 ? '12/24' : '12/' + (d % 31 || 1));
+  const dateOf = dayLabel;   // v19 — 12/31 다음은 1/1 (월 경계 표기 수정)
   const row = (label, val, cls) => '<div class="lg-row' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span><b>' + val + '</b></div>';
+  const LV = G.life || lifeDefaults();
   let h = '';
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
-    + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div></div>';
+    + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div>'
+    + '<div class="lh-sub lg-life"><span>🧠 멘탈 <b>' + Math.round(LV.mental) + '</b></span><span>⭐ 평판 <b>' + Math.round(LV.rep) + '</b></span></div>'
+    + '<div class="lg-life-hint">' + lifeHint(LV) + '</div></div>';
   // ── 오늘 영수증: 배달 매출 → 현실 비용 → 진짜 순수익
   h += '<div class="lg-sec">💵 배달 매출</div><div class="lg-receipt">';
   h += row('<b>매출 합계</b>', U.won(tot.gross), 'plus');
@@ -2612,6 +2666,7 @@ function openLedger(){
   if(t.peakPay > 0) h += row('⏰ 피크타임 할증 (+15%)', '+' + U.won(t.peakPay), 'sub');
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
+  if(tot.eventGain > 0) h += row('🎭 현실 이벤트 수입', '+' + U.won(tot.eventGain), 'sub');
   const kind = vehKind(activeVehId());
   const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   const foodDetail = tot.foodShort > 0 ? '식사 ' + U.won(tot.foodActual) + ' + 컵라면 ' + U.won(tot.foodShort) : '식사 ' + U.won(tot.foodActual);
@@ -2623,6 +2678,8 @@ function openLedger(){
   h += row('🔧 소모품·수리비 (' + t.deliveries + '건 + ' + tot.km + 'km)', U.won(tot.repair), 'sub');
   if(tot.investFee > 0) h += row('📈 주식 매매 수수료 (0.25%)', U.won(tot.investFee), 'sub');
   if(tot.tax > 0) h += row('📈 증권거래세 (0.18%)', U.won(tot.tax), 'sub');
+  if(tot.eventPay > 0) h += row('🎭 현실 이벤트 지출 (이미 결제)', U.won(tot.eventPay), 'sub');
+  if(tot.eventPay > 0) h += '<div class="lg-hnote">🎭 이벤트 지출은 선택할 때 현금에서 바로 빠져요 — 정산 때 다시 차감하지 않아요.</div>';
   h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
   h += '</div>';
   h += '<div class="lg-risk' + (rain ? ' rain' : '') + '">⚠️ 폭우·피크엔 단가가 오르지만, 지연 180초 초과 시 주문 취소 · 신호위반 1회 ★-0.5 · 지연 ★-1.0</div>';
@@ -2685,6 +2742,8 @@ function openLedger(){
       + row('현실 비용', U.won(last.cost || 0), 'sub')
       + ((last.investFee || 0) > 0 ? row('📈 주식 수수료', U.won(last.investFee), 'sub') : '')
       + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
+      + ((last.eventGain || 0) > 0 ? row('🎭 현실 이벤트 수입', U.won(last.eventGain), 'sub') : '')
+      + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
@@ -2692,6 +2751,129 @@ function openLedger(){
   }
   h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 다음 날로 넘기지 않아요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
+}
+
+/* ============ 🎭 v19 현실 세태 랜덤 이벤트 28종 · 멘탈/평판 ============ */
+/* 날짜 표기: Day 24 = 12/24 기준 · 12/31 다음은 1/1 (v18까지 `d % 31`이라 12/31이 12/1로 보이던 월 경계 버그 수정) */
+function dayLabel(d){
+  d = Math.floor(Number(d) || 24);
+  if(d <= 31) return '12/' + Math.max(1, d);          // 12/24 ~ 12/31
+  let rem = d - 31;                                    // Day 32 = 1/1 · 2027년(2월 28일)
+  const months = [['1',31],['2',28],['3',31],['4',30],['5',31],['6',30],['7',31],['8',31],['9',30],['10',31],['11',30],['12',31]];
+  for(const m of months){ if(rem <= m[1]) return m[0] + '/' + rem; rem -= m[1]; }
+  return '12/31';
+}
+function lifeDefaults(){
+  return {v:D.life.v, mental:D.life.startMental, rep:D.life.startRep, nextMin:0, seen:{}, log:[],
+    fuel:{scooter:100, bike:100, super:100}, fuelWarned:false, cond:100, condWarned:false,
+    ins:{level:0, streak:0, cleanToday:true}};
+}
+function gameAbsMin(){ return G.day * 1440 + G.timeMin; }
+function lifeOf(){ return G.life || (G.life = lifeDefaults()); }
+function lifeHint(L){
+  const low = D.life.lowMental;
+  if(L.mental <= low) return '멘탈 바닥 — 기력 소모 ↑ · 최고속도 −3%';
+  const p = Math.round((L.rep - D.life.startRep) * D.life.repTipK * 1000) / 10;
+  if(p > 0) return '평판 좋음 → 고객 팁 확률 +' + p + '%p';
+  if(p < 0) return '평판 낮음 → 고객 팁 확률 ' + p + '%p';
+  return '취침 멘탈 +' + D.life.sleepMental + ' · 멘탈 ≤ ' + low + '이면 기력 소모 ↑·속도 −3%';
+}
+/* 이벤트 조건 판정 (when · once · cd) — v20 연료/정비 조건은 함수 가드로 순서 독립 */
+function eventCond(ev){
+  if(!ev) return false;
+  const w = ev.when, L = G.life || {seen:{}, cond:100};
+  const tm = Math.floor(G.timeMin) % 1440;
+  if(w){
+    if(w.minDay != null && G.day < w.minDay) return false;
+    if(w.minDeliveries != null && (G.stats.deliveries || 0) < w.minDeliveries) return false;
+    if(w.zone && [].concat(w.zone).indexOf(G.zone) < 0) return false;
+    if(w.rain != null && (!!(W.moodCfg && W.moodCfg.rain === 1)) !== w.rain) return false;
+    if(w.vehicle && [].concat(w.vehicle).indexOf(vehKind(activeVehId())) < 0) return false;
+    if(w.housingStage && [].concat(w.housingStage).indexOf(housingDaily().stage) < 0) return false;
+    if(w.condBelow != null && (L.cond != null ? L.cond : 100) >= w.condBelow) return false;
+    if(w.fuelBelow != null && (typeof fuelPct === 'function' ? fuelPct() : 100) >= w.fuelBelow) return false;
+    if(w.timeMin && !(tm >= w.timeMin[0] && tm < w.timeMin[1])) return false;
+    if(w.stockDown && !D.stocks.some(d => { const s = G.stocks[d.id]; return s && s.q > 0 && s.avg > 0 && (s.p - s.avg) / s.avg * 100 <= -10; })) return false;
+  }
+  const last = L.seen[ev.id];
+  if(ev.once && last != null) return false;
+  if(ev.cd && last != null && G.day - last < ev.cd) return false;
+  return true;
+}
+function updateEvents(dt){
+  if(!G.started || G.fading || G.mode === 'interior' || sheetOpen() || G.delivery || G.call || G.healView) return;
+  const L = lifeOf();
+  if(gameAbsMin() >= (L.nextMin || 0)) tryTriggerEvent();
+}
+function eventCardHtml(ev){
+  let h = '<div class="ev-hero"><div class="ev-ic">' + ev.icon + '</div><div class="ev-tx"><b>' + ev.title + '</b><i>' + ev.text + '</i></div></div><div class="ev-choices">';
+  ev.c.forEach((c, i) => {
+    const poor = (c.fx && c.fx.cash < 0 && G.cash + c.fx.cash < 0);
+    h += '<button class="btn ev-btn' + (poor ? ' ghost' : (i === 0 ? ' cyan' : ' ghost')) + '" data-evt-choice="' + i + '"' + (poor ? ' disabled' : '') + '>' + c.t + (poor ? ' <small>현금 부족</small>' : '') + '</button>';
+  });
+  h += '</div><div class="note">선택에 따라 현금 · 기력 · 멘탈 · 평판이 바뀌어요.</div>';
+  return h;
+}
+function tryTriggerEvent(forceId){
+  const L = lifeOf();
+  const pool = forceId ? D.events.filter(e => e.id === forceId) : D.events.filter(eventCond);
+  if(!pool.length){ L.nextMin = Math.round(gameAbsMin() + U.rand(D.life.idleGap[0], D.life.idleGap[1])); return null; }
+  let tot = 0; for(const e of pool) tot += (e.w || 1);
+  let r = Math.random() * tot, ev = pool[pool.length - 1];
+  for(const e of pool){ r -= (e.w || 1); if(r <= 0){ ev = e; break; } }
+  G.event = ev; L.seen[ev.id] = G.day;
+  L.nextMin = Math.round(gameAbsMin() + U.rand(D.life.gap[0], D.life.gap[1]));   // 선택 전에 닫아도 연속 트리거 방지
+  openSheet(ev.icon + ' ' + ev.title, eventCardHtml(ev), 'event');
+  SR.Audio.sfx('call');
+  return ev;
+}
+function fxChips(fx){
+  if(!fx) return '';
+  const chips = [], sgn = v => (v > 0 ? '+' : '−') + Math.abs(v);
+  const chip = (v, cls) => '<span class="fx-chip ' + (v > 0 ? 'up' : 'down') + '">' + cls + '</span>';
+  if(fx.cash) chips.push(chip(fx.cash, '💵 ' + (fx.cash > 0 ? '+' : '−') + U.won(Math.abs(fx.cash))));
+  if(fx.energy) chips.push(chip(fx.energy, '⚡ 기력 ' + sgn(fx.energy)));
+  if(fx.hunger) chips.push(chip(fx.hunger, '🍚 허기 ' + sgn(fx.hunger)));
+  if(fx.mental) chips.push(chip(fx.mental, '🧠 멘탈 ' + sgn(fx.mental)));
+  if(fx.rep) chips.push(chip(fx.rep, '⭐ 평판 ' + sgn(fx.rep)));
+  if(fx.cond) chips.push(chip(fx.cond, '🔧 정비 ' + sgn(fx.cond)));
+  if(fx.rest) chips.push('<span class="fx-chip up">🌅 휴식 버프 +' + fx.rest + '초</span>');
+  return chips.join('');
+}
+/* 선택지 효과 적용 — 현금은 0 미만 불가 · 멘탈/평판/기력/허기/정비 0~100 클램프 · 이벤트 현금은 가계부(오늘)에 지출/수입으로 기록 */
+function applyEventFx(fx){
+  if(!fx) return;
+  const L = lifeOf();
+  if(fx.cash){
+    const before = G.cash;
+    G.cash = Math.max(0, G.cash + fx.cash);
+    const delta = G.cash - before;
+    if(G.ledger && G.ledger.today && delta){
+      if(delta < 0) G.ledger.today.eventPay = (G.ledger.today.eventPay || 0) - delta;
+      else G.ledger.today.eventGain = (G.ledger.today.eventGain || 0) + delta;
+    }
+  }
+  if(fx.energy) G.energy = clamp(G.energy + fx.energy, 0, 100);
+  if(fx.hunger) G.hunger = clamp(G.hunger + fx.hunger, 0, 100);
+  if(fx.mental) L.mental = clamp(L.mental + fx.mental, 0, 100);
+  if(fx.rep) L.rep = clamp(L.rep + fx.rep, 0, 100);
+  if(fx.cond) L.cond = clamp(L.cond + fx.cond, 0, 100);
+  if(fx.rest) G.buffs.rest = (G.buffs.rest || 0) + fx.rest;
+}
+function applyEventChoice(i){
+  const ev = G.event; if(!ev) return;
+  const c = ev.c[i]; if(!c) return;
+  applyEventFx(c.fx);
+  const L = lifeOf();
+  L.log.push({day:G.day, id:ev.id, choice:i}); if(L.log.length > D.life.logMax) L.log.shift();
+  L.nextMin = Math.round(gameAbsMin() + U.rand(D.life.gap[0], D.life.gap[1]));   // 다음 이벤트 24~42게임분(≈70~125초)
+  G.event = null; saveProfile(); updateHUD();
+  SR.Audio.sfx(c.fx && c.fx.cash > 0 ? 'cash' : 'ok');
+  const t = '<div class="ev-result"><div class="ev-ic">' + ev.icon + '</div><div class="ev-tx"><b>' + c.r + '</b></div></div><div class="ev-fx">' + fxChips(c.fx) + '</div>'
+    + '<div class="note">🧠 멘탈 ' + Math.round(L.mental) + ' · ⭐ 평판 ' + Math.round(L.rep) + ' — 가계부(🧾) 헤더에서 계속 볼 수 있어요.</div>';
+  openSheet(ev.title, t, 'event');                    // 결과 카드 — #sheetClose(44px)로 닫기
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  updateHUD();
 }
 
 /* ============ 배달 ============ */
@@ -3554,6 +3736,8 @@ function setupUI(){
   // 시트 클릭 위임
   $('sheetBody').addEventListener('click', e=>{
     const t = e.target;
+    // 🎭 v19 현실 세태 이벤트 선택지
+    const evb = t.closest('[data-evt-choice]'); if(evb){ applyEventChoice(parseInt(evb.dataset.evtChoice, 10)); return; }
     // 🎒 내 보관함 · 💎 다이아/캐시 전용 · 전시장 탭
     const dtab = t.closest('[data-dealer-tab]'); if(dtab){ openDealer(dtab.dataset.dealerTab); return; }
     const itab = t.closest('[data-inv-tab]'); if(itab){ openInventory(itab.dataset.invTab); return; }
@@ -4143,6 +4327,7 @@ function toggleHealView(force){
   G.healView = on;
   document.body.classList.toggle('heal', on);
   if(on && G.call) dismissCall();   // v14.1 — 힐링 뷰 중에는 콜 카드가 클린 화면을 가리지 않도록
+  if(on && G.sheetId === 'event') closeSheet();   // 🎭 v19 힐링 뷰 중에는 이벤트 카드도 숨긴다 (updateEvents도 정지)
   const bh = $('bHeal'); if(bh) bh.classList.toggle('on', on);
   S.set('healView', on);
   SR.Audio.sfx('tap');
@@ -4391,6 +4576,7 @@ function frame(ms){
   if(!G.fading){
     G.timeMin += dt * D.timeScale; if(G.timeMin >= 1440){ G.timeMin -= 1440; G.day++; settleLedgerDay(G.day); }
     let hDecay = 0.07, eDecay = 0.045;
+    if(G.life && G.life.mental <= D.life.lowMental) eDecay += D.life.lowDecayAdd;   // 🎭 v19 멘탈 바닥 — 기력 소모 ↑
     if(G.buffs.cine > 0) eDecay *= 0.5;
     if(G.buffs.meal > 0){ hDecay *= 0.5; eDecay *= 0.5; }
     if(G.mode === 'drive' && Math.abs(G.speed) > 12) eDecay += 0.02;
@@ -4404,6 +4590,9 @@ function frame(ms){
   // 주식 틱
   G.stockTick += dt;
   if(G.stockTick >= 2){ G.stockTick -= 2; tickStocks(); }
+
+  // 🎭 v19 현실 세태 랜덤 이벤트 — 시간이 되면 선택 카드 (배달·콜·시트·실내·힐링 뷰 중엔 멈춤)
+  updateEvents(dt);
 
   // 콜 생성 / 타이머
   if(G.started && !G.fading){
@@ -4534,6 +4723,7 @@ function boot(){
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
+    dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
     rollTip:rollTip, housingDaily:housingDaily, driveMaxSpeed:driveMaxSpeed, reviewStars:reviewStars, ledgerLine:ledgerLine,
     healSpots:D.healSpots, updateHealSpots:updateHealSpots, claimHealSpot:claimHealSpot,
     openSettings:openSettings, openQuests:openQuests, claimQuest:claimQuest, setGender:setGender, questEvent:questEvent, questValue:questValue, applyQuality:applyQuality, QUEST_DEFS:QUEST_DEFS,
