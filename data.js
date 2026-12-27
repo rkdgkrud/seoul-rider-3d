@@ -215,13 +215,13 @@ const D = SR.DATA = {
 
   /* ---- 서울 4대 핫플 구역 (명동 · 성수동 · 홍대/연남 · 강남/역삼) ---- */
   zones:[
-    {id:'myeongdong', name:'명동', tagline:'네온 쇼핑 거리', icon:'🏮', color:'#ffd166', accent:'#ff6b9d', lamp:'#ffdca0',
+    {id:'myeongdong', name:'명동', tagline:'네온 쇼핑', icon:'🏮', color:'#ffd166', accent:'#ff6b9d', lamp:'#ffdca0',
       label:{x:-21, z:-4}, desc:'신명백화점 · 명동칼국수 · 크리스마스 트리'},
-    {id:'seongsu', name:'성수동', tagline:'붉은 벽돌 골목', icon:'🧱', color:'#ff7a45', accent:'#ffb06a', lamp:'#ffb070',
+    {id:'seongsu', name:'성수동', tagline:'붉은 벽돌', icon:'🧱', color:'#ff7a45', accent:'#ffb06a', lamp:'#ffb070',
       label:{x:-63, z:-30}, desc:'소문난 성수감자탕 · 성수 소금빵 · 트리마제'},
-    {id:'hongdae', name:'홍대·연남', tagline:'네온 버스킹 청춘거리', icon:'🎸', color:'#c77dff', accent:'#ff5c9a', lamp:'#ff8fd0',
+    {id:'hongdae', name:'홍대·연남', tagline:'청춘 거리', icon:'🎸', color:'#c77dff', accent:'#ff5c9a', lamp:'#ff8fd0',
       label:{x:63, z:-30}, desc:'연남 과일모찌 · 홍대 타코 · 버스킹 광장'},
-    {id:'gangnam', name:'강남·역삼', tagline:'화려한 오피스 네온', icon:'🏙️', color:'#5ce1e6', accent:'#7fb8ff', lamp:'#9fd8ff',
+    {id:'gangnam', name:'강남·역삼', tagline:'테헤란로', icon:'🏙️', color:'#5ce1e6', accent:'#7fb8ff', lamp:'#9fd8ff',
       label:{x:0, z:89}, desc:'강남 대물장어 · 강남 훠궈 · 테헤란로'}
   ],
 

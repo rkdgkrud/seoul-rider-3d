@@ -143,6 +143,7 @@ body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .call-route span{opacity:.5; font-size:11px;}
 .call-route b{font-weight:700;}
 .call-meta{display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:11px; color:var(--muted);}
+.call-meta span{word-break:keep-all;}
 .call-meta b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:19px; color:var(--gold);}
 .call-btns{display:flex; gap:7px; margin-top:8px;}
 .call-btns .btn{flex:1; height:38px;}
@@ -205,6 +206,7 @@ body.filming .speedo{opacity:0;}
 #toasts{position:fixed; left:0; right:0; top:31%; z-index:46; display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; padding:0 16px;}
 .toast{max-width:88vw; padding:9px 15px; border-radius:16px; background:rgba(8,10,24,.82); border:1px solid rgba(255,255,255,.16);
   font-size:13px; font-weight:600; text-align:center; line-height:1.45; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  word-break:keep-all; overflow-wrap:anywhere;
   box-shadow:0 8px 24px rgba(0,0,0,.4); animation:toastIn .25s cubic-bezier(.2,.9,.3,1.15); transition:opacity .35s, transform .35s;}
 .toast.gold{border-color:rgba(255,209,102,.55); color:#fff3d0;}
 .toast.good{border-color:rgba(94,230,168,.55); color:#dcfff0;}
@@ -251,10 +253,10 @@ body.filming .film-bar{top:calc(var(--safe-t) + 66px);}
 /* ---------- dock ---------- */
 .dock{position:fixed; left:0; right:0; bottom:0; z-index:32; padding:8px 10px calc(var(--safe-b) + 10px);
   background:linear-gradient(180deg, rgba(8,10,22,0), rgba(8,10,22,.86) 26%, rgba(8,10,22,.96));
-  animation:sheetUp .25s cubic-bezier(.2,.8,.2,1);}
-.dock-head{display:flex; align-items:baseline; justify-content:space-between; padding:2px 6px 6px;}
-#dockTitle{font-family:Jua, Pretendard, sans-serif; font-size:16px;}
-#dockHint{font-size:10.5px; color:var(--muted);}
+  animation:sheetUp .25s cubic-bezier(.2,.8,.2,1); word-break:keep-all;}
+.dock-head{display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:2px 6px 6px;}
+#dockTitle{font-family:Jua, Pretendard, sans-serif; font-size:16px; min-width:0;}
+#dockHint{font-size:10.5px; color:var(--muted); flex:0 0 auto; white-space:nowrap;}
 .dock-list{display:flex; gap:8px; overflow-x:auto; padding:2px 2px 4px; scrollbar-width:none; -webkit-overflow-scrolling:touch; touch-action:pan-x;}
 .dock-list::-webkit-scrollbar{display:none;}
 .dcard{flex:0 0 auto; width:118px; border-radius:16px; padding:9px 9px 8px; background:rgba(255,255,255,.065);
@@ -620,6 +622,7 @@ body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
   border-radius:24px 24px 0 0; border-top:1px solid rgba(255,255,255,.2);
   box-shadow:0 -14px 46px rgba(0,0,0,.65); animation:sheetUp .26s cubic-bezier(.2,.8,.2,1); overflow:hidden;}
 .mg-head{display:flex; align-items:center; gap:8px; padding:11px 14px 8px; flex:0 0 auto;}
+#mgClose{width:44px; height:44px; min-width:44px; min-height:44px; flex:0 0 auto; font-size:16px;}
 .mg-title{display:flex; flex-direction:column; min-width:0; flex:1;}
 .mg-title b{font-family:Jua, Pretendard, sans-serif; font-weight:400; font-size:19px; line-height:1.15;}
 .mg-title span{font-size:10.5px; color:var(--gold); font-weight:700; margin-top:2px;}
@@ -651,23 +654,23 @@ body.dock-on #chatTicker{bottom:calc(var(--safe-b) + 380px);}
 
 /* ---------- 🗺️ 서울 4구역 배지 · 진입 배너 ---------- */
 /* v14 — 구역 배지 + 힐링 무드 칩이 한 줄 (상단 왼쪽, 레이다 왼쪽까지 안전하게) */
-.hud-sub-row{position:absolute; top:calc(var(--safe-t) + 66px); left:10px; max-width:210px; display:flex; align-items:center; gap:5px; pointer-events:none; z-index:1;}
-.zone-badge{position:static; display:flex; align-items:center; gap:5px; height:24px; padding:0 9px 0 6px; border-radius:999px; min-width:0; flex:0 1 auto; overflow:hidden;
+.hud-sub-row{position:absolute; top:calc(var(--safe-t) + 66px); left:10px; max-width:210px; display:flex; align-items:center; gap:4px; pointer-events:none; z-index:1;}
+.zone-badge{position:static; display:flex; align-items:center; gap:4px; height:24px; padding:0 7px 0 5px; border-radius:999px; min-width:0; flex:0 1 auto; overflow:hidden;
   background:rgba(8,12,28,.82); border:1px solid var(--zc, #ffd166); box-shadow:0 0 14px rgba(255,209,102,.28), 0 4px 12px rgba(0,0,0,.35);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); pointer-events:none; animation:popIn .3s;}
-.zone-badge .zb-ico{font-size:12px; line-height:1;}
-.zone-badge .zb-tx{display:flex; align-items:baseline; gap:5px; white-space:nowrap; min-width:0; overflow:hidden;}
-.zone-badge b{font-size:11.5px; font-weight:800; color:var(--zc, #ffd166); letter-spacing:.01em; flex:0 0 auto;}
-.zone-badge i{font-style:normal; font-size:9.5px; color:#cfe0ff; opacity:.82; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.zone-badge .zb-ico{font-size:11px; line-height:1;}
+.zone-badge .zb-tx{display:flex; align-items:baseline; gap:4px; white-space:nowrap; min-width:0; overflow:hidden;}
+.zone-badge b{font-size:11px; font-weight:800; color:var(--zc, #ffd166); letter-spacing:.01em; flex:0 0 auto;}
+.zone-badge i{font-style:normal; font-size:9px; color:#cfe0ff; opacity:.82; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;}
 body.filming .zone-badge, body.filming .zone-banner, body.filming .hud-sub-row{opacity:0;}
 /* v14 — 🌙 힐링 무드 작은 칩 */
-.mood-chip{pointer-events:auto; display:inline-flex; align-items:center; gap:3px; height:24px; padding:0 8px 0 6px; border-radius:999px; flex:0 0 auto;
+.mood-chip{pointer-events:auto; display:inline-flex; align-items:center; gap:2px; height:24px; padding:0 6px 0 5px; border-radius:999px; flex:0 0 auto;
   background:rgba(8,12,28,.82); border:1px solid rgba(160,200,255,.55); color:#e8f1ff;
   box-shadow:0 0 12px rgba(120,170,255,.25), 0 4px 12px rgba(0,0,0,.35);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
-  font-size:10px; font-weight:800; letter-spacing:.01em; white-space:nowrap; transition:transform .08s, border-color .2s, box-shadow .2s; animation:popIn .3s;}
+  font-size:9.5px; font-weight:800; letter-spacing:.01em; white-space:nowrap; transition:transform .08s, border-color .2s, box-shadow .2s; animation:popIn .3s;}
 .mood-chip:active{transform:scale(.94);}
-.mood-chip .mc-ico{font-size:11px; line-height:1;}
+.mood-chip .mc-ico{font-size:10px; line-height:1;}
 .mood-chip[data-mood="sunset"]{border-color:rgba(255,178,110,.72); box-shadow:0 0 12px rgba(255,150,90,.3), 0 4px 12px rgba(0,0,0,.35); color:#ffe6cf;}
 .mood-chip[data-mood="rain"]{border-color:rgba(140,190,255,.72); box-shadow:0 0 12px rgba(110,170,255,.32), 0 4px 12px rgba(0,0,0,.35); color:#dcecff;}
 .zone-banner{position:absolute; top:31%; left:50%; transform:translate(-50%,-50%) scale(.9); opacity:0; pointer-events:none; display:flex; align-items:center; gap:8px;
@@ -873,7 +876,7 @@ body.filming .zone-badge, body.filming .zone-banner, body.filming .hud-sub-row{o
 .ct-note{font-size:10.5px; color:var(--muted); line-height:1.5; border-top:1px solid rgba(255,255,255,.12); padding-top:7px;}
 .ct-note a{color:#ffd166; font-weight:700; text-decoration:underline;}
 .ct-btns{display:flex; gap:7px; margin-top:9px;}
-.ct-btns .btn{flex:1; min-height:40px;}
+.ct-btns .btn{flex:1; min-height:44px;}
 
 /* =====================================================================
    v10 · 광고 어댑터(테스트 모드) · 다이아 상점 · 7일 출석 · 시즌 스킨
