@@ -760,6 +760,15 @@ const D = SR.DATA = {
     topics: { prefix:'seoul-rider-dating', lobby:'seoul-rider-dating-lobby', room:'seoul-rider-dating-room-', ballot:'seoul-rider-dating-ballot-', after:'seoul-rider-dating-after-' },
     /* v31 P1 — 애프터 톡 (쌍방 매칭 성사 쌍 전용 · 24시간 TTL) */
     after: { ttlMs: 24*60*60*1000, max: 20, chatCdMs: 1500, chatMax: 140 },
+    /* v31 P2 — 가상 테스트 다이아 지갑 · 매너 선물 4종 · 애프터 톡 +24h 연장 (실제 결제/과금/AdMob 실ID 0) */
+    wallet: { v: 1, initGrant: 30, dailyFree: 10, adReward: 10, adMaxPerDay: 3, adSec: 3 },
+    gifts: [
+      { id:'americano', icon:'☕', name:'아메리카노 기프티콘(가상)', short:'아메리카노', gems:10, mental:5,  fx:'steam', line:'☕ 아메리카노 기프티콘(가상)을 선물했어요!', sub:'따뜻한 김 + 컵' },
+      { id:'cake',      icon:'🍰', name:'조각 케이크',             short:'조각 케이크',   gems:20, mental:10, fx:'cake',  line:'🍰 조각 케이크를 선물했어요!',             sub:'케이크 팝 + 하트' },
+      { id:'bouquet',   icon:'💐', name:'미니 꽃다발',             short:'미니 꽃다발',   gems:40, mental:15, fx:'petal', line:'💐 미니 꽃다발을 선물했어요!',             sub:'꽃잎 흩날림' },
+      { id:'nightview', icon:'🌙', name:'한강 야경 티켓(가상)',     short:'한강 야경',     gems:60, mental:20, fx:'stars', line:'🌙 한강 야경 티켓(가상)을 선물했어요!',     sub:'별빛 + 하트' }
+    ],
+    extend: { hours: 24, maxTotalHours: 72, gems: 20, adFreePerDay: 1 },
     /* v31 P1 — 화사한 소개팅 사복 팔레트 (성별별 3종 · uid 해시로 결정론적 배정 → 양쪽 화면 동일) */
     dateOutfits: {
       m: [
@@ -853,7 +862,16 @@ const D = SR.DATA = {
       afterEmpty: '💌 아직 대화가 없어요 — 먼저 인사해 볼까요?',
       afterNote: '🔒 매칭된 두 사람만 · 24시간 뒤 자동 종료 · 연락처·링크 불가',
       afterExpired: '⌛ 애프터 톡 24시간이 지나 대화가 종료됐어요',
-      afterBye: '👋 상대가 대화를 나갔어요'
+      afterBye: '👋 상대가 대화를 나갔어요',
+      /* v31 P2 — 테스트 다이아 지갑 · 매너 선물 · +24h 연장 */
+      walletBadge: '🧪 테스트 모드 · 실제 결제 없음',
+      walletNote: '현금 환전 불가 · 소개팅 매너 선물·애프터 연장 테스트 전용 재화예요. 실제 결제·과금이 없어요.',
+      giftNote: '💡 현금 환전 불가 · 매너 점수/연출 전용 — 대화·매칭 결과에는 영향이 없어요',
+      extendCap: '⏳ 최대 72시간까지 연장할 수 있어요 (매칭 시각 기준)',
+      waitTitle: '☕ 로테이션 소개팅 대기실',
+      waitHint: '🕯️ 실제 라이더 6명이 모이면 자동 시작돼요 · 봇은 없어요 🚫🤖',
+      adminBadge: '🛠️ 관리자 테스트 · 미리보기 전용 · 일반 매칭 미포함',
+      adminNote: '이 모드는 로컬 미리보기예요. 실제 로비·방·다른 기기로 어떤 패킷도 보내지 않아요.'
     }
   }
 };
