@@ -1482,6 +1482,9 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .jl-defer b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
 .jl-own{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(105,219,124,.08); border:1px solid rgba(105,219,124,.36); font-size:10px; line-height:1.45; color:#d8ffe2; word-break:keep-all;}
 .jl-own b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
+/* 🏦 v39 계약 갱신 · 보증금 인상분 추가 대출 견적 배너 (신규 HUD 버튼 0 · 카드 안 인라인) */
+.jl-raise{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(120,150,255,.09); border:1px solid rgba(140,165,255,.38); font-size:10px; line-height:1.45; color:#dbe4ff; word-break:keep-all;}
+.jl-raise b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
 
 /* 🏠 v29 주택담보대출 현황 (예적금 탭·내 집 시트) + 가계부 주담대 D-N */
 .mt-term-row{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin:8px 0 2px;}
