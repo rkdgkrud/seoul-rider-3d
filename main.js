@@ -386,6 +386,25 @@ function loadState(){
     }
     G.jeonseGuard = JG;
   }
+  // 🏦 v35 전세자금대출 (sr3d.jeonseLoan v1) — 구세이브(없음)는 잔액 0 · 기존 housing rec.loan(자가 주담대)과 별도 관리(이중 차감 0) · 과거 납입일은 미래 보정(소급 0)
+  {
+    const jl = S.get('jeonseLoan', null);
+    const JL = jeonseLoanDefaults();
+    if(jl && typeof jl === 'object'){
+      JL.principal = Math.max(0, Math.round(Number(jl.principal) || 0));
+      JL.rate = (Number(jl.rate) > 0 && isFinite(Number(jl.rate))) ? Number(jl.rate) : 0;
+      JL.homeId = (typeof jl.homeId === 'string' && jl.homeId) ? jl.homeId : null;
+      JL.nextPayDay = Math.max(0, Math.round(Number(jl.nextPayDay) || 0));
+      JL.overdueCount = Math.max(0, Math.floor(Number(jl.overdueCount) || 0));
+      JL.totalInterestPaid = Math.max(0, Math.round(Number(jl.totalInterestPaid) || 0));
+    }
+    if(JL.principal > 0){
+      if(!(JL.rate > 0)) JL.rate = jeonseLoanApr();
+      if(!JL.homeId){ const jh0 = jeonseGuardHome(); if(jh0) JL.homeId = jh0; }
+      if(!(JL.nextPayDay > G.day)) JL.nextPayDay = G.day + D.jeonseLoan.cycleDays;   // 과거 납입일 미래 보정(소급 0)
+    } else { JL.principal = 0; JL.homeId = null; JL.nextPayDay = 0; JL.rate = 0; }
+    G.jeonseLoan = JL;
+  }
   // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
   {
     const sv = S.get('savings', null);
@@ -534,6 +553,12 @@ function saveProfile(){
     S.set('jeonseGuard', {v:1, insured:!!JG.insured, paidAt:Math.round(JG.paidAt || 0), expiresDay:Math.round(JG.expiresDay || 0),
       renewalDay:Math.round(JG.renewalDay || 0), renewalUsed:!!JG.renewalUsed, lastEventDay:Math.round(JG.lastEventDay || 0),
       pendingDeposit:Math.round(JG.pendingDeposit || 0), pendingReturnDay:Math.round(JG.pendingReturnDay || 0), ownerOccupy:!!JG.ownerOccupy});
+  }
+  // 🏦 v35 전세자금대출 저장 (sr3d.jeonseLoan v1 — principal · rate · homeId · nextPayDay · overdueCount · totalInterestPaid)
+  if(G.jeonseLoan){
+    const JL = G.jeonseLoan;
+    S.set('jeonseLoan', {v:1, principal:Math.round(JL.principal || 0), rate:JL.rate || 0, homeId:JL.homeId || null,
+      nextPayDay:Math.round(JL.nextPayDay || 0), overdueCount:Math.floor(JL.overdueCount || 0), totalInterestPaid:Math.round(JL.totalInterestPaid || 0)});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -1425,13 +1450,16 @@ function housingRefundAmount(homeId){             // 해지/매도 시 돌려받
     const q = homeSaleQuote(homeId);
     return q ? Math.max(0, q.net) : 0;
   }
-  if(rec.stage === 'jeonse'){ const ex = jeonseExitSplit(homeId); if(ex) return ex.immediate; }   // 🛡️ v34 역전세 + 보증보험 미가입 → 즉시 70%만 (30%는 반환 대기)
+  if(rec.stage === 'jeonse'){
+    const ex = jeonseExitSplit(homeId); const imm = ex ? ex.immediate : (rec.deposit || 0);   // 🛡️ v34 역전세 + 보증보험 미가입 → 즉시 70%만 (30%는 반환 대기)
+    return Math.max(0, imm - jeonseLoanPayoffPreview(homeId, imm));   // 🏦 v35 전세자금대출 선순위 상환 후 실제 현금 입금액
+  }
   return rec.deposit || 0;
 }
 function housingRefund(homeId, silent){          // 계약 해지/매도 — 보증금 환급 · 자가 매도(시세 − 중개수수료 2% − 양도세 − 주담대 잔액)
   const rec = G.housing[homeId]; if(!rec) return 0;
   const hm = D.homes.find(x => x.id === homeId);
-  let back = 0, quote = null, short = 0, exSplit = null;
+  let back = 0, quote = null, short = 0, exSplit = null, jlRepay = null;
   if(rec.stage === 'own' && hm && hm.stages && hm.stages.own){
     quote = homeSaleQuote(homeId); if(!quote) return 0;
     if(quote.net < 0){                            // 역마진(정산액 < 0) — 현금 부족 시 매도 차단 · 충분 시 부족분 차감 완납
@@ -1449,6 +1477,10 @@ function housingRefund(homeId, silent){          // 계약 해지/매도 — 보
     exSplit = jeonseExitSplit(homeId);            // 🛡️ v34 전세 퇴거 정산 — 비역전세·보증보험 유효 100% 즉시 / 역전세+미가입 70% 즉시 + 30% 반환 대기
     back = exSplit ? exSplit.immediate : (rec.deposit || 0);
   } else back = rec.deposit || 0;
+  if(rec.stage === 'jeonse'){                     // 🏦 v35 전세자금대출 선순위 자동 상환 — 반환 보증금(즉시 반환액)에서 잔액 먼저 상환 → 남은 차액만 현금 입금
+    jlRepay = jeonseLoanRepayAtExit(homeId, back);
+    back = jlRepay.cashBack;
+  }
   if(quote && quote.tax > 0 && G.ledger && G.ledger.today) G.ledger.today.capTax = Math.round((G.ledger.today.capTax || 0) + quote.tax);   // 🏠 v30 양도세 → 오늘 가계부 영수증
   delete G.housing[homeId];
   G.cash += back;
@@ -1471,13 +1503,14 @@ function housingRefund(homeId, silent){          // 계약 해지/매도 — 보
       else toast('🏠 매도 완료 · <b>' + hm.name + '</b> · 정산 ' + U.won(back) + '<br><small>시세 ' + U.won(quote.value) + gTxt + ' · ' + taxTxt + ' · 중개수수료 2% ' + U.won(quote.fee) + (quote.loanRem > 0 ? ' · 주담대 상환 ' + U.won(quote.loanRem) : '') + '</small>', 'gold', 4400);
     } else if(exSplit){
       const P = D.jeonseGuard;
+      const jlTxt = (jlRepay && jlRepay.repaid > 0) ? ' · 🏦 전세자금대출 선순위 상환 ' + U.won(jlRepay.repaid) + (jlRepay.left > 0 ? ' · 남은 대출 ' + U.won(jlRepay.left) : ' 완납') : '';
       if(exSplit.pending > 0){                     // 역전세 + 보증보험 미가입 → 70% 즉시 / 30% 반환 대기 + 🧠 멘탈 −10
         const JGp = jeonseGuardOf();
-        toast('⚠️ <b>역전세 전세 퇴거</b> · ' + hm.name + ' · 보증금 70% 즉시 반환 ' + U.won(exSplit.immediate) + ' + 30% ' + U.won(exSplit.pending) + ' 지연<br><small>현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' &lt; 보증금 ' + U.won(exSplit.deposit) + ' · 보증보험 미가입 · ⏳ 반환 대기 보증금 Day ' + JGp.pendingReturnDay + ' 자동 회수(이자 없음) · 🧠 멘탈 −' + P.pendingMentalPenalty + '</small>', 'warn', 5000);
+        toast('⚠️ <b>역전세 전세 퇴거</b> · ' + hm.name + ' · 보증금 70% 즉시 반환 ' + U.won(exSplit.immediate) + ' + 30% ' + U.won(exSplit.pending) + ' 지연<br><small>현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' &lt; 보증금 ' + U.won(exSplit.deposit) + ' · 보증보험 미가입 · ⏳ 반환 대기 보증금 Day ' + JGp.pendingReturnDay + ' 자동 회수(이자 없음) · 🧠 멘탈 −' + P.pendingMentalPenalty + jlTxt + '</small>', 'warn', 5000);
       } else if(exSplit.risk && exSplit.covered){
-        toast('🛡️ <b>전세보증보험 보전 · 전세 퇴거 완료</b> · ' + hm.name + ' · 보증금 100% 즉시 반환 ' + U.won(exSplit.deposit) + '<br><small>역전세 위험(현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' &lt; 보증금)이지만 보증보험 가입으로 100% 보전</small>', 'gold', 4600);
+        toast('🛡️ <b>전세보증보험 보전 · 전세 퇴거 완료</b> · ' + hm.name + ' · 보증금 100% 즉시 반환 ' + U.won(exSplit.deposit) + '<br><small>역전세 위험(현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' &lt; 보증금)이지만 보증보험 가입으로 100% 보전' + jlTxt + '</small>', 'gold', 4600);
       } else {
-        toast('🏠 <b>전세 퇴거 완료</b> · ' + hm.name + ' · 보증금 100% 즉시 반환 ' + U.won(exSplit.deposit) + '<br><small>✅ 비역전세 — 정상 반환 (현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' ≥ 보증금)</small>', 'gold', 4000);
+        toast('🏠 <b>전세 퇴거 완료</b> · ' + hm.name + ' · 보증금 100% 즉시 반환 ' + U.won(exSplit.deposit) + '<br><small>✅ 비역전세 — 정상 반환 (현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' ≥ 보증금)' + jlTxt + '</small>', 'gold', 4000);
       }
     } else toast('🏠 계약 정리 · <b>' + hm.name + '</b> · 환급 ' + U.won(back), 'gold', 2600);
     SR.Audio.sfx('cash'); haptic(20);
@@ -1539,8 +1572,9 @@ function netWorthParts(){                        // 현금 + 주식 평가금 + 
   const vehicleVal = vehicleValue();             // 🚗 v27 보유 중인 bike·super·heli의 현재 중고 시세 합 — 자산으로 합산해 autoLoan과 상계
   const unpaidTax = (typeof unpaidTaxDebt === 'function') ? unpaidTaxDebt() : 0;   // 🧾 v28 미납 건강보험료 + 미납 종합소득세 — 빚으로 차감
   const pendingDeposit = Math.round((G.jeonseGuard && G.jeonseGuard.pendingDeposit) || 0);   // ⏳ 🛡️ v34 반환 대기 보증금 — 미수 채권이라 순자산에 포함
-  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, overdraft:overdraft, cardDebt:cardDebt, autoLoan:autoLoan, vehicleValue:vehicleVal, unpaidTaxDebt:unpaidTax, pendingDeposit:pendingDeposit,
-          total: cash + stocks + savings + deposits + homeEquity + vehicleVal + pendingDeposit - loan - overdraft - cardDebt - autoLoan - unpaidTax};
+  const jeonseLoan = Math.round((G.jeonseLoan && G.jeonseLoan.principal) || 0);   // 🏦 v35 전세자금대출 잔액 — 빚으로 차감 (자가 주담대 loan과 별도)
+  return {cash:cash, stocks:stocks, savings:savings, deposits:deposits, homeEquity:homeEquity, loan:loan, jeonseLoan:jeonseLoan, overdraft:overdraft, cardDebt:cardDebt, autoLoan:autoLoan, vehicleValue:vehicleVal, unpaidTaxDebt:unpaidTax, pendingDeposit:pendingDeposit,
+          total: cash + stocks + savings + deposits + homeEquity + vehicleVal + pendingDeposit - loan - jeonseLoan - overdraft - cardDebt - autoLoan - unpaidTax};
 }
 function netWorth(){ return netWorthParts().total; }
 function checkMilestones(){
@@ -1639,6 +1673,7 @@ function homeCard(hm){
     + (hm.tags||[]).map(t=>'<span class="htag">#' + t + '</span>').join('') + '</div>'
     + '<div class="hs-list">' + homeStageRow(hm, 'monthly', '① 월세', hm.stages && hm.stages.monthly) + homeStageRow(hm, 'jeonse', '② 전세', hm.stages && hm.stages.jeonse) + homeStageRow(hm, 'own', '③ 자가', hm.stages && hm.stages.own) + '</div>'
     + (cur && cur.stage === 'own' ? homeCardMarketHtml(hm) : '')
+    + (cur && cur.stage === 'jeonse' ? jeonseLoanInlineHtml(hm.id) : '')   // 🏦 v35 한빛부동산 전세 보유 카드 — 전세자금대출 실행/상환
     + '<div class="h-btns">' + btns + '</div></div>';
 }
 function openHomes(){
@@ -2188,6 +2223,7 @@ function savingsHtml(){
   h += taxLifeHtml();                              // 🧾 v28 세금·건강보험 현황 (차량 할부 아래)
   h += propertyTaxHtml();                          // 🏠 v32 보유세 안내 & 예상액 (세금·건강보험 아래)
   h += jeonseGuardHtml();                          // 🛡️ v33 전세보증보험 & 계약갱신 (부동산 섹션)
+  h += jeonseLoanHtml();                           // 🏦 v35 전세자금대출 현황 (🛡️ 카드 바로 아래)
   h += mortgageHtml();                             // 🏠 v29 주택담보대출 현황 (세금·건강보험 아래)
   h += homeMarketHtml();                           // 🏠 v30 보유 부동산 평가 (시세 변동·평가손익·양도세)
   return h;
@@ -3215,6 +3251,192 @@ function jeonseGuardHtml(secCls){
     + '<div class="jg-note">🛡️ 보증료율 연 ' + (P.premiumRate * 100).toFixed(2) + '% · ' + P.premiumCycleDays + '게임일(=1년)마다 연 1회 일시 납부(일할 약 ' + won(q.premiumDaily) + ' 병기 · 이중 차감 0) · 가입 시 역전세/보증금 미반환 100% 보전 + 🧠 멘탈 방어 · 미가입 만기 이벤트 = 보증금 ' + Math.round(q.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + q.mentalPenalty + '. ⏳ 중도 퇴거 시: 비역전세·보증보험 유효 → <b>100% 즉시 반환</b> / 역전세 + 미가입 → <b>' + Math.round((1 - q.pendingRate) * 100) + '% 즉시 + ' + Math.round(q.pendingRate * 100) + '% 반환 대기</b>(' + q.pendingDays + '게임일 뒤 자동 회수 · 이자 없음 · 🧠 멘탈 −' + q.pendingMentalPenalty + '). 🔄 계약갱신은 ' + P.renewalCycleDays + '게임일(2년) 주기 · 갱신 청구권 1회 · 최대 +' + Math.round(P.renewalMaxRaise * 100) + '% 상한(추가 보증금은 현금→보증금 · 순자산 불변). 역전세 기준 = 현재 시세 × ' + Math.round(P.riskFactor * 100) + '% &lt; 전세 보증금.</div>'
     + '</div>';
   return h;
+}
+
+/* ============ 🏦 v35 전세자금대출 1단계 (보증금 80% LTV · 신용 연동 금리 · 퇴거 선순위 상환) ============
+   "전세 보증금도 빚으로 산다 — 퇴거하면 보증금에서 대출을 먼저 갚고 남은 돈만 손에 쥔다"
+   대상: 전세 거주 주택(stage === 'jeonse')만 · 자가 주담대(housing rec.loan/rec.mortgage)와 완전히 별도 관리(D.jeonseLoan · sr3d.jeonseLoan) → 이중 차감 0.
+   LTV 한도 = 보증금 × 80% (100원 단위 내림) · 신용 연동 연 3.6% / 4.2% / 5.5%
+   이자 = round100(잔액 × 연금리 ÷ 365 × 30게임일) · 30게임일마다 1회 자동 출금(멱등) · 현금 부족 시 연체(overdueCount++ · 신용 −10)
+   퇴거/해지: 즉시 반환액에서 jeonseLoan 잔액 선순위 자동 상환 → 남은 차액만 현금 입금(v34 pendingDeposit과 정합 · 순자산 항등식 유지) */
+function jeonseLoanDefaults(){
+  return {v:1, principal:0, rate:0, homeId:null, nextPayDay:0, overdueCount:0, totalInterestPaid:0};
+}
+function jeonseLoanOf(){ return G.jeonseLoan || (G.jeonseLoan = jeonseLoanDefaults()); }
+function jeonseLoanApr(sc){                       // 신용 연동 금리: 700↑ 3.6% / 500~699 4.2% / 500↓ 5.5%
+  const L = D.jeonseLoan; sc = (sc == null ? creditScore() : sc);
+  if(sc >= L.goodTier) return L.goodApr;
+  if(sc >= L.badTier) return L.baseApr;
+  return L.badApr;
+}
+function jeonseLoanTargetHome(){                  // 대상 주택 — 대출이 묶인 전세 계약이 살아 있으면 그 집, 아니면 현재 전세 거주 주택
+  const H = G.housing || {}, JL = jeonseLoanOf();
+  if(JL.principal > 0 && JL.homeId && H[JL.homeId] && H[JL.homeId].stage === 'jeonse') return JL.homeId;
+  return jeonseGuardHome();
+}
+function jeonseLoanLimit(deposit){ return Math.floor(Math.max(0, Number(deposit) || 0) * D.jeonseLoan.ltv / 100) * 100; }   // LTV 80% 한도 (100원 단위 내림)
+function jeonseLoanDailyInterest(principal, rate){ return Math.round(Math.max(0, Number(principal) || 0) * (Number(rate) || 0) / 365); }   // 일할 = 잔액 × 연금리 ÷ 365
+function jeonseLoanCycleInterest(principal, rate){ return r100(Math.max(0, Number(principal) || 0) * (Number(rate) || 0) / 365 * D.jeonseLoan.cycleDays); }   // 30게임일 이자 = round100(잔액 × 연금리 ÷ 365 × 30)
+function jeonseLoanQuote(){
+  const JL = jeonseLoanOf(), id = jeonseLoanTargetHome();
+  const rec = id ? (G.housing && G.housing[id]) : null, hm = id ? D.homes.find(x => x.id === id) : null;
+  const jrec = (rec && rec.stage === 'jeonse') ? rec : null;
+  const deposit = jrec ? Math.max(0, Math.round(jrec.deposit || 0)) : 0;
+  const limit = jeonseLoanLimit(deposit);
+  const principal = Math.max(0, Math.round(JL.principal || 0));
+  const active = principal > 0;
+  const room = jrec ? Math.max(0, limit - principal) : 0;
+  const rateNow = jeonseLoanApr();
+  const rate = active ? (JL.rate || rateNow) : rateNow;
+  const nextPayDay = active ? Math.max(0, Math.round(JL.nextPayDay || 0)) : 0;
+  return {homeId:id, name:hm ? hm.name : '', ic:hm ? hm.ic : '🏠', hasJeonse:!!jrec,
+    deposit:deposit, ltv:D.jeonseLoan.ltv, limit:limit, principal:principal, room:room, active:active,
+    rate:rate, rateNow:rateNow, credit:creditScore(),
+    dailyInterest:active ? jeonseLoanDailyInterest(principal, rate) : jeonseLoanDailyInterest(room, rateNow),
+    cycleInterest:active ? jeonseLoanCycleInterest(principal, rate) : 0,
+    nextPayDay:nextPayDay, dLeft:active ? Math.max(0, nextPayDay - G.day) : 0,
+    overdueCount:Math.max(0, Math.floor(JL.overdueCount || 0)), totalInterestPaid:Math.max(0, Math.round(JL.totalInterestPaid || 0)),
+    preset:Math.min(D.jeonseLoan.repayPreset, principal),
+    canBorrow:!!jrec && room > 0,
+    can100:active && Math.min(D.jeonseLoan.repayPreset, principal) > 0 && G.cash >= Math.min(D.jeonseLoan.repayPreset, principal),
+    canAll:active && G.cash >= principal};
+}
+/* 🏦 전세자금대출 실행 — LTV 80% 한도까지(보증금×80% − 잔액) · 현금 입금 + 대출 잔액 증가(순자산 불변) */
+function jeonseLoanBorrow(){
+  const JL = jeonseLoanOf(), q = jeonseLoanQuote(), L = D.jeonseLoan;
+  if(!q.hasJeonse){ toast('🏦 전세 거주 주택이 없어요 — 전세자금대출은 전세 입주 시에만 실행할 수 있어요', 'warn', 2600); SR.Audio.sfx('err'); return 0; }
+  if(!(q.room > 0)){ toast('🏦 전세자금대출 한도 소진 · LTV ' + Math.round(L.ltv * 100) + '% 한도 ' + U.won(q.limit) + ' (잔액 ' + U.won(q.principal) + ')', 'warn', 2600); SR.Audio.sfx('err'); return 0; }
+  const amt = q.room;
+  JL.principal = q.principal + amt;
+  JL.rate = jeonseLoanApr();
+  JL.homeId = q.homeId;
+  if(!(JL.nextPayDay > G.day)) JL.nextPayDay = G.day + L.cycleDays;   // 첫 이자 납부일 = 오늘 + 30게임일
+  G.cash += amt;
+  toast('🏦 <b>전세자금대출 실행</b> · ' + U.won(amt) + ' 입금<br><small>' + q.ic + ' ' + q.name + ' · 보증금 ' + U.won(q.deposit) + ' × LTV ' + Math.round(L.ltv * 100) + '% = 한도 ' + U.won(q.limit) + ' · 잔액 ' + U.won(JL.principal) + ' · 연 ' + (JL.rate * 100).toFixed(1) + '% (신용 ' + creditScore() + '점) · 첫 이자 Day ' + JL.nextPayDay + ' (' + U.won(jeonseLoanCycleInterest(JL.principal, JL.rate)) + ')</small>', 'gold', 4200);
+  SR.Audio.sfx('cash'); haptic(20);
+  saveProfile(); updateHUD(); refreshSavingsSheet(); refreshHousingSheet();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  return amt;
+}
+/* 🏦 중도 일부(mode '100' = 100만 프리셋) / 전액 상환 — 현금 → 대출 잔액 감소(순자산 불변 · 수수료 0) */
+function jeonseLoanRepay(mode){
+  const JL = jeonseLoanOf(), bal = Math.round(JL.principal || 0), L = D.jeonseLoan;
+  if(!(bal > 0)){ toast('🏦 상환할 전세자금대출이 없어요', null, 1800); return 0; }
+  const amt = mode === 'all' ? bal : Math.min(L.repayPreset, bal);
+  if(amt <= 0) return 0;
+  if(G.cash < amt){ toast('💸 상환 현금이 부족해요 · ' + U.won(amt - G.cash) + ' 부족<br><small>상환 ' + U.won(amt) + ' / 보유 현금 ' + U.won(G.cash) + '</small>', 'warn', 2600); SR.Audio.sfx('err'); return 0; }
+  G.cash -= amt;
+  JL.principal = Math.max(0, Math.round(bal - amt));
+  if(JL.principal <= 0){
+    JL.principal = 0; JL.homeId = null; JL.nextPayDay = 0; JL.rate = 0;
+    toast('🎉 <b>전세자금대출 완납!</b> <small>상환 ' + U.won(amt) + ' · 남은 잔액 ₩0 · 이제 보증금 100% 내 몫</small>', 'gold', 3400);
+    SR.Audio.sfx('complete'); haptic(25);
+  } else {
+    toast('🏦 전세자금대출 ' + (mode === 'all' ? '전액' : '중도') + '상환 ' + U.won(amt) + ' <small>남은 잔액 ' + U.won(JL.principal) + ' · 다음 이자 ' + U.won(jeonseLoanCycleInterest(JL.principal, JL.rate)) + '</small>', 'gold', 3200);
+    SR.Audio.sfx('cash'); haptic(15);
+  }
+  saveProfile(); updateHUD(); refreshSavingsSheet(); refreshHousingSheet();
+  if(G.sheetId === 'ledger') openLedger();
+  return amt;
+}
+/* 🏦 ⑩ 전세자금대출 이자 정산 — settleLedgerDay ⑨ 지연 보증금 회수 다음 순서(①~⑨ 유지).
+   30게임일마다 1회 이자 자동 출금(멱등 · 큰 날짜 점프에도 1회만 · 소급 0) · 현금 부족 시 가능한 만큼 출금 후 연체(overdueCount++ · 신용 −10은 settleLedgerDay) */
+function jeonseLoanSettle(newDay){
+  const JL = G.jeonseLoan; if(!JL) return null;
+  const bal = Math.round(JL.principal || 0);
+  if(!(bal > 0)) return null;
+  if(!(JL.nextPayDay > 0)) JL.nextPayDay = newDay + D.jeonseLoan.cycleDays;
+  if(newDay < JL.nextPayDay) return null;
+  const L = D.jeonseLoan, hm = JL.homeId ? D.homes.find(x => x.id === JL.homeId) : null;
+  const rate = JL.rate || jeonseLoanApr();
+  const interest = jeonseLoanCycleInterest(bal, rate);
+  const paid = Math.min(Math.max(0, Math.floor(G.cash)), interest);
+  G.cash -= paid;
+  JL.totalInterestPaid = Math.round((JL.totalInterestPaid || 0) + paid);
+  const missed = paid < interest;
+  if(missed) JL.overdueCount = Math.floor(JL.overdueCount || 0) + 1;
+  const due = JL.nextPayDay;
+  JL.nextPayDay = due + L.cycleDays;
+  while(JL.nextPayDay <= newDay) JL.nextPayDay += L.cycleDays;   // 큰 날짜 점프에도 1회만 청구(소급 0)
+  return {homeId:JL.homeId, homeName:(hm ? hm.name : ''), principal:bal, rate:rate, interest:interest, paid:paid,
+    missed:missed, overdueCount:JL.overdueCount || 0, dueDay:due, nextPayDay:JL.nextPayDay};
+}
+function jeonseLoanPayoffPreview(homeId, amount){  // 퇴거 시 선순위 상환될 전세자금대출 금액 (미리보기 · housingRefundAmount 공용)
+  const JL = G.jeonseLoan; if(!JL) return 0;
+  const bal = Math.max(0, Math.round(JL.principal || 0));
+  if(!(bal > 0)) return 0;
+  if(JL.homeId && JL.homeId !== homeId) return 0;
+  return Math.min(bal, Math.max(0, Math.round(Number(amount) || 0)));
+}
+function jeonseLoanRepayAtExit(homeId, immediate){   // 🏠 퇴거/해지 정산 — 즉시 반환액에서 대출 잔액 선순위 자동 상환 → 남은 차액만 현금 입금
+  const bal = Math.max(0, Math.round((G.jeonseLoan && G.jeonseLoan.principal) || 0));
+  const amt = Math.max(0, Math.round(Number(immediate) || 0));
+  if(!G.jeonseLoan || !(bal > 0) || (G.jeonseLoan.homeId && G.jeonseLoan.homeId !== homeId)) return {repaid:0, cashBack:amt, left:bal};
+  const JL = G.jeonseLoan;
+  const repaid = Math.min(bal, amt), cashBack = amt - repaid, left = bal - repaid;
+  JL.principal = left;
+  if(JL.homeId === homeId || !JL.homeId) JL.homeId = null;
+  if(left <= 0){ JL.principal = 0; JL.homeId = null; JL.nextPayDay = 0; JL.rate = 0; }
+  return {repaid:repaid, cashBack:cashBack, left:left};
+}
+/* 🏦 전세자금대출 현황 카드 — 예적금 탭 🛡️ 전세보증보험 & 계약갱신 카드 바로 아래 (신규 HUD 버튼 0) */
+function jeonseLoanHtml(secCls){
+  const won = U.won, L = D.jeonseLoan, q = jeonseLoanQuote();
+  let h = '<div class="' + (secCls || 'sec-title') + '">🏦 전세자금대출 현황</div>';
+  if(!q.active && !q.hasJeonse){
+    return h + '<div class="jl-card off"><div class="jl-off-tx">전세 거주 주택 없음</div>'
+      + '<div class="jl-note">전세자금대출은 <b>전세 거주(stage jeonse)</b>일 때만 실행돼요 — 보증금의 최대 ' + Math.round(L.ltv * 100) + '%(LTV) · 신용 연동 연 ' + (L.goodApr * 100).toFixed(1) + '%(신용 ' + L.goodTier + '↑) / ' + (L.baseApr * 100).toFixed(1) + '% / ' + (L.badApr * 100).toFixed(1) + '%(신용 ' + L.badTier + '↓). 지금 신용 ' + q.credit + '점 → 연 ' + (q.rateNow * 100).toFixed(1) + '%.</div></div>';
+  }
+  const pct = (q.hasJeonse && q.limit > 0) ? clamp(Math.round(q.principal / q.limit * 100), 0, 100) : 0;
+  const rateShown = q.active ? q.rate : q.rateNow;
+  h += '<div class="jl-card' + (q.active ? '' : ' off') + (q.overdueCount > 0 ? ' warn' : '') + '" data-jl-card="' + (q.homeId || '') + '">'
+    + '<div class="jl-top"><span class="jl-ic">🏦</span><b>' + (q.hasJeonse ? q.ic + ' ' + q.name : '전세 계약 종료 · 남은 대출') + '</b>'
+    + '<em>' + (q.active ? '연 ' + (rateShown * 100).toFixed(1) + '%' : '미실행 · 연 ' + (rateShown * 100).toFixed(1) + '%') + '</em></div>'
+    + (q.active
+        ? '<div class="jl-bal"><b>−' + won(q.principal) + '</b><small>' + (q.hasJeonse ? '/ 한도 ' + won(q.limit) + ' (보증금 ' + Math.round(L.ltv * 100) + '%) · 사용률 ' + pct + '%' : '/ 전세 계약 종료 · 남은 대출 잔액') + '</small></div>'
+          + (q.hasJeonse ? '<div class="jl-bar"><i style="width:' + pct + '%"></i></div>' : '')
+        : '<div class="jl-bal"><b>₩0</b><small>/ 전세 보증금 ' + won(q.deposit) + ' · LTV ' + Math.round(L.ltv * 100) + '% 한도 ' + won(q.limit) + '</small></div>')
+    + '<div class="jl-grid">'
+      + '<span>적용 금리 <b>연 ' + (rateShown * 100).toFixed(1) + '%</b></span>'
+      + '<span>신용 ' + q.credit + '점 → 연 ' + (q.rateNow * 100).toFixed(1) + '%</span>'
+      + (q.active
+          ? '<span>다음 이자 납부일 <b>Day ' + q.nextPayDay + ' (D-' + q.dLeft + ')</b></span>'
+            + '<span>이번 이자 <b>' + won(q.cycleInterest) + '</b> <small>(일 약 ' + won(q.dailyInterest) + ')</small></span>'
+            + '<span>누적 이자 <b>' + won(q.totalInterestPaid) + '</b></span>'
+            + '<span>연체 <b' + (q.overdueCount > 0 ? ' class="bad"' : '') + '>' + q.overdueCount + '회</b></span>'
+          : '<span>실행 가능 한도 <b>' + won(q.room) + '</b> <small>(보증금의 ' + Math.round(L.ltv * 100) + '%)</small></span>'
+            + '<span>첫 이자 예상 <b>' + won(jeonseLoanCycleInterest(q.room, q.rateNow)) + '</b> <small>(30게임일 · 일 약 ' + won(jeonseLoanDailyInterest(q.room, q.rateNow)) + ')</small></span>')
+    + '</div>'
+    + (q.hasJeonse
+        ? '<div class="jl-ops">'
+          + '<button class="jl-btn" type="button" data-jl-borrow="1"' + (!q.canBorrow ? ' disabled' : '') + '>' + (q.canBorrow ? '🏦 전세자금대출 실행 · 최대 ' + won(q.room) + ' <small>(보증금 ' + Math.round(L.ltv * 100) + '% LTV' + (q.active ? ' · 추가 실행' : '') + ')</small>' : '🏦 대출 한도 소진 · LTV ' + Math.round(L.ltv * 100) + '% ' + won(q.limit)) + '</button>'
+          + (q.active
+              ? '<button class="jl-btn ghost" type="button" data-jl-repay="100"' + (q.can100 ? '' : ' disabled') + '>' + (q.can100 ? '💸 100만 상환 · 잔액 ' + won(q.principal - q.preset) : '💸 100만 상환 불가 · ' + won(Math.max(0, q.preset - G.cash)) + ' 부족') + '</button>'
+                + '<button class="jl-btn ghost" type="button" data-jl-repay="all"' + (q.canAll ? '' : ' disabled') + '>' + (q.canAll ? '💸 전액 상환 · ' + won(q.principal) + ' 완납' : '💸 전액 상환 불가 · ' + won(Math.max(0, q.principal - G.cash)) + ' 부족') + '</button>'
+              : '')
+        + '</div>'
+        : (q.active
+            ? '<div class="jl-ops"><button class="jl-btn ghost" type="button" data-jl-repay="100"' + (q.can100 ? '' : ' disabled') + '>' + (q.can100 ? '💸 100만 상환 · 잔액 ' + won(q.principal - q.preset) : '💸 100만 상환 불가 · ' + won(Math.max(0, q.preset - G.cash)) + ' 부족') + '</button>'
+              + '<button class="jl-btn ghost" type="button" data-jl-repay="all"' + (q.canAll ? '' : ' disabled') + '>' + (q.canAll ? '💸 전액 상환 · ' + won(q.principal) + ' 완납' : '💸 전액 상환 불가 · ' + won(Math.max(0, q.principal - G.cash)) + ' 부족') + '</button></div>'
+            : ''))
+    + '<div class="jl-note">🏦 LTV ' + Math.round(L.ltv * 100) + '% = 보증금 × ' + Math.round(L.ltv * 100) + '% 한도(100원 단위 내림) · 신용 연동 연 ' + (L.goodApr * 100).toFixed(1) + '%(700↑) / ' + (L.baseApr * 100).toFixed(1) + '%(500~699) / ' + (L.badApr * 100).toFixed(1) + '%(500↓). '
+      + L.cycleDays + '게임일마다 이자(잔액 × 연금리 ÷ 365 × ' + L.cycleDays + '일 · 100원 반올림) 자동 출금 · 현금 부족 시 연체 + 신용 −' + L.penalty + '. 전세 퇴거/해지 시 <b>반환 보증금에서 대출 잔액 선순위 자동 상환</b> → 남은 차액만 현금 입금(수수료 0).</div>'
+    + '</div>';
+  return h;
+}
+/* 🏦 한빛부동산 · 내 집 전세 카드 인라인 — 전세자금대출 실행 / 중도·전액 상환 (44px 버튼) */
+function jeonseLoanInlineHtml(homeId){
+  const q = jeonseLoanQuote(); if(!q || q.homeId !== homeId || !q.hasJeonse) return '';
+  const won = U.won, L = D.jeonseLoan;
+  return '<div class="jl-inline' + (q.active ? '' : ' off') + '" data-jl-inline="' + homeId + '">'
+    + '<div class="jl-itop"><span>🏦 전세자금대출</span><b>' + (q.active ? won(q.principal) + ' · 연 ' + (q.rate * 100).toFixed(1) + '%' : '미실행 · 한도 ' + won(q.room)) + '</b></div>'
+    + (q.active
+        ? '<div class="jl-isub">' + (q.overdueCount > 0 ? '⚠️ 연체 ' + q.overdueCount + '회 · ' : '') + '다음 이자 Day ' + q.nextPayDay + ' (D-' + q.dLeft + ') · ' + won(q.cycleInterest) + ' · 퇴거 시 선순위 상환</div>'
+        : '<div class="jl-isub">보증금 ' + won(q.deposit) + ' × LTV ' + Math.round(L.ltv * 100) + '% = 최대 ' + won(q.room) + ' · 신용 ' + q.credit + '점 연 ' + (q.rateNow * 100).toFixed(1) + '%</div>')
+    + '<div class="jl-ibtn">'
+      + (q.canBorrow ? '<button class="jl-btn sm" type="button" data-jl-borrow="1">🏦 대출 실행 <small>' + won(q.room) + '</small></button>' : '')
+      + (q.active ? '<button class="jl-btn sm ghost" type="button" data-jl-repay="100"' + (q.can100 ? '' : ' disabled') + '>💸 100만 상환</button><button class="jl-btn sm ghost" type="button" data-jl-repay="all"' + (q.canAll ? '' : ' disabled') + '>💸 전액 상환</button>' : '')
+    + '</div></div>';
 }
 
 /* ============ 시트: 주식 ============ */
@@ -4694,6 +4916,13 @@ function settleLedgerDay(newDay){
   // ⏳ 🛡️ v34 지연 보증금 회수 — ⑨ 순서(⑧ 전세보증보험 다음) · pendingReturnDay 도달 시 pendingDeposit 전액 현금 입금 · 이중 입금 0
   const jpRes = jeonsePendingSettle(newDay);
   if(jpRes && G.started) toast('⏳ <b>지연 보증금 회수</b> · ' + U.won(jpRes.amt) + ' 전액 현금 입금<br><small>역전세 퇴거 미수금 · Day ' + jpRes.dueDay + ' 자동 회수 완료(이자 없음 · 순자산 불변)</small>', 'gold', 3800);
+  // 🏦 v35 전세자금대출 이자 — ⑩ 순서(⑨ 지연 보증금 회수 다음 · 30게임일마다 1회 자동 출금 · 현금 부족 시 연체 + 신용 −10)
+  const jlRes = jeonseLoanSettle(newDay);
+  const jlMiss = !!(jlRes && jlRes.missed);
+  if(jlRes && G.started){
+    if(jlRes.missed) toast('🏦 <b>전세자금대출 이자 연체</b> · 이자 ' + U.won(jlRes.interest) + ' 중 ' + U.won(jlRes.paid) + ' 출금<br><small>잔액 ' + U.won(jlRes.principal) + ' · 연 ' + (jlRes.rate * 100).toFixed(1) + '% · 현금 부족 ' + U.won(jlRes.interest - jlRes.paid) + ' · 연체 ' + jlRes.overdueCount + '회 · 💳 신용 −' + D.jeonseLoan.penalty + '</small>', 'warn', 4200);
+    else toast('🏦 <b>전세자금대출 이자 ' + U.won(jlRes.interest) + ' 자동 출금</b><br><small>잔액 ' + U.won(jlRes.principal) + ' · 연 ' + (jlRes.rate * 100).toFixed(1) + '% 일할 · 다음 이자 Day ' + jlRes.nextPayDay + '</small>', 'gold', 3300);
+  }
   // 💳 v24/v25/v26/v28 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 건강보험 미납 −10 · 종합소득세 미납 −15 · 재산세 미납 −10 · 무연체·무마통 정상 정산 +2 (상한 850)
   let creditDelta = 0; const why = [];
   if(shortfall > 0){
@@ -4731,7 +4960,12 @@ function settleLedgerDay(newDay){
     creditDelta += creditAddScore(-D.propertyTax.penalty);
     why.push('propDelinq');
   }
-  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && !mortMiss && !propMiss && CR.overdraft === 0){
+  if(jlMiss){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta += creditAddScore(-D.jeonseLoan.penalty);
+    why.push('jeonseLoanDelinq');
+  }
+  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && !mortMiss && !propMiss && !jlMiss && CR.overdraft === 0){
     if(CR.score < D.credit.recoverCap){
       const d = creditAddScore(Math.min(D.credit.delta.cleanDay, D.credit.recoverCap - CR.score));
       creditDelta += d;
@@ -4740,7 +4974,7 @@ function settleLedgerDay(newDay){
   }
   // 💳 v25 무연체 신용 회복 루틴 — newDay에 연체가 없으면 cleanStreakDays++, 30일 달성 시 0으로 리셋 + 신용 +10 (상한 850 · 절대 클램프 1000)
   let cardCleanBonus = 0;
-  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss || mortMiss || propMiss){
+  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss || mortMiss || propMiss || jlMiss){
     CD.cleanStreakDays = 0;
   } else {
     CD.cleanStreakDays = (CD.cleanStreakDays || 0) + 1;
@@ -4755,7 +4989,8 @@ function settleLedgerDay(newDay){
     }
   }
   const creditWhy = why.join('+');
-  const recCost = tot.cost + mortInt;              // 🏠 v29 주담대 이자 = 그날 비용(원금 상환은 빚 깊기 · 이중 차감 0)
+  const jlInt = jlRes ? (jlRes.paid || 0) : 0;     // 🏦 v35 전세자금대출 이자 = 그날 비용(실제 출금액 · 원금 상환은 빚 깊기)
+  const recCost = tot.cost + mortInt + jlInt;      // 🏠 v29 주담대 이자 + 🏦 v35 전세자금대출 이자 = 그날 비용(원금 상환은 빚 깊기 · 이중 차감 0)
   const recNet = tot.gross - recCost;
   const rec = { day:L.day, gross:tot.gross,
     base:t.base, distPay:t.distPay, longPay:t.longPay, superPay:t.superPay, cakePay:t.cakePay, zonePay:t.zonePay || 0,
@@ -4787,6 +5022,9 @@ function settleLedgerDay(newDay){
     jeonseGuardHome:(jgRes ? jgRes.home : ''), jeonseGuardFee:(jgRes ? jgRes.fee : 0), jeonseGuardFeePaid:(jgRes ? jgRes.feePaid : 0), jeonseGuardFeeLapsed:!!(jgRes && jgRes.feeLapsed),
     jeonseGuardRisk:!!(jgRes && jgRes.risk), jeonseGuardProtected:!!(jgRes && jgRes.protected), jeonseGuardLoss:(jgRes ? jgRes.loss : 0), jeonseGuardMental:(jgRes ? jgRes.mental : 0),
     jeonseGuardOwnerOccupy:!!(jgRes && jgRes.ownerOccupy), jeonsePendingRecovered:(jpRes ? jpRes.amt : 0), jeonsePendingDueDay:(jpRes ? jpRes.dueDay : 0),
+    jeonseLoanHome:(jlRes ? jlRes.homeName : ''), jeonseLoanInterest:(jlRes ? jlRes.interest : 0), jeonseLoanPaid:(jlRes ? jlRes.paid : 0),
+    jeonseLoanMiss:jlMiss, jeonseLoanOverdue:(jlRes ? jlRes.overdueCount : (G.jeonseLoan ? (G.jeonseLoan.overdueCount || 0) : 0)),
+    jeonseLoanLeft:(G.jeonseLoan ? Math.round(G.jeonseLoan.principal || 0) : 0), jeonseLoanRate:(jlRes ? jlRes.rate : 0),
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -4835,8 +5073,9 @@ function ledgerSettleToast(rec){
   if((rec.jeonseGuardLoss || 0) > 0) s += '<br><small>⚠️ 역전세 보증금 미반환 ' + U.won(rec.jeonseGuardLoss) + ' 지연 · 🧠 멘탈 −' + (rec.jeonseGuardMental || D.jeonseGuard.mentalPenalty) + ' (보증보험 미가입)</small>';
   if(rec.jeonseGuardOwnerOccupy) s += '<br><small>🏠 집주인 실거주 통보 — 갱신 청구권 사용 완료 · ' + D.jeonseGuard.ownerOccupyBadge + '</small>';
   if((rec.jeonsePendingRecovered || 0) > 0) s += '<br><small>⏳ 지연 보증금 회수 +' + U.won(rec.jeonsePendingRecovered) + ' 전액 현금 입금 (역전세 퇴거 미수금 · 이자 없음)</small>';
+  if((rec.jeonseLoanInterest || 0) > 0) s += '<br><small>🏦 전세자금대출 이자 ' + U.won(rec.jeonseLoanInterest) + ' → 자동 출금 ' + U.won(rec.jeonseLoanPaid || 0) + (rec.jeonseLoanMiss ? ' · 연체 ' + (rec.jeonseLoanOverdue || 0) + '회 (신용 −' + D.jeonseLoan.penalty + ')' : ((rec.jeonseLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(rec.jeonseLoanLeft) : ' 완납')) + '</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
-    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납'}[k] || k)).join(' · ') : '') + '</small>';
+    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납', jeonseLoanDelinq:'전세자금대출 연체'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
 }
 /* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
@@ -5095,6 +5334,15 @@ function openLedger(){
           + '<div class="lg-ct-sub">역전세 퇴거 미수금 · Day ' + prd + ' (D-' + pdl + ') 정산 때 자동 회수 → 현금 입금(이자 없음) · 미수 채권이라 순자산에 포함</div></div>';
       }
     }
+    // 🏦 v35 전세자금대출 1줄 — 잔액 > 0일 때만 (30일 주기 이자 · 퇴거 선순위 상환)
+    {
+      const JLl = G.jeonseLoan, jlBal = JLl ? Math.max(0, Math.round(JLl.principal || 0)) : 0;
+      if(jlBal > 0){
+        const jlr = JLl.rate || jeonseLoanApr(), jlP = JLl.nextPayDay || 0, jlD = Math.max(0, jlP - G.day);
+        h += '<div class="lg-tx' + ((JLl.overdueCount || 0) > 0 ? ' warn' : '') + '"><div class="lg-ct-top"><span>🏦 전세자금대출</span><b>−' + U.won(jlBal) + '</b></div>'
+          + '<div class="lg-ct-sub">연 ' + (jlr * 100).toFixed(1) + '% · 이자 납부일 Day ' + jlP + ' (D-' + jlD + ') · 이번 이자 ' + U.won(jeonseLoanCycleInterest(jlBal, jlr)) + ' (일 약 ' + U.won(jeonseLoanDailyInterest(jlBal, jlr)) + ')' + ((JLl.overdueCount || 0) > 0 ? ' · ⚠️ 연체 ' + JLl.overdueCount + '회' : '') + ' · 30게임일마다 자동 출금 · 전세 퇴거 시 반환 보증금에서 선순위 상환</div></div>';
+      }
+    }
     if(unpaidTaxDebt() > 0) h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>⚠️ 미납 세금·건보</span><b>' + U.won(unpaidTaxDebt()) + '</b></div><div class="lg-ct-sub">미납 건강보험 ' + U.won(TLl.unpaidNhi || 0) + ' · 미납 종합소득세 ' + U.won(TLl.unpaidTax || 0) + ' · 미납 재산세 ' + U.won(TLl.unpaidProp || 0) + ' — 예적금 탭 세금·건강보험 현황에서 납부</div></div>';
   }
   h += '<div class="lg-cashdue"><span>정산 때 현금으로 나갈 돈</span><b>' + U.won(tot.cashDue) + '</b></div>';
@@ -5144,7 +5392,7 @@ function openLedger(){
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
     h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
       + (nwp.pendingDeposit ? ' · ⏳ 반환 대기 보증금 +' + U.won(nwp.pendingDeposit) : '')
-      + ' · 자가 시세 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
+      + ' · 자가 시세 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.jeonseLoan ? ' · 🏦 전세자금대출 −' + U.won(nwp.jeonseLoan) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
       const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
@@ -5177,7 +5425,7 @@ function openLedger(){
       + ((last.cardBill || 0) > 0 ? row('💳 카드 청구서 (자동 출금)', U.won(last.cardPaid || 0) + ((last.cardUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.cardUnpaid) : ' 완납'), 'sub') : '')
       + ((last.autoLoanDue || 0) > 0 ? row('🚗 차 할부 (자동 출금)', U.won(last.autoLoanPaid || 0) + (last.autoLoanMiss ? ' · 연체 ' + (last.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss : ((last.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.autoLoanLeft) : ' 완납')), 'sub') : '')
       + (last.autoLoanRepo ? row('🚗 차 할부 차량 압류·회수', '연체 ' + D.vehicleLoan.repoMiss + '회 · 스쿠터 복귀', 'minus sub') : '')
-      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
+      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납', jeonseLoanDelinq:'전세자금대출 연체'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.carTax || 0) > 0 ? row('🚗 자동차세', U.won(last.carTax), 'sub') : '')
@@ -5194,6 +5442,8 @@ function openLedger(){
       + (last.jeonseGuardProtected ? row('🛡️ 전세보증보험 보전', '역전세 위험 · 보증금 100% 보전 · 🧠 멘탈 방어' + (last.jeonseGuardHome ? ' · ' + last.jeonseGuardHome : ''), 'sub') : '')
       + ((last.jeonseGuardLoss || 0) > 0 ? row('⚠️ 역전세 보증금 미반환 지연', U.won(last.jeonseGuardLoss) + ' · 🧠 멘탈 −' + (last.jeonseGuardMental || D.jeonseGuard.mentalPenalty), 'minus sub') : '')
       + ((last.jeonsePendingRecovered || 0) > 0 ? row('⏳ 지연 보증금 회수', '+' + U.won(last.jeonsePendingRecovered) + ' 전액 현금 입금 (이자 없음)', 'sub') : '')
+      + ((last.jeonseLoanInterest || 0) > 0 ? row('🏦 전세자금대출 이자 (30일 자동 출금)', U.won(last.jeonseLoanPaid || 0) + (last.jeonseLoanMiss ? ' · 연체 ' + (last.jeonseLoanOverdue || 0) + '회' : ((last.jeonseLoanLeft || 0) > 0 ? ' · 잔액 ' + U.won(last.jeonseLoanLeft) : ' 완납')), last.jeonseLoanMiss ? 'minus sub' : 'sub') : '')
+      + ((last.jeonseLoanInterest || 0) > 0 ? '<div class="lg-hnote">전세자금대출 이자 = 잔액 × 연 ' + ((last.jeonseLoanRate || 0) * 100).toFixed(1) + '% ÷ 365 × 30게임일 (일할 · 100원 반올림 · 이자만 비용 · 원금 상환은 대출 잔액 차감)</div>' : '')
       + (last.jeonseGuardOwnerOccupy ? row('🏠 집주인 실거주 통보', D.jeonseGuard.ownerOccupyBadge + ' · 갱신 청구권 사용 완료', 'sub') : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
@@ -5201,7 +5451,7 @@ function openLedger(){
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요. 🏠 보유세(재산세)는 자가 소유 주택만 ' + D.propertyTax.cycleDays + '일마다(연 1회) 부과되고(전세·월세는 0원), 과세표준 = 현재 시세 × 공정시장가액비율 ' + Math.round(D.propertyTax.fairRatio * 100) + '%(1주택 특례 ' + Math.round(D.propertyTax.fairRatioSingle * 100) + '%) · 누진 0.10~0.40% + 도시지역분 0.14% + 지방교육세(본세 20%)를 합친 총액 1회만 차감돼요(부족 시 미납 이월 + 신용 −' + D.propertyTax.penalty + '). 🛡️ 전세보증보험(가상 HUG형)은 전세 거주 주택만 보증료율 연 ' + (D.jeonseGuard.premiumRate * 100).toFixed(2) + '%(365게임일마다 1회 일시 납부 · 이중 차감 0)이고, 가입 중이면 역전세/보증금 미반환 만기 이벤트에서 보증금 100% 보전 + 🧠 멘탈 방어, 미가입이면 보증금 ' + Math.round(D.jeonseGuard.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + D.jeonseGuard.mentalPenalty + '예요. 🔄 계약갱신은 ' + D.jeonseGuard.renewalCycleDays + '게임일(2년) 주기 · 갱신 청구권 1회 · 최대 +' + Math.round(D.jeonseGuard.renewalMaxRaise * 100) + '% 보증금 상한이고, 역전세 기준은 현재 시세 × ' + Math.round(D.jeonseGuard.riskFactor * 100) + '% < 전세 보증금이에요. ⏳ 전세 중도 퇴거·이사 시: 비역전세이거나 보증보험 유효면 <b>100% 즉시 반환</b>, 역전세 + 보증보험 미가입이면 <b>' + Math.round((1 - D.jeonseGuard.pendingRate) * 100) + '% 즉시 + ' + Math.round(D.jeonseGuard.pendingRate * 100) + '% 반환 대기</b>(' + D.jeonseGuard.pendingDays + '게임일 뒤 자동 회수 · 이자 없음 · 🧠 멘탈 −' + D.jeonseGuard.pendingMentalPenalty + ' · 반환 대기 보증금은 순자산에 채권으로 포함)예요. 🏠 집주인 실거주 통보(갱신 청구권 사용 완료 후 재계약 시점)가 오면 이사/매수를 준비하세요.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요. 🏠 보유세(재산세)는 자가 소유 주택만 ' + D.propertyTax.cycleDays + '일마다(연 1회) 부과되고(전세·월세는 0원), 과세표준 = 현재 시세 × 공정시장가액비율 ' + Math.round(D.propertyTax.fairRatio * 100) + '%(1주택 특례 ' + Math.round(D.propertyTax.fairRatioSingle * 100) + '%) · 누진 0.10~0.40% + 도시지역분 0.14% + 지방교육세(본세 20%)를 합친 총액 1회만 차감돼요(부족 시 미납 이월 + 신용 −' + D.propertyTax.penalty + '). 🛡️ 전세보증보험(가상 HUG형)은 전세 거주 주택만 보증료율 연 ' + (D.jeonseGuard.premiumRate * 100).toFixed(2) + '%(365게임일마다 1회 일시 납부 · 이중 차감 0)이고, 가입 중이면 역전세/보증금 미반환 만기 이벤트에서 보증금 100% 보전 + 🧠 멘탈 방어, 미가입이면 보증금 ' + Math.round(D.jeonseGuard.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + D.jeonseGuard.mentalPenalty + '예요. 🔄 계약갱신은 ' + D.jeonseGuard.renewalCycleDays + '게임일(2년) 주기 · 갱신 청구권 1회 · 최대 +' + Math.round(D.jeonseGuard.renewalMaxRaise * 100) + '% 보증금 상한이고, 역전세 기준은 현재 시세 × ' + Math.round(D.jeonseGuard.riskFactor * 100) + '% < 전세 보증금이에요. ⏳ 전세 중도 퇴거·이사 시: 비역전세이거나 보증보험 유효면 <b>100% 즉시 반환</b>, 역전세 + 보증보험 미가입이면 <b>' + Math.round((1 - D.jeonseGuard.pendingRate) * 100) + '% 즉시 + ' + Math.round(D.jeonseGuard.pendingRate * 100) + '% 반환 대기</b>(' + D.jeonseGuard.pendingDays + '게임일 뒤 자동 회수 · 이자 없음 · 🧠 멘탈 −' + D.jeonseGuard.pendingMentalPenalty + ' · 반환 대기 보증금은 순자산에 채권으로 포함)예요. 🏠 집주인 실거주 통보(갱신 청구권 사용 완료 후 재계약 시점)가 오면 이사/매수를 준비하세요. 🏦 전세자금대출은 전세 보증금의 최대 ' + Math.round(D.jeonseLoan.ltv * 100) + '%(LTV · 100원 단위 내림)까지 실행(신용 연동 연 ' + (D.jeonseLoan.goodApr * 100).toFixed(1) + '%/700↑ · ' + (D.jeonseLoan.baseApr * 100).toFixed(1) + '% · ' + (D.jeonseLoan.badApr * 100).toFixed(1) + '%/500↓)되고, ' + D.jeonseLoan.cycleDays + '게임일마다 이자(잔액 × 연금리 ÷ 365 × ' + D.jeonseLoan.cycleDays + '일 · 100원 반올림)가 자동 출금(현금 부족 시 연체 · 신용 −' + D.jeonseLoan.penalty + ')되며, 전세 퇴거 시 즉시 반환 보증금에서 대출 잔액이 <b>선순위로 자동 상환</b>돼 남은 차액만 현금 입금돼요. 전세자금대출 잔액은 순자산에서 빚으로 차감돼요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -6425,6 +6675,9 @@ function setupUI(){
     const jgi = t.closest('[data-jg-insure]'); if(jgi){ if(jgi.dataset.jgInsure === 'on') jeonseGuardJoin(); else jeonseGuardCancel(); return; }
     const jgr = t.closest('[data-jg-renew]'); if(jgr){ jeonseGuardRenew(); return; }
     const jgm = t.closest('[data-jg-move]'); if(jgm){ SR.Audio.sfx('tap'); openHomes(); return; }
+    // 🏦 v35 전세자금대출 실행 · 중도/전액 상환
+    const jlb = t.closest('[data-jl-borrow]'); if(jlb){ jeonseLoanBorrow(); return; }
+    const jlr = t.closest('[data-jl-repay]'); if(jlr){ jeonseLoanRepay(jlr.dataset.jlRepay === 'all' ? 'all' : '100'); return; }
     const vln = t.closest('[data-veh-loan]'); if(vln){ const lp = String(vln.dataset.vehLoan).split(':'); buyVehicleLoan(lp[0], parseInt(lp[1], 10)); return; }
     // 🔁 v27 중고차 매각 (2단계 인라인 확인 — 첫 탭: 확인 표시, 두 번째 탭: 매각 실행)
     const vsl = t.closest('[data-veh-sell]'); if(vsl){
@@ -7448,6 +7701,7 @@ function boot(){
     taxLifeDefaults:taxLifeDefaults, taxOf:taxOf, taxWithhold:taxWithhold, taxNetAssets:taxNetAssets, nhiAmount:nhiAmount, nhiPreview:nhiPreview, incomeTaxGross:incomeTaxGross, incomeTaxPreview:incomeTaxPreview, unpaidTaxDebt:unpaidTaxDebt, taxWithholdDelivery:taxWithholdDelivery, nhiSettle:nhiSettle, incomeTaxSettle:incomeTaxSettle, payUnpaidTax:payUnpaidTax, taxLifeHtml:taxLifeHtml,
     propertyTaxDefaults:propertyTaxDefaults, propertyTaxOf:propertyTaxOf, propertyTaxOwnedIds:propertyTaxOwnedIds, propertyTaxBase:propertyTaxBase, propertyTaxQuote:propertyTaxQuote, propertyTaxPreview:propertyTaxPreview, propertyTaxSettle:propertyTaxSettle, propertyTaxHtml:propertyTaxHtml,
     jeonseGuardDefaults:jeonseGuardDefaults, jeonseGuardOf:jeonseGuardOf, jeonseGuardHome:jeonseGuardHome, jeonseGuardPremium:jeonseGuardPremium, jeonseGuardQuote:jeonseGuardQuote, jeonseGuardJoin:jeonseGuardJoin, jeonseGuardCancel:jeonseGuardCancel, jeonseGuardRenew:jeonseGuardRenew, jeonseGuardSettle:jeonseGuardSettle, jeonseGuardHtml:jeonseGuardHtml, jeonseGuardReset:jeonseGuardReset, jeonseGuardStartContract:jeonseGuardStartContract, jeonseGuardOnHousingChange:jeonseGuardOnHousingChange, jeonseExitSplit:jeonseExitSplit, jeonsePendingSettle:jeonsePendingSettle, jeonsePendingHtml:jeonsePendingHtml,
+    jeonseLoanDefaults:jeonseLoanDefaults, jeonseLoanOf:jeonseLoanOf, jeonseLoanApr:jeonseLoanApr, jeonseLoanTargetHome:jeonseLoanTargetHome, jeonseLoanLimit:jeonseLoanLimit, jeonseLoanDailyInterest:jeonseLoanDailyInterest, jeonseLoanCycleInterest:jeonseLoanCycleInterest, jeonseLoanQuote:jeonseLoanQuote, jeonseLoanBorrow:jeonseLoanBorrow, jeonseLoanRepay:jeonseLoanRepay, jeonseLoanSettle:jeonseLoanSettle, jeonseLoanPayoffPreview:jeonseLoanPayoffPreview, jeonseLoanRepayAtExit:jeonseLoanRepayAtExit, jeonseLoanHtml:jeonseLoanHtml, jeonseLoanInlineHtml:jeonseLoanInlineHtml,
     mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
     homeMarketDefaults:homeMarketDefaults, homeMarketEligible:homeMarketEligible, homeMarketIndex:homeMarketIndex, homeMarketValue:homeMarketValue, homeBoughtPrice:homeBoughtPrice, homeMarketDelta:homeMarketDelta, homeMarketBias:homeMarketBias, homeMarketTick:homeMarketTick, homeSaleQuote:homeSaleQuote, homeMarketHtml:homeMarketHtml, homeCardMarketHtml:homeCardMarketHtml, homeMarketChgText:homeMarketChgText,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
