@@ -8004,8 +8004,10 @@ function updateInterior(dt, t){
     const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
     const yaw = Math.atan2(vx, vz);
     G.char.yaw = U.dampAngle(G.char.yaw, yaw, 12, dt);
-    G.char.x = clamp(G.char.x + vx*speed*mag*dt, a.bounds.x1, a.bounds.x2);
-    G.char.z = clamp(G.char.z + vz*speed*mag*dt, a.bounds.z1, a.bounds.z2);
+    // v48 — 실내 장애물 충돌: 방 경계 클램프 + 원/회전 박스 충돌체(반경 0.30m push-out 슬라이딩)
+    const nx = G.char.x + vx*speed*mag*dt, nz = G.char.z + vz*speed*mag*dt;
+    const cres = I.resolve ? I.resolve(a, nx, nz, I.COL_R) : {x:clamp(nx, a.bounds.x1, a.bounds.x2), z:clamp(nz, a.bounds.z1, a.bounds.z2)};
+    G.char.x = cres.x; G.char.z = cres.z;
   }
   charG.position.set(G.char.x, 0, G.char.z);
   charG.rotation.y = G.char.yaw;
