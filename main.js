@@ -32,7 +32,7 @@ const G = SR.G = {
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
-  charMoving:false, charSprint:0, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
+  charMoving:false, charSprint:0, sprintLock:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, housingTerm:240, refundArm:null, life:null, event:null, jgMovePkg:'', jgMoveLockUntil:0,   // 🏠 v40 이사 패키지 선택(임시) · 중복 실행 락
   moveChecklist:null, mcLockUntil:0,   // 📋 v45 입주 체크리스트(전입신고·확정일자·하자 사진·공과금 명의) · 확정일자 ₩600 중복 차감 락
   savings:null, stocksTab:'stocks', savingsArm:false, credit:null, autoloan:null, carLife:null, resaleArm:null,
@@ -1010,13 +1010,19 @@ function updateHUD(){
   if(G.mode === 'interior') layoutModePill();   // v38.1 — 현금/다이아 표기 폭이 바뀌면 배너 폭도 따라 갱신
   hudEls.hunger.style.width = clamp(G.hunger,0,100) + '%';
   hudEls.energy.style.width = clamp(G.energy,0,100) + '%';
+  /* v47 — 🏃 달리기 피로 시각 피드백: 달리기 중 기력 바 앰버 호흡 펄스 · 숨참(잠금) 중 붉은 펄스 + 버프 스트립 미니 뱃지(신규 HUD 버튼 0) */
+  const runNow = !!G.charSprint && !G.sprintLock && (G.mode === 'foot' || G.mode === 'interior');
+  if(hudEls.energy.classList.contains('running') !== runNow) hudEls.energy.classList.toggle('running', runNow);
+  if(hudEls.energy.classList.contains('exhausted') !== !!G.sprintLock) hudEls.energy.classList.toggle('exhausted', !!G.sprintLock);
   // buffs
   let bh = '';
+  if(G.sprintLock) bh += '<div class="buff breath">😮‍💨 숨참 · 숨 고르는 중</div>';
+  else if(runNow) bh += '<div class="buff run">🏃 전력질주</div>';
   if(G.buffs.cine > 0) bh += '<div class="buff">🍿 영화 버프 ' + U.mmss(G.buffs.cine) + ' · 속도+10%</div>';
   if(G.buffs.rest > 0) bh += '<div class="buff">🌅 휴식 버프 ' + U.mmss(G.buffs.rest) + ' · 속도+5%</div>';
   if(G.buffs.meal > 0) bh += '<div class="buff">🍜 포만감 버프 ' + U.mmss(G.buffs.meal) + ' · 기력 소모↓</div>';
   if(G.buffs.date > 0) bh += '<div class="buff">💖 설렘 버프 ' + U.mmss(G.buffs.date) + ' · 기력 소모 −20%</div>';
-  const bkey = Math.ceil(G.buffs.cine) + '|' + Math.ceil(G.buffs.rest) + '|' + Math.ceil(G.buffs.meal||0) + '|' + Math.ceil(G.buffs.date||0);
+  const bkey = Math.ceil(G.buffs.cine) + '|' + Math.ceil(G.buffs.rest) + '|' + Math.ceil(G.buffs.meal||0) + '|' + Math.ceil(G.buffs.date||0) + '|' + (G.sprintLock ? 'x' : (runNow ? 'r' : ''));
   if(hudEls.buffs.dataset.k !== bkey){ hudEls.buffs.innerHTML = bh; hudEls.buffs.dataset.k = bkey; }
   // 네비 안내 칩 (도시 화면에서 항상 표시)
   if(G.mode !== 'interior'){
@@ -7828,17 +7834,45 @@ function updateFlight(dt, t){
 
 /* ============ 도보 (도시) ============ */
 /* v44 — 달리기(Running) 자연 진입: 메인 HUD 3버튼 불변 · 조이스틱을 끝까지 밀어 0.35s↑ 유지하거나 PC Shift 키를 누르면 달리기
-   · 속도 ×1.35 (도보 3.5 → 4.725m/s · 실내 3.3 → 4.455m/s ≥ AV3_RUN_SPEED 4.2 → Running 클립) · 기력 소모는 약간만 (+0.085/s)
-   · 키보드 WASD 만으로는 달리지 않음(Shift 필요) — 기존 도보 QA·조작감 유지 */
+   · 속도 ×1.35 (도보 3.5 → 4.725m/s · 실내 3.3 → 4.455m/s ≥ AV3_RUN_SPEED 4.2 → Running 클립)
+   · 키보드 WASD 만으로는 달리지 않음(Shift 필요) — 기존 도보 QA·조작감 유지
+   v47 — 달리기 피로·숨참 체감: Running 중에만 기력 소모(D.stamina.drain/s) · 기력 ≤ exhaustAt → 강제 Walking + 숨참 잠금
+     · 잠금은 recoverAt 이상 회복해야 해제(히스테리시스 · 깜빡임 0) · 잠금 중 걷기/휴식으로 숨 고르기 회복 */
 const SPRINT_MAG = 0.90, SPRINT_HOLD = 0.35, SPRINT_MUL = 1.35;
 const sprintS = { hold:0, on:false };
+let sprintHintTs = -99, sprintHintArmed = true;
+function engageSprintLock(){
+  if(G.sprintLock) return;
+  G.sprintLock = true; sprintS.on = false; G.charSprint = 0;
+  sprintHintTs = nowT; sprintHintArmed = false;   // 방금 잠긴 트리거 입력으로는 재시도 안내를 바로 띄우지 않는다
+  toast('😮‍💨 <b>헉헉… 숨이 차요.</b> 잠깐 걸으며 숨 고르기!<br><small>걷거나 제자리에서 숨 고르기 · 아메리카노(+22)·힐링 스팟(+15)으로도 회복</small>', 'warn', 3000);
+  updateHUD();
+}
+function releaseSprintLock(){
+  if(!G.sprintLock) return;
+  G.sprintLock = false; sprintHintArmed = true;
+  toast('😮‍💨 <b>숨 고르기 완료</b> — 이제 다시 달릴 수 있어요', 'good', 1900);
+  updateHUD();
+}
 function footSprintMul(dt, moving){
-  if(!moving){ sprintS.hold = 0; sprintS.on = false; G.charSprint = 0; return 1; }
+  if(!moving){ sprintS.hold = 0; sprintS.on = false; G.charSprint = 0; if(G.sprintLock) sprintHintArmed = true; return 1; }
+  const ST = D.stamina;
   const k = input.keys || {};
   const shift = !!(k.ShiftLeft || k.ShiftRight);
   const joyFull = Math.hypot(input.jx || 0, input.jy || 0) >= SPRINT_MAG;   // 터치 조이스틱을 끝까지 민 상태
+  // v47 — 숨참 잠금(히스테리시스): 기력이 회복 임계치(recoverAt) 이상이 될 때까지 Running 재진입 금지
+  if(G.sprintLock){
+    sprintS.hold = 0; sprintS.on = false; G.charSprint = 0;
+    const pressing = shift || joyFull;
+    if(!pressing) sprintHintArmed = true;
+    else if(sprintHintArmed && nowT - sprintHintTs > ST.hintCool){ sprintHintArmed = false; sprintHintTs = nowT; toast('😮‍💨 아직 숨이 차요 · ⚡ 기력 ' + Math.ceil(ST.recoverAt) + '% 넘으면 다시 달릴 수 있어요', null, 1600); }
+    if(G.energy >= ST.recoverAt) releaseSprintLock();
+    return 1;
+  }
   if(shift || joyFull) sprintS.hold += dt; else sprintS.hold = 0;
-  sprintS.on = shift || sprintS.hold >= SPRINT_HOLD;
+  const want = shift || sprintS.hold >= SPRINT_HOLD;
+  if(want && G.energy <= ST.exhaustAt){ engageSprintLock(); return 1; }   // v47 — 기력 바닥이면 달리기 시작 불가 → 숨참 잠금
+  sprintS.on = want;
   G.charSprint = sprintS.on ? 1 : 0;
   return sprintS.on ? SPRINT_MUL : 1;
 }
@@ -7914,6 +7948,7 @@ function updateInterior(dt, t){
     const prog = clamp(I.film.t / I.film.dur, 0, 1);
     $('filmProg').style.width = (prog*100).toFixed(1) + '%';
     charG.visible = false;
+    G.charMoving = false;   // v47 — 영화 관람 중 = 제자리 휴식(숨참 회복 판정)
     // 좌석에 앉아 스크린을 바라보는 시점 (계단식 좌석 사이 통로 위)
     camInt.position.set(0, 2.05, 4.4);
     camInt.lookAt(0, 3.0, -a.d/2 + 0.3);
@@ -7924,6 +7959,7 @@ function updateInterior(dt, t){
   }
   // 식당 테이블 착석 → 종업원 서빙 → 식사 연출
   if(G.dining && a.type === 'restaurant'){
+    G.charMoving = false;   // v47 — 식사 착석 중 = 제자리 휴식
     updateDining(dt, t, a);
     I.update(dt, t, nowT);
     updateInteriorPrompt(false);
@@ -7945,6 +7981,7 @@ function updateInterior(dt, t){
       charG.rotation.y = G.char.yaw; charG.visible = true;
       A.animateChar(charG, dt, 0, t);
       updateCharAvatar(dt, t, false, false);
+      G.charMoving = false;   // v47 — 거울 뷰 = 제자리
       camInt.position.set(icam.x, icam.y, icam.z);
       camInt.lookAt(G.char.x, 1.58, G.char.z);
       // 벽에 막혀 카메라가 가까워지면 FOV를 넓혀 구도를 일정하게 유지
@@ -7961,6 +7998,7 @@ function updateInterior(dt, t){
   const right = {x:-fwd.z, z:fwd.x};
   let vx = fwd.x*ax.y + right.x*ax.x, vz = fwd.z*ax.y + right.z*ax.x;
   const moving = mag > 0.08 && !G.fading;
+  G.charMoving = moving;   // v47 — 숨참 잠금 중 걷기(restWalk)/제자리(restIdle) 회복 판정
   const speed = 3.3 * (G.buffs.rest > 0 ? 1.05 : 1) * footSprintMul(dt, moving);   // v44 — 실내 달리기(Running 클립 · ×1.35 → 4.455m/s)
   if(moving){
     const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
@@ -9167,10 +9205,27 @@ function frame(ms){
     if(G.buffs.meal > 0){ hDecay *= 0.5; eDecay *= 0.5; }
     if(G.buffs.date > 0) eDecay *= 0.8;   // 💖 v31 설렘 버프 5분 — 이동 중 기력 소모 −20%
     if(G.mode === 'drive' && Math.abs(G.speed) > 12) eDecay += 0.02;
-    if(G.charSprint) eDecay += 0.085;   // v44 — 달리기(Running) 중에만 기력 소모 약간 증가 (기본 0.045 → 0.13/s)
     if(G.hunger <= 0) eDecay += 0.05;
+    /* v47 — 🏃 달리기 피로: Running 상태(도보·실내 전력질주)에서만 기력 소모 · 설렘(−20%)·포만감·영화 버프 정합 */
+    let runDrain = 0;
+    if(G.charSprint && !G.sprintLock && (G.mode === 'foot' || G.mode === 'interior')){
+      runDrain = D.stamina.drain;
+      if(G.buffs.date > 0) runDrain *= D.stamina.dateMul;   // 💖 v31 설렘 버프 −20%
+      if(G.buffs.meal > 0) runDrain *= D.stamina.mealMul;   // 🍜 포만감 버프 — 기력 소모↓
+      if(G.buffs.cine > 0) runDrain *= D.stamina.cineMul;   // 🍿 영화 버프 — 기력 소모 절반
+      eDecay += runDrain;
+    }
     G.hunger = clamp(G.hunger - hDecay*dt, 0, 100);
     G.energy = clamp(G.energy - eDecay*dt, 0, 100);
+    /* v47 — 히스테리시스: 기력 ≤ exhaustAt → 강제 Walking + 숨참 잠금 · 잠금 중 걷기/휴식 회복 → recoverAt↑ 해제(깜빡임 0) */
+    if(runDrain > 0 && G.energy <= D.stamina.exhaustAt) engageSprintLock();
+    if(G.sprintLock){
+      if(G.energy < D.stamina.recoverAt){
+        const resting = !(G.charMoving && (G.mode === 'foot' || G.mode === 'interior'));
+        G.energy = clamp(G.energy + (resting ? D.stamina.restIdle : D.stamina.restWalk) * dt, 0, 100);
+      }
+      if(G.energy >= D.stamina.recoverAt) releaseSprintLock();
+    }
     if(G.buffs.cine > 0) G.buffs.cine = Math.max(0, G.buffs.cine - dt);
     if(G.buffs.rest > 0) G.buffs.rest = Math.max(0, G.buffs.rest - dt);
     if(G.buffs.meal > 0) G.buffs.meal = Math.max(0, G.buffs.meal - dt);
@@ -9385,7 +9440,11 @@ function boot(){
       return { info: SR.Avatar3D.motionInfo(inst), bones: SR.Avatar3D.boneInfo(inst), x:inst.x, y:inst.y, z:inst.z, tilt:+(inst.rotX||0).toFixed(3), h:inst.h, g:inst.g, visible:!!inst.group.visible, hostVisible: inst.host ? !!inst.host.visible : null };
     },
     setCharSpeedMul: (x)=>{ avCharSpeedMul = Number(x) || 1; return avCharSpeedMul; },
-    sprint: ()=>({ on:!!sprintS.on, hold:+sprintS.hold.toFixed(3), mul: sprintS.on ? SPRINT_MUL : 1, charSprint: Number(G.charSprint) || 0, mag: SPRINT_MAG, holdSec: SPRINT_HOLD }),
+    sprint: ()=>({ on:!!sprintS.on, hold:+sprintS.hold.toFixed(3), mul: sprintS.on ? SPRINT_MUL : 1, charSprint: Number(G.charSprint) || 0, mag: SPRINT_MAG, holdSec: SPRINT_HOLD, lock:!!G.sprintLock }),
+    /* v47 — 달리기 피로·숨참 상태 실측 훅 */
+    stamina: ()=>({ energy:+G.energy.toFixed(2), lock:!!G.sprintLock, runOn:!!(G.charSprint && !G.sprintLock && (G.mode === 'foot' || G.mode === 'interior')), mode:G.mode,
+      drain:D.stamina.drain, dateMul:D.stamina.dateMul, mealMul:D.stamina.mealMul, cineMul:D.stamina.cineMul, exhaustAt:D.stamina.exhaustAt, recoverAt:D.stamina.recoverAt, restWalk:D.stamina.restWalk, restIdle:D.stamina.restIdle,
+      barClass:hudEls.energy.className, buffs:(hudEls.buffs.textContent || '').trim() }),
     avatar3dTimeScale: (which, s)=>{ let inst = null;
       if(which === 'char') inst = charG.userData.refs.avatar3d;
       else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }
