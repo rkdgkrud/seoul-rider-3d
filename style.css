@@ -1862,3 +1862,68 @@ body.dt-open #dock, body.dt-open #tryonBar, body.dt-open #trialBar, body.dt-open
 .dt-mrow{width:100%; min-height:52px; padding:0 14px; border-radius:14px; background:rgba(255,255,255,.06); border:1px solid var(--line); font-size:14px; font-weight:800; text-align:left;}
 .dt-mrow.ghost{background:rgba(255,255,255,.03); color:var(--muted); text-align:center;}
 .dt-mrow:active{background:rgba(255,255,255,.12);}
+
+/* =====================================================================
+   💘 v31 P1 — WebGL 컨텍스트 유실 안전화 · 정각 타임 배지 · 내 매칭 · 애프터 톡
+   ===================================================================== */
+/* WebGL 컨텍스트 유실 시 브라우저가 #gl 캔버스에 그리는 '깨진 이미지' 자리표시(좌상단 X눈 아이콘)를 숨기고
+   폴백 그라디언트 배경으로 대체 (v31 P1 — 결과 화면 좌상단 깨진 아이콘의 정체 = WEBGL context lost placeholder) */
+body.gl-lost #gl{visibility:hidden !important;}
+body.gl-lost .dt-wrap.dt-scene .dt-bg{opacity:1 !important;}
+/* 결과·최종·메모 화면은 3D 캔버스에 의존하지 않는 그라디언트 배경 위에 반투명 셰이드를 얹는다 */
+.dt-wrap.dt-result .dt-bg, .dt-wrap.dt-final .dt-bg, .dt-wrap.dt-memo .dt-bg{opacity:1;}
+
+/* 로비 헤더 버튼 묶음 */
+.dt-lobby-hbtns{display:flex; align-items:center; gap:6px;}
+.dt-lobby-hbtns .dt-x{font-size:12px; white-space:nowrap;}
+body.dt-open #toasts{z-index:76;}
+
+/* ⏰ 정각 타임 배지 (로비 하단) */
+.dt-slot-badge{display:flex; align-items:center; gap:7px; min-height:44px; padding:6px 11px; border-radius:15px;
+  background:linear-gradient(135deg, rgba(255,209,102,.16), rgba(255,77,141,.14)); border:1px solid rgba(255,209,102,.42); color:#fff2d2;}
+.dt-slot-badge .dsb-ico{font-size:18px; line-height:1;}
+.dt-slot-badge .dsb-t{font-size:12px; font-weight:800; white-space:nowrap;}
+.dt-slot-badge .dsb-t b{color:#ffe066;}
+.dt-slot-badge .dsb-cd{margin-left:auto; font-family:'Barlow Condensed',Pretendard,sans-serif; font-size:21px; font-weight:800; letter-spacing:.02em; color:#ffe066; text-shadow:0 0 10px rgba(255,224,102,.55);}
+.dt-slot-badge .dsb-note{font-size:10.5px; color:rgba(255,242,210,.82); white-space:nowrap;}
+.dt-slot-badge.near{border-color:rgba(255,224,102,.9); box-shadow:0 0 0 1px rgba(255,224,102,.35), 0 0 18px rgba(255,200,80,.35); animation:dtSlotPulse 1.2s ease-in-out infinite;}
+@keyframes dtSlotPulse{0%,100%{filter:brightness(1);}50%{filter:brightness(1.18);}}
+
+/* 💘 내 매칭 목록 */
+.dt-matches{display:flex; flex-direction:column; gap:10px; height:100%; padding:calc(var(--safe-t) + 10px) 12px calc(var(--safe-b) + 12px); overflow-y:auto;}
+.dt-matches-head{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+.dt-m-sub{font-size:12px; color:var(--muted); line-height:1.45;}
+.dt-m-sub b{color:var(--gold);}
+.dt-m-empty{flex:1 1 auto; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; text-align:center; font-size:14px; font-weight:800; color:rgba(244,246,255,.9);}
+.dt-m-empty span{font-size:11.5px; font-weight:500; color:var(--muted);}
+.dt-m-list{display:flex; flex-direction:column; gap:9px;}
+.dt-mcard{background:rgba(255,255,255,.05); border:1px solid rgba(255,140,180,.32); border-radius:18px; padding:10px; display:flex; flex-direction:column; gap:7px;}
+.dt-mcard-top{display:flex; align-items:center; gap:8px;}
+.dt-mcard-nm{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; line-height:1.25;}
+.dt-mcard-nm b{font-size:14px;}
+.dt-mcard-nm i{font-style:normal; font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.dt-mcard-left{font-size:10.5px; font-weight:800; color:#ffe066; background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.35); border-radius:999px; padding:4px 8px; white-space:nowrap;}
+.dt-mcard-appeal{font-size:11.5px; color:rgba(244,246,255,.86);}
+.dt-mcard-btns{display:flex; gap:7px;}
+.dt-mcard-btns .dt-btn{flex:1 1 0; font-size:13px; min-height:46px;}
+.dt-mcard-btns .dt-btn.ghost{flex:0 0 auto; padding:0 12px;}
+.dt-m-foot{margin-top:auto;}
+
+/* 💬 애프터 톡 대화방 */
+.dt-after{display:flex; flex-direction:column; height:100%; padding:calc(var(--safe-t) + 8px) 10px calc(var(--safe-b) + 8px); gap:7px;}
+.dt-after-head{display:flex; align-items:center; gap:8px;}
+.dt-back{width:44px; height:44px; min-width:44px; min-height:44px; border-radius:50%; background:rgba(10,8,20,.6); border:1px solid var(--line); font-size:18px; font-weight:800; display:flex; align-items:center; justify-content:center;}
+.dt-after-title{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; align-items:center; line-height:1.25;}
+.dt-after-title b{font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
+.dt-after-title i{font-style:normal; font-size:10.5px; color:var(--mint);}
+.dt-after-ttl{display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; color:#ffd9e8; background:rgba(255,77,141,.14); border:1px solid rgba(255,140,180,.36); border-radius:12px; padding:6px 10px;}
+.dt-after-ttl b{color:#ffe066; font-size:11.5px;}
+.dt-after-safety{font-size:10.5px; color:var(--muted); line-height:1.4; padding:0 2px;}
+.dt-after-chat{flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:5px; padding:6px 2px; scrollbar-width:none;}
+.dt-after-chat::-webkit-scrollbar{display:none;}
+.dt-after-empty{align-self:center; font-size:12px; color:var(--muted); padding:18px 6px; text-align:center;}
+.dt-after .dt-form{flex:0 0 auto;}
+.dt-after-note{font-size:10px; color:var(--muted); text-align:center;}
+.dt-after-hint{font-size:11.5px; color:#ffdfe4; background:rgba(40,8,16,.85); border:1px solid rgba(255,90,110,.55); border-radius:10px; padding:6px 10px; text-align:center;}
+.dt-after-hint.hidden{display:none;}
+.dt-after-open{margin-top:2px; width:100%;}
