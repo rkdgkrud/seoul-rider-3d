@@ -1,0 +1,2190 @@
+/* ===== dating.js — 서울 배달 라이더 3D · v31 P0 💘 로테이션 소개팅 (실제 동시접속 전용 남3 · 여3 · 봇 0) =====
+ *  - 실제 접속 중인 라이더 남 3 · 여 3이 모여야만 시작 (AI 봇 · 가짜 자리 채우기 0)
+ *  - Supabase Realtime(chat-config.js 공유) broadcast + presence만 사용 · SQL 0 · 과금 0 · 저장 0
+ *  - 채널 분리: 로비 / 방(6명) / 페어 2인(1:1 채팅·리액션) / 비밀 투표 2인(투표자+호스트)
+ *  - 60초 × 3라운드 로테이션(M_i ↔ F_(i+r) mod 3 · 중복 0 · 누락 0) → 비밀 메모 → 최종 1명 선택 → 쌍방 매칭
+ *  - 1:1 3D 카페 씬: 별도 THREE.Scene(도시 씬 드로우콜 영향 0) · 헬멧 벗은 헤어(setHeadHair) · 좌식 2인 · 클로즈업 카메라
+ */
+(function(){
+'use strict';
+const SR = window.SR; if(!SR) return;
+const $ = id => document.getElementById(id);
+const D = SR.DATA || {}, DT = D.dating;
+if(!DT) return;
+
+const A = SR.Actors || {};
+const clamp = (v,a,b)=> Math.max(a, Math.min(b, v));
+const esc = (s)=> String(s == null ? '' : s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mmss = (s)=> SR.U && SR.U.mmss ? SR.U.mmss(s) : ('0:' + String(Math.max(0,Math.ceil(s))).padStart(2,'0'));
+const sfx = (n)=>{ try{ SR.Audio && SR.Audio.sfx && SR.Audio.sfx(n); }catch(e){} };
+const haptic = (ms)=>{ try{ SR.Native && SR.Native.haptic && SR.Native.haptic(ms || 12); }catch(e){} };
+const toast = (m, k, ms)=>{ try{ SR.debug && SR.debug.toast && SR.debug.toast(m, k || '', ms || 2400); }catch(e){} };
+
+/* ---------- Supabase Realtime 설정 (chat-config.js 그대로 · 수정 0) ---------- */
+const CFG = window.SR3D_CHAT_CONFIG || {};
+const CFG_URL = String(CFG.supabaseUrl || '').trim().replace(/\/+$/, '');
+const CFG_KEY = String(CFG.supabaseAnonKey || '').trim();
+const LIVE = /^https?:\/\//i.test(CFG_URL) && CFG_KEY.length > 0;
+const TP = DT.topics;
+const LOBBY = 'realtime:' + TP.lobby;
+const roomTopic = (id)=> 'realtime:' + TP.room + id;
+const pairTopicOf = (id, r, k)=> roomTopic(id) + '-r' + r + '-p' + k;
+const ballotTopicOf = (id, uid)=> 'realtime:' + TP.ballot + id + '-' + uid;
+
+/* ---------- 신원 (기존 채팅과 동일 uid · nick) ---------- */
+function myUid(){
+  const C = SR.Chat && SR.Chat.state;
+  if(C && typeof C.uid === 'string' && C.uid.length >= 8) return C.uid;
+  try{ const v = JSON.parse(localStorage.getItem('sr3d.chat.uid') || 'null'); if(typeof v === 'string' && v.length >= 8) return v; }catch(e){}
+  return 'u' + Math.random().toString(36).slice(2, 12);
+}
+function myNick(){
+  const C = SR.Chat && SR.Chat.state;
+  if(C && typeof C.nick === 'string' && C.nick.length >= 2) return C.nick;
+  const p = st && st.profile;
+  if(p && p.nick) return p.nick;
+  try{ const v = JSON.parse(localStorage.getItem('sr3d.chat.nick') || 'null'); if(typeof v === 'string' && v.length >= 2) return v; }catch(e){}
+  return '라이더' + String(1000 + (Math.abs(hashStr(myUid())) % 9000));
+}
+function hashStr(s){
+  let h = 2166136261 >>> 0;
+  s = String(s || '');
+  for(let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+function rndRoomId(){
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789'; let out = '';
+  try{ const a = new Uint8Array(12); crypto.getRandomValues(a); for(let i = 0; i < 12; i++) out += abc[a[i] % 36]; }
+  catch(e){ for(let i = 0; i < 12; i++) out += abc[Math.floor(Math.random() * 36)]; }
+  return out;
+}
+/* 후보 6명(uid 정렬 목록)에서 결정론적 방 ID — room_open 브로드캐스트 유실 시에도 모든 후보가 같은 방으로 자율 입장 */
+function detRoomId(sortedUids){
+  const s = sortedUids.join('|');
+  const a = hashStr('r|' + s).toString(36).padStart(7, '0');
+  const b = hashStr('s|' + s).toString(36).padStart(7, '0');
+  return (a + b).slice(0, 12);
+}
+function newMsgId(){ return 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+function realToday(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+/* ---------- 연락처·계좌·SNS 마스킹 (§3.10) ---------- */
+const CONTACT_RES = [
+  /01[016789][\s.-]?\d{3,4}[\s.-]?\d{4}/g,           // 휴대폰
+  /\b0\d{1,2}[\s.-]?\d{3,4}[\s.-]?\d{4}\b/g,          // 유선
+  /[\w.+-]+@[\w-]+\.[\w.]+/g,                          // 이메일
+  /(카\s*톡|카카오\s*톡|카톡|kakao|오픈\s*채팅|kkt|insta|인스타|텔레그램|telegram|라인|라인아이디|디엠|dm|wee|위챗)/gi,
+  /(계좌|입금|송금|농협|국민은행|신한|카카오뱅크|토스뱅크)\s*[\d\-]{6,}/g,
+  /\b\w+\.(com|net|kr|io|me|ly|link)\b/gi
+];
+function maskContact(s){
+  let hit = false; let t = String(s == null ? '' : s);
+  for(const re of CONTACT_RES) t = t.replace(re, (m)=>{ hit = true; return '●'.repeat(Math.min(4, m.length)); });
+  return {text:t, hit:hit};
+}
+
+/* ---------- 저장 (sr3d.dating v1) · sr3d.dating.ageOk ---------- */
+function defaultProfile(){ return {nick:'', gender:'', age:'', mbti:'', job:'배달·물류 라이더', appeal:'', kw:[], showStats:false, pv:1}; }
+const P = {v:1, profile:defaultProfile(), blocked:[], reports:{}, bonds:[], memoLast:[], stats:{sessions:0, matches:0, dates:0}, rewardDay:{date:'', count:0, penalized:false}};
+function loadP(){
+  let o = null; try{ o = SR.store.get('dating', null); }catch(e){}
+  if(o && typeof o === 'object'){
+    if(o.profile && typeof o.profile === 'object'){ for(const k in defaultProfile()) if(o.profile[k] !== undefined) P.profile[k] = o.profile[k]; }
+    if(Array.isArray(o.profile && o.profile.kw)) P.profile.kw = P.profile.kw.slice(0, 3);
+    if(Array.isArray(o.blocked)) P.blocked = o.blocked.filter(x=>x && typeof x.uid === 'string').slice(-DT.blockedMax);
+    if(o.reports && typeof o.reports === 'object') P.reports = o.reports;
+    if(Array.isArray(o.bonds)) P.bonds = o.bonds.slice(-DT.bondsMax);
+    if(Array.isArray(o.memoLast)) P.memoLast = o.memoLast.slice(-DT.memoSaveMax);
+    if(o.stats && typeof o.stats === 'object'){ P.stats.sessions = Number(o.stats.sessions)||0; P.stats.matches = Number(o.stats.matches)||0; P.stats.dates = Number(o.stats.dates)||0; }
+    if(o.rewardDay && typeof o.rewardDay === 'object') P.rewardDay = {date:o.rewardDay.date || '', count:Number(o.rewardDay.count)||0, penalized:!!o.rewardDay.penalized};
+  }
+  if(!P.profile.nick) P.profile.nick = myNick();
+}
+function saveP(){ try{ SR.store.set('dating', P); }catch(e){} }
+function ageOk(){ try{ return SR.store.get('dating.ageOk', false) === true; }catch(e){ return false; } }
+function setAgeOk(v){ try{ SR.store.set('dating.ageOk', !!v); }catch(e){} }
+function termsOk(){ return !!(SR.Chat && SR.Chat.terms && SR.Chat.terms.accepted()); }
+function isBlockedUid(uid){ return P.blocked.some(b=>b && b.uid === uid); }
+
+/* ---------- 상태 ---------- */
+const st = {
+  open:false, screen:'idle', inLobby:false, ready:true, joinTs:0,
+  profile: P.profile, closeCam:false,
+  ageOk:false, lvl:0,
+  lobbyRaw:{}, lobbyNorm:{}, lobbyWaves:[], openTimer:null, openSeen:false, skipUntil:{},
+  lastWaveAt:0, lastRotAt:0, rotIdx:0,
+  lobbyCand:null, modal:null, memoDraft:null, finalPick:null,
+  chatLockUntil:0, contactHits:0,
+  sess:null, gateStep:0, statusText:'연결 중…', connected:false
+};
+st.ageOk = ageOk();
+let sess = st.sess = null;
+
+/* ====================================================================
+ *  DatingSocket — WS 1개 · 다중 토픽 (Phoenix Channels v1.0.0)
+ * ==================================================================== */
+const sock = {
+  ws:null, ready:false, ref:0, retry:0, retryTimer:null, hb:null,
+  topics:{},   // topic -> {onEvent, onPresence, onJoin, state, joinRef}
+  connect(){
+    if(!LIVE || this.ws) return;
+    clearTimeout(this.retryTimer);
+    const wsUrl = CFG_URL.replace(/^http/i, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(CFG_KEY) + '&vsn=1.0.0';
+    let ws; try{ ws = new WebSocket(wsUrl); }catch(e){ this.scheduleReconnect(); return; }
+    this.ws = ws; this.ready = false;
+    st.statusText = '연결 중…';
+    ws.onopen = ()=>{
+      if(this.ws !== ws) return;
+      this.ready = true; this.retry = 0; st.connected = true; st.statusText = '실시간 연결';
+      for(const t in this.topics) this._join(t);
+      clearInterval(this.hb);
+      this.hb = setInterval(()=>{ if(this.ws === ws) this._send({topic:'phoenix', event:'heartbeat', payload:{}, ref:String(++this.ref)}); }, 25000);
+    };
+    ws.onmessage = (ev)=>{
+      if(this.ws !== ws) return;
+      let m; try{ m = JSON.parse(ev.data); }catch(e){ return; }
+      if(!m || !m.event) return;
+      if(m.topic === 'phoenix') return;
+      const t = this.topics[m.topic];
+      if(m.event === 'phx_reply'){
+        if(!t) return;
+        if(m.ref === t.joinRef && t.state === 'joining'){
+          const ok = m.payload && m.payload.status === 'ok';
+          if(ok){ t.state = 'joined'; try{ t.onJoin && t.onJoin(); }catch(e){} }
+          else { setTimeout(()=>{ if(this.topics[m.topic] === t) this._join(m.topic); }, 1200); }
+        }
+        return;
+      }
+      if(!t) return;
+      if(m.event === 'broadcast' && m.payload){
+        const p = m.payload;
+        if(p.event && p.payload !== undefined){ try{ t.onEvent && t.onEvent(p.event, p.payload, m.topic); }catch(e){} }
+        return;
+      }
+      if((m.event === 'presence_state' || m.event === 'presence_diff') && m.payload){
+        try{ t.onPresence && t.onPresence(m.event, m.payload, m.topic); }catch(e){}
+        return;
+      }
+      if(m.event === 'phx_error' || m.event === 'phx_close'){
+        t.state = 'joining';
+        setTimeout(()=>{ if(this.topics[m.topic] === t && this.ready) this._join(m.topic); }, 1500);
+      }
+    };
+    ws.onclose = ()=>{
+      if(this.ws !== ws) return;
+      this.ws = null; this.ready = false; st.connected = false; st.statusText = '재연결 중…';
+      clearInterval(this.hb);
+      for(const t in this.topics) this.topics[t].state = 'joining';
+      if(LIVE) this.scheduleReconnect();
+    };
+    ws.onerror = ()=>{};
+  },
+  disconnect(){
+    clearTimeout(this.retryTimer); clearInterval(this.hb);
+    for(const t in this.topics) delete this.topics[t];
+    this.topics = {};
+    if(this.ws){ try{ this.ws.onclose = null; this.ws.close(); }catch(e){} this.ws = null; }
+    this.ready = false; st.connected = false;
+  },
+  scheduleReconnect(){
+    clearTimeout(this.retryTimer);
+    const wait = Math.min(15000, Math.round(1000 * Math.pow(1.8, Math.min(this.retry, 6))));
+    this.retry++;
+    this.retryTimer = setTimeout(()=>this.connect(), wait);
+  },
+  _send(obj){
+    if(this.ws && this.ws.readyState === 1){ try{ this.ws.send(JSON.stringify(obj)); }catch(e){} }
+  },
+  _join(topic){
+    const t = this.topics[topic]; if(!t) return;
+    t.joinRef = String(++this.ref); t.state = 'joining';
+    this._send({topic:topic, event:'phx_join', payload:{
+      config:{broadcast:{ack:false, self:false}, presence:{key:myUid()}, private:false, postgres_changes:[]},
+      access_token:CFG_KEY
+    }, ref:t.joinRef});
+  },
+  join(topic, opts){
+    opts = opts || {};
+    this.topics[topic] = {onEvent:opts.onEvent || null, onPresence:opts.onPresence || null, onJoin:opts.onJoin || null, state:'joining', joinRef:''};
+    if(this.ws && this.ws.readyState === 1 && this.ready) this._join(topic);
+    else this.connect();
+  },
+  leave(topic){
+    const t = this.topics[topic]; if(!t) return;
+    delete this.topics[topic];
+    if(this.ws && this.ws.readyState === 1 && t.state === 'joined'){
+      this._send({topic:topic, event:'phx_leave', payload:{}, ref:String(++this.ref)});
+    }
+  },
+  track(topic, meta){
+    const t = this.topics[topic]; if(!t || t.state !== 'joined') return false;
+    this._send({topic:topic, event:'presence', payload:{type:'presence', event:'track', payload:meta}, ref:String(++this.ref)});
+    return true;
+  },
+  send(topic, evt, payload){
+    const t = this.topics[topic]; if(!t || t.state !== 'joined') return false;
+    this._send({topic:topic, event:'broadcast', payload:{type:'broadcast', event:evt, payload:payload}, ref:String(++this.ref)});
+    return true;
+  }
+};
+
+/* ---------- presence 정규화 (같은 key의 metas 중 ts 최신 1개) ---------- */
+function presApply(raw, evt, payload){
+  if(evt === 'presence_state'){
+    for(const k of Object.keys(raw)) delete raw[k];
+    if(payload && typeof payload === 'object'){
+      for(const k in payload){
+        const ms = payload[k] && payload[k].metas;
+        if(Array.isArray(ms) && ms.length) raw[k] = ms.slice();
+      }
+    }
+    return;
+  }
+  if(evt === 'presence_diff' && payload){
+    const apply = (group, add)=>{
+      if(!group || typeof group !== 'object') return;
+      for(const k in group){
+        const ms = (group[k] && group[k].metas) || [];
+        const arr = raw[k] || (raw[k] = []);
+        for(const meta of ms){
+          const i = meta && meta.phx_ref ? arr.findIndex(x=>x && x.phx_ref === meta.phx_ref) : -1;
+          if(add){ if(i >= 0) arr[i] = meta; else arr.push(meta); }
+          else {
+            if(i >= 0) arr.splice(i, 1);
+            else { const j = arr.indexOf(meta); if(j >= 0) arr.splice(j, 1); }
+          }
+        }
+        if(!arr.length) delete raw[k];
+      }
+    };
+    apply(payload.joins, true);
+    apply(payload.leaves, false);
+  }
+}
+function presNorm(raw){
+  const out = {};
+  for(const k in raw){
+    const arr = raw[k]; if(!arr || !arr.length) continue;
+    let best = arr[0], bt = Number(arr[0].ts) || 0;
+    for(let i = 1; i < arr.length; i++){
+      const ts = Number(arr[i].ts) || 0;
+      if(ts >= bt){ best = arr[i]; bt = ts; }
+    }
+    out[k] = best;
+  }
+  return out;
+}
+
+/* ====================================================================
+ *  DOM · 화면
+ * ==================================================================== */
+let wrap = null, dtBody = null, dtModal = null;
+function ensureDom(){
+  if(wrap) return;
+  wrap = document.createElement('div');
+  wrap.id = 'datingWrap';
+  wrap.className = 'dt-wrap hidden';
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.innerHTML =
+    '<div class="dt-bg" id="dtBg"></div>' +
+    '<div class="dt-shade" id="dtShade" aria-hidden="true"></div>' +
+    '<div class="dt-body" id="dtBody"></div>' +
+    '<div class="dt-modal hidden" id="dtModal" role="dialog" aria-modal="true"></div>';
+  document.body.appendChild(wrap);
+  dtBody = $('dtBody'); dtModal = $('dtModal');
+  wrap.addEventListener('click', onClick);
+  wrap.addEventListener('input', onInput);
+  wrap.addEventListener('submit', onSubmit);
+  window.addEventListener('resize', ()=>{ if(SC.built && SC.cam){ sizeCam(); } });
+}
+function setWrapMode(cls){
+  wrap.classList.remove('dt-opaque', 'dt-scene', 'dt-neon', 'dt-memo', 'dt-final', 'dt-result');
+  if(cls){ for(const c of String(cls).split(/\s+/)) if(c) wrap.classList.add(c); }
+}
+function showGameInBg(on){ setWrapMode(on || null); }
+
+/* ---------- 공용 조각 ---------- */
+function avatarBadge(g){ return g === 'f' ? '👩' : '👨'; }
+function genderLabel(g){ return g === 'f' ? '여자' : '남자'; }
+function caseText(g, m, f){ return g === 'f' ? f : m; }
+
+function statsText(stats){
+  if(!stats) return '';
+  return '<div class="dt-stats">' +
+    '<span>🏠 ' + esc(stats.home || '(아직 무주택)') + '</span>' +
+    '<span>🏎️ ' + esc(stats.vehicle || '🛵 스쿠터 라이더') + '</span>' +
+    '<span>📦 ' + esc(stats.deliveries || '신입 라이더') + '</span>' +
+    '<span>⭐ ' + esc(stats.rep || '평판 -') + '</span>' +
+  '</div>';
+}
+function profileCardHtml(p, opt){
+  opt = opt || {};
+  const nick = opt.maskNick ? DT.copy.blockedUser : (p && p.nick) || '라이더';
+  const g = p && p.gender;
+  const age = p && p.age, mbti = p && p.mbti, job = p && p.job;
+  const appeal = (p && p.appeal) || '말 걸어 주세요 😄';
+  const kw = (p && Array.isArray(p.kw)) ? p.kw : [];
+  let h = '<div class="dt-pcard' + (opt.cls ? ' ' + opt.cls : '') + '">';
+  h += '<div class="dt-pcard-top"><span class="dt-pcard-av">' + avatarBadge(g) + '</span>';
+  h += '<div class="dt-pcard-nm"><b>' + esc(nick) + '</b><i>' + esc([age, mbti, job].filter(Boolean).join(' · ') || '프로필') + '</i></div></div>';
+  h += '<div class="dt-pcard-appeal">"' + esc(appeal) + '"</div>';
+  if(kw.length) h += '<div class="dt-pcard-kw">' + kw.map(k=>'<span>#' + esc(k) + '</span>').join('') + '</div>';
+  if(p && p.showStats && p.stats) h += statsText(p.stats);
+  else if(p) h += '<div class="dt-blind">' + esc(DT.copy.statsBlind) + ' · 스탯 <b>' + esc(DT.copy.statsHidden) + '</b></div>';
+  h += '</div>';
+  return h;
+}
+
+/* ---------- A. 입장 게이트 (만 19세 확인 + 약관 동의) ---------- */
+function showGate(){
+  st.screen = 'gate'; setWrapMode('dt-opaque');
+  const aok = st.ageOk = ageOk(), tok = termsOk();
+  let h = '<div class="dt-screen dt-gate">';
+  h += '<div class="dt-brand"><span class="dt-brand-ico">💘</span><b>로테이션 소개팅</b><i>실제 동시접속 라이더 남 3 · 여 3 전용</i></div>';
+  h += '<div class="dt-gate-card"><div class="dt-gate-t">🔞 만 19세 이상 확인</div>';
+  if(aok) h += '<div class="dt-checked">✅ 만 19세 이상 확인 완료</div>';
+  else {
+    h += '<div class="dt-gate-row"><input id="dtBirth" class="dt-input dt-birth" type="tel" inputmode="numeric" maxlength="4" placeholder="출생연도 4자리" aria-label="출생연도 4자리" autocomplete="off">' +
+         '<button class="dt-btn gold" type="button" data-dt="gateAge">확인하고 계속</button></div>' +
+         '<div class="dt-note">본인 확인용 생년 확인이며, 만 19세 미만은 참여할 수 없어요.</div>';
+  }
+  h += '</div>';
+  h += '<div class="dt-gate-card"><div class="dt-gate-t">📜 소개팅 이용 안내</div>' +
+       '<ul class="dt-rules">' +
+       '<li>실제 접속 중인 <b>남 3 · 여 3</b> 라이더가 모여야만 시작돼요. 봇·가짜 자리는 없어요.</li>' +
+       '<li><b>60초 1:1 대화 × 3라운드</b> 후 한 명을 선택하고, <b>쌍방</b>이면 매칭 성사!</li>' +
+       '<li>1:1 대화는 <b>그 라운드의 두 사람만</b> 받아요. 연락처·계좌·외부링크는 마스킹돼요.</li>' +
+       '<li>프로필(닉네임·나이대·MBTI·직군·한 줄 어필·키워드·스탯 공개 여부)은 실시간 서버로 전송돼 <b>같은 방 6명</b>에게 표시되고, 저장되지 않아요.</li>' +
+       '<li>금전 요구·사기·괴롭힘은 금지! 언제든 신고·차단·중도 퇴장할 수 있어요.</li>' +
+       '</ul>';
+  if(tok) h += '<div class="dt-checked">✅ 채팅 이용 규칙 동의 완료</div>';
+  else h += '<button class="dt-btn mint" type="button" data-dt="gateTerms">📜 이용 규칙 확인하고 동의</button>';
+  h += '</div>';
+  h += '<button class="dt-btn pink big" type="button" data-dt="gateGo"' + (aok && tok ? '' : ' disabled') + '>' + (profileComplete() ? '💘 로비로 입장' : '💘 프로필 만들러 가기') + ' →</button>';
+  h += '<button class="dt-btn ghost" type="button" data-dt="exitDating">✕ 나가기</button>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+}
+
+/* ---------- B. 프로필 카드 ---------- */
+function profileComplete(){
+  const p = st.profile;
+  return !!(p.gender && p.age && p.mbti && p.job);
+}
+function showProfile(){
+  st.screen = 'profile'; setWrapMode('dt-opaque');
+  const p = st.profile;
+  if(!p.nick) p.nick = myNick();
+  if(!p.job) p.job = DT.jobs[0];
+  let h = '<div class="dt-screen dt-profile">';
+  h += '<div class="dt-brand sm"><span class="dt-brand-ico">💘</span><b>프로필 카드 만들기</b><i>같은 방 6명에게만 보여요 · 자기 신고 정보</i></div>';
+  h += '<div class="dt-formcard">';
+  h += '<div class="dt-fld"><label class="dt-lbl">닉네임 <i>(채팅 닉네임 · 변경은 실시간 채팅에서)</i></label><div class="dt-nickrow">👤 <b>' + esc(myNick()) + '</b></div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">소개팅 성별 <i>(라운드 시작 후엔 바꿀 수 없어요)</i></label><div class="dt-genders">';
+  h += '<button type="button" class="dt-gcard' + (p.gender === 'm' ? ' on m' : '') + '" data-dt="gender" data-g="m" aria-pressed="' + (p.gender === 'm') + '"><span class="dt-gico">👨</span><b>남자</b><i>M 자리 3</i></button>';
+  h += '<button type="button" class="dt-gcard' + (p.gender === 'f' ? ' on f' : '') + '" data-dt="gender" data-g="f" aria-pressed="' + (p.gender === 'f') + '"><span class="dt-gico">👩</span><b>여자</b><i>F 자리 3</i></button>';
+  h += '</div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">나이대 <b>(필수)</b></label><div class="dt-chips" id="dtChipAge">';
+  for(const a of DT.ageBands) h += '<button type="button" class="dt-chip' + (p.age === a ? ' on' : '') + '" data-dt="age" data-v="' + esc(a) + '">' + esc(a) + '</button>';
+  h += '</div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">MBTI</label><div class="dt-chips mbti" id="dtChipMbti">';
+  for(const m of DT.mbti) h += '<button type="button" class="dt-chip' + (p.mbti === m ? ' on' : '') + '" data-dt="mbti" data-v="' + esc(m) + '">' + esc(m) + '</button>';
+  h += '</div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">직군 <b>(필수)</b> <i>· 자유입력 없음(연락처 유출 원천 차단)</i></label><div class="dt-chips jobs" id="dtChipJob">';
+  for(const j of DT.jobs) h += '<button type="button" class="dt-chip' + (p.job === j ? ' on' : '') + '" data-dt="job" data-v="' + esc(j) + '">' + esc(j) + '</button>';
+  h += '</div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">한 줄 어필 <i>(40자 · 비우면 "말 걸어 주세요 😄")</i></label>' +
+       '<input id="dtAppeal" class="dt-input" type="text" maxlength="40" placeholder="예: 배달 끝나고 한강 라면 먹으러 갈 사람 찾아요" value="' + esc(p.appeal || '') + '" aria-label="한 줄 어필 40자">' +
+       '<div class="dt-cnt"><span id="dtAppealCnt">' + String((p.appeal || '').length) + '</span>/40 · 연락처·링크·금칙어 불가</div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">이상형 키워드 <i>(' + (p.kw || []).length + '/3 선택)</i></label><div class="dt-chips kw" id="dtChipKw">';
+  for(const k of DT.keywords) h += '<button type="button" class="dt-chip' + ((p.kw || []).indexOf(k) >= 0 ? ' on' : '') + '" data-dt="kw" data-v="' + esc(k) + '">#' + esc(k) + '</button>';
+  h += '</div></div>';
+
+  h += '<div class="dt-fld"><button type="button" class="dt-toggle' + (p.showStats ? ' on' : '') + '" data-dt="stats" aria-pressed="' + (!!p.showStats) + '"><span class="dt-tg-dot"></span>💰 인게임 스탯 공개 <b>' + (p.showStats ? 'ON' : 'OFF · 블라인드') + '</b></button>' +
+       '<div class="dt-note">' + (p.showStats ? '실제 내 게임 기록 그대로 공개돼요 (거짓 표기 없음)' : '🕶️ 블라인드 로맨스 — 스탯은 안 물어봐요') + '</div></div>';
+
+  h += '<div class="dt-fld"><label class="dt-lbl">상대에게 보이는 내 카드 미리보기</label><div id="dtPreview">' + profileCardHtml(publicProfile(), {preview:true}) + '</div></div>';
+  h += '</div>';
+  h += '<button class="dt-btn pink big" type="button" data-dt="profileGo">💘 이 프로필로 입장</button>';
+  h += '<button class="dt-btn ghost" type="button" data-dt="gateBack">← 이전</button>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+}
+function publicProfile(){
+  const p = st.profile;
+  return {nick: myNick(), gender: p.gender || 'm', age: p.age, mbti: p.mbti, job: p.job, appeal: p.appeal, kw: p.kw,
+    showStats: !!p.showStats, stats: p.showStats ? myStats() : null};
+}
+function myStats(){
+  const G = SR.G || {};
+  let home = '', bestTier = -1;
+  for(const id of (G.homes || [])){
+    const rec = G.housing && G.housing[id]; const hm = (D.homes || []).find(x=>x.id === id);
+    if(rec && hm && (hm.tier || 0) > bestTier){ bestTier = hm.tier || 0; const sn = {monthly:'월세', jeonse:'전세', own:'자가'}[rec.stage] || ''; home = (hm.ic || '🏠') + ' ' + hm.name + (sn ? ' · ' + sn : ''); }
+  }
+  let vehicle = '', bestStars = -1, bestGem = 0;
+  for(const id of (G.vehicles || [])){
+    const v = (D.vehicles || []).find(x=>x.id === id);
+    if(!v) continue;
+    const st2 = v.stars || 1, gem = v.gemOnly ? 1 : 0;
+    if(st2 > bestStars || (st2 === bestStars && gem > bestGem)){ bestStars = st2; bestGem = gem; vehicle = v.kind === 'scooter' ? ((v.icon || '🛵') + ' ' + v.name) : ((v.icon || '🏎️') + ' ' + v.name + ' 보유'); }
+  }
+  const n = (G.stats && G.stats.deliveries) || 0;
+  const deliveries = '배달 ' + n + '건 — ' + (n >= 300 ? '베테랑' : n >= 100 ? '고수 라이더' : n > 0 ? '성실 라이더' : '신입 라이더');
+  const rep = Math.round((G.life && G.life.rep != null) ? G.life.rep : (D.life ? D.life.startRep : 60));
+  return {home: home || '(아직 무주택)', vehicle: vehicle || '🛵 스쿠터 라이더', deliveries: deliveries, rep: '평판 ' + rep};
+}
+
+/* ---------- C. 대기방(로비) ---------- */
+function lobbyMembers(){
+  const out = [];
+  for(const k in st.lobbyNorm){
+    const m = st.lobbyNorm[k];
+    if(m && m.uid) out.push({uid:m.uid, nick:m.nick || '라이더', g:m.g === 'f' ? 'f' : 'm', ready:m.ready !== false,
+      age:m.age || '', mbti:m.mbti || '', joinTs:Number(m.joinTs) || 0, ts:Number(m.ts) || 0});
+  }
+  out.sort((a, b)=> (a.joinTs - b.joinTs) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
+  return out;
+}
+function showLobby(){
+  st.screen = 'lobby'; setWrapMode('dt-opaque'); st.inLobby = true;
+  let h = '<div class="dt-screen dt-lobby" id="dtLobby">';
+  h += '<header class="dt-lobby-head"><div class="dt-lobby-title">💘 로테이션 소개팅</div><button class="dt-x" type="button" data-dt="leaveLobby" aria-label="로비 나가기">✕ 나가기</button></header>';
+  h += '<div class="dt-lobby-status"><span id="dtLobbyCount">🟢 실시간 연결 중…</span><span class="dt-age-badge">🔞 만 19세 이상</span></div>';
+  h += '<div class="dt-board"><div id="dtLobbySlots" class="dt-slots"></div><div id="dtLobbyStart" class="dt-startmsg"></div></div>';
+  h += '<div class="dt-rot" id="dtLobbyRot"></div>';
+  h += '<div class="dt-wavesec"><div class="dt-sec-title">💬 로비 한마디 <i>(프리셋만 · 상세 프로필은 방에서)</i></div>' +
+       '<div id="dtLobbyWaves" class="dt-wave-list"></div><div class="dt-wave-btns">';
+  for(let i = 0; i < DT.waves.length; i++) h += '<button class="dt-chip" type="button" data-dt="wave" data-i="' + i + '">' + esc(DT.waves[i]) + '</button>';
+  h += '</div></div>';
+  h += '<div class="dt-lobby-bottom"><button id="dtReadyBtn" class="dt-btn mint" type="button" data-dt="toggleReady">🔁 준비 완료 · ON</button>' +
+       '<div class="dt-lobby-meta"><span id="dtLobbySlot">⏰ 정각 타임까지 --분</span><span id="dtLobbyMine"></span></div></div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+  updateLobbyDom();
+}
+function updateLobbyDom(){
+  const box = $('dtLobby'); if(!box) return;
+  const members = lobbyMembers();
+  const ms = members.filter(m=>m.g === 'm'), fs = members.filter(m=>m.g === 'f');
+  const mc = Math.min(3, ms.length), fc = Math.min(3, fs.length);
+  const cnt = $('dtLobbyCount');
+  if(cnt) cnt.textContent = '🟢 ' + (st.connected ? '실시간 ' : '연결 중 ') + members.length + '명 접속';
+  const slots = $('dtLobbySlots');
+  if(slots){
+    const row = (list, g)=>{
+      const icon = g === 'm' ? '👨' : '👩'; const nm = g === 'm' ? '남자' : '여자';
+      const c = Math.min(3, list.length);
+      let s = '<div class="dt-srow ' + g + '"><div class="dt-scnt">' + icon + ' ' + nm + ' <b>' + c + ' / 3</b></div><div class="dt-scards">';
+      for(let i = 0; i < 3; i++){
+        const m = list[i];
+        if(m) s += '<div class="dt-scard on ' + g + '"><b>' + esc(m.nick).slice(0, 8) + '</b><i>' + esc([m.age, m.mbti].filter(Boolean).join(' · ') || '프로필') + '</i></div>';
+        else s += '<div class="dt-scard empty">빈 자리</div>';
+      }
+      s += '</div></div>';
+      return s;
+    };
+    let lights = '<div class="dt-lights" aria-label="6칸 점등">';
+    for(let i = 0; i < 6; i++){
+      const on = i < 3 ? i < mc : i - 3 < fc;
+      if(i === 3) lights += '<i class="dt-ldiv">|</i>';
+      lights += '<span class="dt-lamp' + (on ? ' on' : '') + '">' + (on ? '●' : '○') + '</span>';
+    }
+    lights += '</div>';
+    slots.innerHTML = lights + row(ms, 'm') + row(fs, 'f');
+  }
+  const stm = $('dtLobbyStart');
+  if(stm){
+    let txt, cls = 'dt-startmsg';
+    if(mc >= 3 && fc >= 3) txt = '💘 6명이 모였어요! 시작합니다…';
+    else if(mc >= 3 && fc < 3){ txt = '👨 남성 자리는 다 찼어요 · 여성 라이더 ' + (3 - fc) + '명 더 오면 시작!'; }
+    else if(fc >= 3 && mc < 3){ txt = '👩 여성 자리는 다 찼어요 · 남성 라이더 ' + (3 - mc) + '명 더 오면 시작!'; }
+    else if(members.length <= 1 && fc === 0 && mc === 1) txt = '지금은 조용해요. ' + DT.copy.quiet;
+    else txt = '🕯️ 남성 ' + mc + '/3 · 여성 ' + fc + '/3 — 실제 접속 중인 라이더만 들어와요. 봇은 없어요 🚫🤖';
+    if(mc >= 3 && fc >= 3) cls += ' hot';
+    stm.className = cls; stm.textContent = txt;
+  }
+  const waves = $('dtLobbyWaves');
+  if(waves){
+    const now = Date.now();
+    st.lobbyWaves = st.lobbyWaves.filter(w=> now - w.ts < 4000).slice(-6);
+    if(!st.lobbyWaves.length) waves.innerHTML = '<div class="dt-wave-empty">아직 한마디가 없어요 — 아래 프리셋을 눌러 인사해 보세요 👋</div>';
+    else waves.innerHTML = st.lobbyWaves.map(w=>'<div class="dt-wave ' + (w.g === 'f' ? 'f' : 'm') + '"><b>' + avatarBadge(w.g) + ' ' + esc(w.nick) + '</b> ' + esc(DT.waves[w.phrase] || '') + '</div>').join('');
+  }
+  const rb = $('dtReadyBtn');
+  if(rb){ rb.textContent = st.ready ? '🔁 준비 완료 · ON' : '🔁 준비 완료 · OFF (대기열 제외)'; rb.classList.toggle('off', !st.ready); }
+  const sl = $('dtLobbySlot');
+  if(sl){ const ns = nextSlot(); sl.textContent = ns ? ('⏰ 정각 타임(' + ns.label + ')까지 ' + ns.mins + '분') : '⏰ 정각 타임'; }
+  const mine = $('dtLobbyMine');
+  if(mine) mine.textContent = '내 오늘 매칭 ' + (matchingToday()) + '쌍 · 세션 ' + (P.stats.sessions || 0);
+}
+function matchingToday(){
+  const rd = P.rewardDay || {};
+  return (rd.date === realToday() && P.stats.matches) ? P.stats.matches : 0;
+}
+function nextSlot(){
+  const now = new Date();
+  const day = now.getDay(); const weekend = (day === 0 || day === 6);
+  const list = weekend ? DT.slots.weekend : DT.slots.weekday;
+  const cur = now.getHours() * 60 + now.getMinutes();
+  for(const m of list){
+    if(m > cur || (m === cur && now.getSeconds() === 0)){ const mm = m % 60; return {label: Math.floor(m / 60) + ':' + String(mm).padStart(2, '0'), mins: Math.max(0, m - cur)}; }
+  }
+  const first = list[0];
+  return {label: Math.floor(first / 60) + ':' + String(first % 60).padStart(2, '0'), mins: Math.max(0, 1440 - cur + first)};
+}
+function lobbyTrack(){
+  const s = sock.track(LOBBY, {uid:myUid(), nick:myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', age: st.profile.age || '', mbti: st.profile.mbti || '',
+    joinTs: st.joinTs || (st.joinTs = Date.now()), ready: !!st.ready, ts: Date.now()});
+  return s;
+}
+function enterLobby(){
+  clearTimeout(st.openTimer); st.openTimer = null; st.openSeen = false; st.openKey = ''; st.lobbyCand = null;
+  st.lobbyWaves = []; st.lobbyRaw = {}; st.lobbyNorm = {};
+  st.screen = 'lobby'; st.inLobby = true;
+  if(sock.topics[LOBBY]) sock.leave(LOBBY);
+  showLobby();
+  sock.connect();
+  sock.join(LOBBY, {
+    onEvent: onLobbyEvent,
+    onPresence: onLobbyPresence,
+    onJoin: ()=>{ lobbyTrack(); }
+  });
+}
+function onLobbyPresence(evt, payload){
+  presApply(st.lobbyRaw, evt, payload);
+  st.lobbyNorm = presNorm(st.lobbyRaw);
+  onLobbyChange();
+}
+function onLobbyEvent(evt, payload){
+  if(evt === 'lobby_wave' && payload && payload.uid){
+    st.lobbyWaves.push({uid:payload.uid, nick:payload.nick || '라이더', g:payload.g === 'f' ? 'f' : 'm', phrase:Math.max(0, Math.min(DT.waves.length - 1, Number(payload.phrase) || 0)), ts:Number(payload.ts) || Date.now()});
+    st.lobbyWaves = st.lobbyWaves.slice(-6);
+    sfx('tap'); updateLobbyDom();
+    return;
+  }
+  if(evt === 'room_open' && payload && payload.roomId && Array.isArray(payload.members)){
+    if(st.screen !== 'lobby' || sess) return;
+    if(!payload.members.some(m=>m && m.uid === myUid())) return;
+    st.openSeen = true;
+    clearTimeout(st.openTimer); st.openTimer = null;
+    enterRoom(payload);
+  }
+}
+function lobbyCandidates(norm){
+  const now = Date.now();
+  const arr = Object.values(norm).filter(m=>m && m.uid && m.ready !== false && !(st.skipUntil[m.uid] > now));
+  const sortJoin = (a, b)=> ((Number(a.joinTs) || 0) - (Number(b.joinTs) || 0)) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0);
+  const ms = arr.filter(m=>m.g !== 'f').sort(sortJoin);
+  const fs = arr.filter(m=>m.g === 'f').sort(sortJoin);
+  if(ms.length < DT.need.m || fs.length < DT.need.f) return null;
+  const mm = ms.slice(0, 3).sort((a, b)=> a.uid < b.uid ? -1 : 1);
+  const ff = fs.slice(0, 3).sort((a, b)=> a.uid < b.uid ? -1 : 1);
+  const members = mm.map((x, i)=>({uid:x.uid, g:'m', idx:i, nick:x.nick || '라이더'})).concat(ff.map((x, i)=>({uid:x.uid, g:'f', idx:i, nick:x.nick || '라이더'})));
+  return {mm:mm, ff:ff, members:members};
+}
+function onLobbyChange(){
+  if(st.screen !== 'lobby' || !st.inLobby || sess) { updateLobbyDom(); return; }
+  updateLobbyDom();
+  const cand = lobbyCandidates(st.lobbyNorm);
+  st.lobbyCand = cand;
+  if(!cand) return;
+  const me = myUid();
+  if(!cand.members.some(m=>m.uid === me)) return;
+  const sorted = cand.members.map(m=>m.uid).sort();
+  const key = sorted.join(',');
+  if(st.openSeen && st.openKey === key) return;
+  if(st.openKey === key && st.openTimer) return;
+  clearTimeout(st.openTimer); st.openTimer = null;
+  st.openKey = key;
+  const idx = sorted.indexOf(me);
+  const host = sorted[0];
+  const payload = {roomId: detRoomId(sorted), epoch:1, host:host, rounds:DT.rounds, roundSec:DT.roundSec, members:cand.members, openTs:Date.now()};
+  st.openTimer = setTimeout(()=>{
+    st.openTimer = null;
+    if(st.screen !== 'lobby' || !st.inLobby || sess) return;
+    sock.send(LOBBY, 'room_open', payload);
+    st.openSeen = true;
+    enterRoom(payload);
+  }, idx * DT.hostStepMs);
+}
+
+/* ---------- D. 방(ROOM) ---------- */
+function myWire(){
+  const p = st.profile; const G = SR.G || {};
+  const male = p.gender !== 'f';
+  const gd = male ? 'male' : 'female';
+  const gm = (A.GENDER && A.GENDER[gd]) || {hair: male ? 'short' : 'long', hairColor: male ? 0x1b1410 : 0x241a15};
+  const of = G.outfit || {};
+  return {
+    nick: myNick(), gender: male ? 'm' : 'f', age: p.age || '', mbti: p.mbti || '', job: p.job || '', appeal: p.appeal || '', kw: (p.kw || []).slice(0, 3), showStats: !!p.showStats,
+    stats: p.showStats ? myStats() : null,
+    hair: gm.hair, hairColor: gm.hairColor,
+    coat: (of.jacket && of.jacket.color) || '#20232e', jacketStyle: (of.jacket && of.jacket.style) || 'jacket',
+    pants: (of.pants && of.pants.color) || '#2d4166', cosmetic: G.cosmetic || null
+  };
+}
+function enterRoom(payload){
+  if(sess) return;
+  clearTimeout(st.openTimer); st.openTimer = null;
+  st.inLobby = false;
+  // 호스트는 로스터 확정 전까지 로비 채널에 남아 room_open을 재방송한다(유실 대비) · 다른 멤버는 로비를 바로 떠난다
+  if(payload.host !== myUid()) sock.leave(LOBBY);
+  const roomId = payload.roomId;
+  sess = st.sess = {
+    roomId: roomId, host: payload.host || '', epoch: payload.epoch || 1,
+    members: (payload.members || []).slice(), profiles: {}, acks: {}, gone: {}, present: {}, roomRaw: {},
+    phase: 'joining', rosterSent: false, roster: null, rounds: null, joinedAt: 0,
+    r: -1, startTs: 0, questionId: null, pairs: null, pair: null, pairTopic: null, pairJoined: false, oppUid: null, oppProfile: null,
+    chat: [], lastChatAt: 0, lastReactAt: 0, reactUntil: {}, reactSent: 0, reactIn: [], chatInTs: [],
+    memos: {}, memoCur: null, memoDeadline: 0,
+    hostAdvance: null, voteDeadline: 0, voted: false, myVote: undefined, votes: {}, voteFinalized: false, voteReqAt: 0,
+    resultApplied: false, result: null, myMatchUid: null, rewarded: false, restGranted: false, emptyChair: false, ended: false,
+    pendingTakeover: false, newHost: '', takeoverAt: 0, ballotJoined: {}, rejoinTries: 0, joined: false, lastOpenBc: 0
+  };
+  sess.roomTopic = roomTopic(roomId);
+  sess.openPayload = payload;
+  sess.profiles[myUid()] = myWire();
+  sock.join(sess.roomTopic, {onEvent: onRoomEvent, onPresence: onRoomPresence, onJoin: onRoomJoin});
+  // 비밀 투표 토픽: 나는 내 것, 호스트는 6명 전부(투표자+호스트 2명만)
+  joinBallot(myUid());
+  if(sess.host === myUid()){
+    for(const m of sess.members) if(m && m.uid) joinBallot(m.uid);
+  }
+  showJoining();
+}
+function joinBallot(uid){
+  if(!sess || sess.ballotJoined[uid]) return;
+  sess.ballotJoined[uid] = true;
+  sock.join(ballotTopicOf(sess.roomId, uid), {
+    onEvent: (evt, payload)=>{ if(evt === 'vote' && payload && payload.uid) hostRecordVote(payload.uid, payload.pick, payload.ts); }
+  });
+}
+function onRoomJoin(){
+  if(!sess) return;
+  sess.joined = true; sess.joinedAt = Date.now();
+  sock.track(sess.roomTopic, {uid: myUid(), nick: myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', joinTs: st.joinTs || Date.now(), ts: Date.now()});
+  sock.send(sess.roomTopic, 'room_hello', {uid: myUid(), rejoin:false, profile: myWire()});
+  if(sess.host === myUid() && !sess.ballotJoined[myUid()]){ joinBallot(myUid()); for(const m of sess.members) joinBallot(m.uid); }
+}
+function onRoomPresence(evt, payload){
+  if(!sess) return;
+  presApply(sess.roomRaw, evt, payload);
+  const norm = presNorm(sess.roomRaw);
+  const prev = sess.present || {};
+  for(const uid of Object.keys(prev)){
+    if(!norm[uid] && uid !== myUid()) onMemberLeft(uid);
+  }
+  sess.present = {};
+  for(const uid of Object.keys(norm)) sess.present[uid] = true;
+}
+function onMemberLeft(uid){
+  if(!sess || sess.gone[uid]) return;
+  sess.gone[uid] = true;
+  if(uid === sess.oppUid && (sess.phase === 'round' || sess.phase === 'memo')) oppLeft();
+  if(uid === sess.host && uid !== myUid()){
+    const remaining = sess.members.filter(m=>m.uid !== uid && !sess.gone[m.uid]).map(m=>m.uid).sort();
+    if(remaining.length){
+      sess.newHost = remaining[0]; sess.takeoverAt = Date.now() + 300; sess.pendingTakeover = true;
+    }
+  }
+}
+
+/* ---------- ROOM 이벤트 ---------- */
+function onRoomEvent(evt, p){
+  if(!sess || !p) return;
+  if(evt === 'room_hello'){
+    if(p.uid && p.profile) sess.profiles[p.uid] = p.profile;
+    if(sess.host === myUid() && sess.phase === 'joining' && !sess.rosterSent) hostTick(Date.now());
+    if(sess.phase === 'round' || sess.phase === 'memo' || sess.phase === 'final') refreshOppProfile();
+    return;
+  }
+  if(evt === 'room_roster'){
+    if(sess.phase !== 'joining' && sess.phase !== 'readycheck') return;
+    if((p.epoch || 1) < (sess.epoch || 1)) return;
+    sess.roster = p; sess.rounds = p.rounds; sess.epoch = p.epoch || sess.epoch; sess.host = p.host || sess.host;
+    if(Array.isArray(p.members)){
+      sess.members = p.members.map(m=>({uid:m.uid, g:m.g, idx:m.idx, nick:m.nick}));
+      for(const m of p.members) if(m && m.uid && m.profile) sess.profiles[m.uid] = m.profile;
+    }
+    sess.phase = 'readycheck';
+    sess.ackDeadline = Date.now() + DT.warmupSec * 1000;
+    sess.acked = false; sess.acks = sess.acks || {};
+    showReadyCheck();
+    return;
+  }
+  if(evt === 'ready_check'){
+    if(sess.phase === 'readycheck' || sess.phase === 'joining'){ sess.ackDeadline = Number(p.deadline) || (Date.now() + DT.warmupSec * 1000); }
+    return;
+  }
+  if(evt === 'room_ack'){
+    if(p.uid){ sess.acks[p.uid] = true; }
+    return;
+  }
+  if(evt === 'round_start'){
+    if((p.epoch || 0) < (sess.epoch || 0)) return;
+    if(sess.phase === 'result') return;
+    startRound(p);
+    return;
+  }
+  if(evt === 'round_end'){ return; }
+  if(evt === 'vote_open'){
+    if(sess.phase === 'result') return;
+    startFinal(p);
+    return;
+  }
+  if(evt === 'vote_req'){
+    if(sess.voted && sess.myVote !== undefined){
+      sock.send(ballotTopicOf(sess.roomId, myUid()), 'vote', {uid: myUid(), pick: sess.myVote, ts: Date.now()});
+    }
+    if(p.deadline) sess.voteDeadline = Number(p.deadline);
+    return;
+  }
+  if(evt === 'vote_result'){
+    applyResult(p);
+    return;
+  }
+  if(evt === 'host_takeover'){
+    if(p.host && p.host !== sess.host){ sess.host = p.host; sess.epoch = Math.max(sess.epoch || 1, Number(p.epoch) || 1); sess.pendingTakeover = false; }
+    return;
+  }
+  if(evt === 'room_sync'){
+    if(p.phase === 'final' && sess.phase !== 'final' && sess.phase !== 'result'){ startFinal({deadline: p.deadline || Date.now() + DT.voteSec * 1000, ballotTopicByUid:{}}); }
+    return;
+  }
+  if(evt === 'room_abort'){
+    const uids = Array.isArray(p.uids) ? p.uids.filter(x=>typeof x === 'string') : [];
+    for(const u of uids) st.skipUntil[u] = Date.now() + 30000;
+    if(uids.indexOf(myUid()) >= 0) st.ready = false;
+    const wasPhase = sess.phase;
+    cleanupRoom();
+    if(wasPhase === 'readycheck' || wasPhase === 'joining'){ toast('😢 한 명이 응답하지 않아 대기방으로 돌아왔어요', '', 2600); }
+    if(st.open) enterLobby();
+    return;
+  }
+  if(evt === 'room_close'){
+    cleanupRoom();
+    if(st.open){ if(p.reason === 'empty') toast('방이 종료됐어요', '', 2200); enterLobby(); }
+    return;
+  }
+}
+
+/* ---------- 방 정리 ---------- */
+function leavePairTopic(){
+  if(sess && sess.pairTopic){ sock.leave(sess.pairTopic); sess.pairTopic = null; sess.pairJoined = false; }
+}
+function cleanupRoom(){
+  if(!sess) return;
+  if(sess.pairTopic) sock.leave(sess.pairTopic);
+  if(sess.roomTopic) sock.leave(sess.roomTopic);
+  for(const uid in sess.ballotJoined) sock.leave(ballotTopicOf(sess.roomId, uid));
+  sess = st.sess = null;
+  st.finalPick = null; st.memoDraft = null;
+  hideScene();
+}
+function abortRoom(uids){
+  if(!sess) return;
+  const list = (uids || []).slice();
+  sock.send(sess.roomTopic, 'room_abort', {reason:'noshow', uids:list});
+  for(const u of list) st.skipUntil[u] = Date.now() + 7000;
+  if(list.indexOf(myUid()) >= 0) st.ready = false;
+  cleanupRoom();
+  if(st.open) enterLobby();
+}
+/* ---------- D-2. 준비 확인(10초) ---------- */
+function showJoining(){
+  st.screen = 'joining'; setWrapMode('dt-opaque');
+  dtBody.innerHTML = '<div class="dt-screen dt-joining"><div class="dt-spin">💘</div><b>방에 입장하는 중…</b><i>6명의 프로필을 모으고 있어요</i></div>';
+}
+function showReadyCheck(){
+  st.screen = 'readycheck'; setWrapMode('dt-opaque');
+  const ms = sess.members.map(m=>{
+    const pr = sess.profiles[m.uid] || {};
+    return '<div class="dt-rcard ' + (m.g === 'f' ? 'f' : 'm') + (m.uid === myUid() ? ' me' : '') + '"><b>' + avatarBadge(m.g) + ' ' + esc((pr.nick || m.nick || '라이더')) + (m.uid === myUid() ? ' <em>나</em>' : '') + '</b><i>' + esc([pr.age, pr.mbti, pr.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>';
+  }).join('');
+  let h = '<div class="dt-screen dt-ready" id="dtReady">';
+  h += '<div class="dt-ready-title">💘 6명이 모였어요!</div><div class="dt-ready-sub">시작할게요 — 아래 버튼으로 준비를 확인해 주세요</div>';
+  h += '<div class="dt-ready-cd" id="dtReadyCd">' + DT.warmupSec + '</div>';
+  h += '<div class="dt-ready-list">' + ms + '</div>';
+  h += '<button class="dt-btn pink big" type="button" data-dt="ack" id="dtAckBtn">네, 좋아요! 👍</button>';
+  h += '<button class="dt-btn ghost" type="button" data-dt="leaveReady">나가기</button>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+  sfx('bell'); haptic(20);
+}
+function ackReady(){
+  if(!sess || st.screen !== 'readycheck' || sess.acked) return;
+  sess.acked = true; sess.acks[myUid()] = true;
+  sock.send(sess.roomTopic, 'room_ack', {uid: myUid(), ok:true});
+  const b = $('dtAckBtn'); if(b){ b.textContent = '✅ 준비 완료! 곧 시작해요…'; b.disabled = true; }
+  sfx('ok');
+  if(sess.host === myUid()) hostTick(Date.now());
+}
+function buildRoster(){
+  const mems = sess.members.slice();
+  const mm = mems.filter(m=>m.g !== 'f').sort((a, b)=>a.idx - b.idx);
+  const ff = mems.filter(m=>m.g === 'f').sort((a, b)=>a.idx - b.idx);
+  const rounds = [];
+  for(let r = 0; r < DT.rounds; r++){
+    const arr = [];
+    for(let i = 0; i < 3; i++){
+      arr.push({k:i, m:mm[i].uid, f:ff[(i + r) % 3].uid, topic: pairTopicOf(sess.roomId, r, i)});
+    }
+    rounds.push(arr);
+  }
+  const members = mm.map(m=>({uid:m.uid, idx:m.idx, g:'m', nick:(sess.profiles[m.uid] && sess.profiles[m.uid].nick) || m.nick || '라이더', profile: sess.profiles[m.uid] || {}}))
+    .concat(ff.map(m=>({uid:m.uid, idx:m.idx, g:'f', nick:(sess.profiles[m.uid] && sess.profiles[m.uid].nick) || m.nick || '라이더', profile: sess.profiles[m.uid] || {}})));
+  return {epoch: sess.epoch, host: sess.host, roomId: sess.roomId, members: members, rounds: rounds};
+}
+function sendRoster(){
+  if(!sess || sess.rosterSent) return;
+  sess.rosterSent = true;
+  const roster = buildRoster();
+  sess.roster = roster; sess.rounds = roster.rounds; sess.members = roster.members.map(m=>({uid:m.uid, g:m.g, idx:m.idx, nick:m.nick}));
+  // host도 투표 토픽 6개 조인(로스터 확정 후)
+  for(const m of roster.members) joinBallot(m.uid);
+  sock.send(sess.roomTopic, 'room_roster', roster);
+  if(sock.topics[LOBBY]) sock.leave(LOBBY);   // 호스트 — 로스터 확정 후 로비 채널 정리
+  sess.phase = 'readycheck';
+  sess.ackDeadline = Date.now() + DT.warmupSec * 1000;
+  sess.acked = false;
+  sock.send(sess.roomTopic, 'ready_check', {deadline: sess.ackDeadline, epoch: sess.epoch});
+  showReadyCheck();
+}
+
+/* ---------- E. 라운드 ---------- */
+function questionFor(roomId, r){
+  const b = DT.balance[hashStr(roomId + '|q|' + r) % DT.balance.length];
+  return b.id;
+}
+function balanceById(id){ return DT.balance.find(b=>b.id === id) || DT.balance[0]; }
+function iceFor(roomId, r){
+  const h = hashStr(roomId + '|ice|' + r);
+  const out = [];
+  for(let i = 0; i < 3; i++) out.push(DT.icebreakers[(h + i * 5) % DT.icebreakers.length]);
+  return out;
+}
+function pairOfRound(rounds, r, uid){
+  const arr = (rounds && rounds[r]) || [];
+  for(const p of arr){ if(p.m === uid || p.f === uid) return p; }
+  return null;
+}
+function hostStartRound(r){
+  if(!sess) return;
+  const pairs = sess.rounds[r];
+  const startTs = Date.now() + DT.roundLeadSec * 1000;
+  const payload = {epoch: sess.epoch, r: r, startTs: startTs, questionId: questionFor(sess.roomId, r), pairs: pairs};
+  sock.send(sess.roomTopic, 'round_start', payload);
+  startRound(payload);
+}
+function startRound(p){
+  if(!sess) return;
+  const roomId = sess.roomId;
+  sess.r = Number(p.r) || 0; sess.startTs = Number(p.startTs) || Date.now(); sess.questionId = Number(p.questionId) || 1;
+  sess.pairs = p.pairs || (sess.rounds && sess.rounds[sess.r]) || [];
+  sess.phase = 'round'; sess.ended = false; sess.endedAt = 0;
+  sess.chat = []; sess.reactInTs = []; sess.reactSent = 0; sess.lastReactAt = 0; sess.reactUntil = {}; sess.lastChatAt = 0; sess.chatIn = [];
+  sess.memoCur = null; sess.acked = false; sess.oppLeftSeen = false;
+  const pair = pairOfRound(sess.rounds, sess.r, myUid()) || (sess.pairs.find(x=>x.m === myUid() || x.f === myUid()) || null);
+  leavePairTopic();
+  sess.pair = pair; sess.oppUid = pair ? (pair.m === myUid() ? pair.f : pair.m) : null;
+  sess.oppProfile = (sess.oppUid && sess.profiles[sess.oppUid]) || null;
+  sess.emptyChair = !!(sess.oppUid && (sess.gone[sess.oppUid] || isBlockedUid(sess.oppUid)));
+  if(sess.oppUid && isBlockedUid(sess.oppUid)) sess.emptyChair = true;
+  if(!sess.emptyChair && pair){
+    sess.pairTopic = pair.topic; sess.pairJoined = true;
+    const tp = pair.topic;
+    sock.join(tp, {onEvent: (evt, payload)=>{ if(sess && sess.pairTopic === tp) onPairEvent(evt, payload); }, onJoin: ()=>{ /* joined */ }});
+  }
+  showRound();
+  buildOrUpdateScene();
+  sfx('bell'); haptic(15);
+}
+function refreshOppProfile(){
+  if(!sess || !sess.oppUid) return;
+  const pr = sess.profiles[sess.oppUid];
+  if(pr){ sess.oppProfile = pr; if(SC.oppProfile !== pr) applyOppLook(pr); }
+}
+function oppNick(){ return isBlockedUid(sess && sess.oppUid) ? DT.copy.blockedUser : ((sess && sess.oppProfile && sess.oppProfile.nick) || (sess && sess.oppUid ? '상대' : '상대')); }
+function roundEl(){ return sess ? (Date.now() - sess.startTs) / 1000 : 0; }
+
+function showRound(){
+  st.screen = 'round'; setWrapMode('dt-scene');
+  const opp = sess.oppProfile || {};
+  const rno = sess.r + 1;
+  const b = balanceById(sess.questionId);
+  const ices = iceFor(sess.roomId, sess.r);
+  let h = '<div class="dt-screen dt-round" id="dtRound">';
+  h += '<div class="dt-topbar">' +
+       '<button class="dt-more" type="button" data-dt="more" aria-label="더보기 · 신고·차단·중도 퇴장">···</button>' +
+       '<div class="dt-head"><b id="dtRoundTitle">💘 새로운 인연</b><i id="dtRoundSub">· ' + esc(oppNick()) + '</i></div>' +
+       '<div class="dt-clock" id="dtClock">' + mmss(DT.roundSec) + '</div>' +
+       '</div>';
+  h += '<button class="dt-closecam" type="button" data-dt="closecam" id="dtCloseCam">🔍 상대 크게</button>';
+  h += '<div class="dt-safety" id="dtSafety">' + esc(DT.copy.safety) + '</div>';
+  h += '<div class="dt-intro" id="dtIntro">' +
+       '<div class="dt-intro-n">두근두근… 오늘의 ' + rno + '번째 상대</div>' +
+       '<div class="dt-intro-cd" id="dtIntroCd">3</div>' +
+       '<div class="dt-intro-card" id="dtIntroCard"></div>' +
+       '</div>';
+  h += '<div class="dt-bal hidden" id="dtBal">' +
+       '<div class="dt-bal-tag">⚖️ 오늘의 밸런스 질문</div>' +
+       '<div class="dt-bal-q" id="dtBalQ">' + esc(b.topic) + '</div>' +
+       '<div class="dt-bal-opts">' +
+       '<button class="dt-bal-btn a" type="button" data-dt="bal" data-ab="a" id="dtBalA">A · ' + esc(b.a) + '</button>' +
+       '<span class="dt-bal-vs">vs</span>' +
+       '<button class="dt-bal-btn b" type="button" data-dt="bal" data-ab="b" id="dtBalB">B · ' + esc(b.b) + '</button>' +
+       '</div><div class="dt-bal-hint">💬 답은 채팅으로!</div>' +
+       '</div>';
+  h += '<div class="dt-empty hidden" id="dtEmpty"><div class="dt-empty-ico">🪑</div><b>' + esc(DT.copy.emptyChair) + '</b><i>' + esc(DT.copy.emptyChairSub) + '</i></div>';
+  h += '<div class="dt-chatzone">';
+  h += '<div id="dtChat" class="dt-chat" role="log" aria-live="polite"></div>';
+  h += '<div id="dtIceRow" class="dt-ice">' + ices.map((t, i)=>'<button class="dt-chip" type="button" data-dt="ice" data-i="' + i + '">' + esc(t) + '</button>').join('') + '</div>';
+  h += '<div class="dt-reactrow" id="dtReactRow">';
+  for(const rc of DT.reactions) h += '<button class="dt-react" type="button" data-dt="react" data-kind="' + rc.id + '" aria-label="' + esc(rc.label) + '">' + rc.icon + '</button>';
+  h += '<span class="dt-react-hint" id="dtReactHint">리액션은 무료 · 3D로 보여요</span></div>';
+  h += '<form id="dtForm" class="dt-form" autocomplete="off">' +
+       '<input id="dtInput" class="dt-input" type="text" maxlength="140" placeholder="1:1 메시지 입력 (최대 140자)" aria-label="1:1 메시지 입력">' +
+       '<button type="submit" class="dt-send" id="dtSend">전송</button></form>';
+  h += '</div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+  if(st.closeCam){ st.closeCam = false; }
+  updateRoundDom(roundEl());
+}
+function updateRoundDom(el){
+  if(st.screen !== 'round' || !sess) return;
+  const intro = $('dtIntro'), bal = $('dtBal'), clock = $('dtClock'), title = $('dtRoundTitle'), sub = $('dtRoundSub');
+  const safety = $('dtSafety'), ice = $('dtIceRow'), empty = $('dtEmpty'), form = $('dtForm'), react = $('dtReactRow');
+  if(!clock) return;
+  const remain = DT.roundSec - el;
+  clock.textContent = el < 0 ? mmss(Math.max(0, -el)) : mmss(Math.max(0, remain));
+  clock.classList.toggle('neon', el >= 45);
+  wrap.classList.toggle('dt-neon', el >= 45 && el < DT.roundSec);
+  if(el < 0){
+    if(title) title.textContent = '💘 ' + (sess.r + 1) + '번째 상대';
+    if(sub) sub.textContent = '';
+    if(intro){
+      intro.classList.remove('hidden');
+      const cd = $('dtIntroCd'); if(cd) cd.textContent = String(Math.max(1, Math.ceil(-el)));
+      const card = $('dtIntroCard');
+      if(card && card.dataset.k !== String(sess.oppUid)){
+        card.dataset.k = String(sess.oppUid);
+        const p = sess.oppProfile || {};
+        card.innerHTML = '<div class="dt-intro-nick">' + avatarBadge(p.gender) + ' ' + esc(oppNick()) + '</div>' +
+          '<div class="dt-intro-meta">' + esc([p.age, p.mbti, p.job].filter(Boolean).join(' · ') || '프로필') + '</div>' +
+          '<div class="dt-intro-appeal">"' + esc(p.appeal || '말 걸어 주세요 😄') + '"</div>';
+      }
+    }
+  } else if(intro){ intro.classList.add('hidden'); }
+  if(el >= 0 && title){ title.textContent = '💘 새로운 인연'; if(sub) sub.textContent = '· ' + oppNick(); }
+  if(bal) bal.classList.toggle('hidden', !(el >= 20 && el < 45) || sess.emptyChair);
+  if(safety) safety.classList.toggle('shrink', el >= 10);
+  if(ice){
+    ice.classList.toggle('hidden', !(el >= 0 && el < 20) || sess.emptyChair);
+    if(el >= 20 && !ice.dataset.used) ice.dataset.used = '1';
+    if(el < 20) ice.dataset.used = '';
+  }
+  if(empty){
+    empty.classList.toggle('hidden', !sess.emptyChair);
+    form && form.classList.toggle('disabled', !!sess.emptyChair);
+    react && react.classList.toggle('disabled', !!sess.emptyChair);
+  }
+  if(el >= DT.roundSec) endRoundLocal();
+}
+function addChat(m, mine, sys){
+  if(!sess) return;
+  sess.chat.push({id:m.id || newMsgId(), nick:m.nick || (mine ? myNick() : oppNick()), body:m.body || '', ts:m.ts || Date.now(), mine:!!mine, sys:!!sys});
+  if(sess.chat.length > 60) sess.chat.splice(0, sess.chat.length - 60);
+  renderChat();
+}
+function renderChat(){
+  const box = $('dtChat'); if(!box || !sess) return;
+  const blocked = isBlockedUid(sess.oppUid);
+  box.innerHTML = sess.chat.map(m=>{
+    if(m.sys) return '<div class="dt-cmsg sys">' + esc(m.body) + '</div>';
+    return '<div class="dt-cmsg ' + (m.mine ? 'mine' : 'them') + '"><b>' + esc(m.mine ? '나' : (blocked ? DT.copy.blockedUser : m.nick)) + '</b><span>' + esc(m.body) + '</span></div>';
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function hint(text, ms){
+  const el = $('dtReactHint'); if(el){ el.textContent = text; el.classList.add('warn');
+    clearTimeout(hint._t); hint._t = setTimeout(()=>{ const e2 = $('dtReactHint'); if(e2){ e2.textContent = '리액션은 무료 · 3D로 보여요'; e2.classList.remove('warn'); } }, ms || 2200); }
+}
+function canChat(){
+  if(!sess || st.screen !== 'round' || sess.emptyChair) return false;
+  if(isBlockedUid(sess.oppUid)) return false;
+  if(Date.now() < st.chatLockUntil) return false;
+  const el = roundEl(); return el >= 0 && el < DT.roundSec;
+}
+function sendChat(raw){
+  if(!sess || st.screen !== 'round') return;
+  if(sess.emptyChair){ hint('지금은 빈 의자라 보낼 수 없어요'); return; }
+  if(isBlockedUid(sess.oppUid)){ hint('차단한 사용자에게는 보낼 수 없어요'); return; }
+  const el = roundEl();
+  if(el < 0){ hint('곧 시작해요!'); return; }
+  if(el >= DT.roundSec){ hint('라운드가 끝났어요'); return; }
+  if(Date.now() < st.chatLockUntil){ hint('잠시 후 다시 보내 주세요'); return; }
+  const now = Date.now();
+  if(now - sess.lastChatAt < DT.chatCdMs){ hint('천천히! 1.5초에 한 번만 보낼 수 있어요'); return; }
+  const mc = maskContact(raw);
+  let t = mc.text;
+  if(mc.hit){
+    st.contactHits = (st.contactHits || 0) + 1;
+    toast('⚠️ 연락처·계좌·SNS는 보낼 수 없어요 — ● 처리했어요', 'warn', 2600);
+    if(st.contactHits >= 3){ st.chatLockUntil = Date.now() + 10000; st.contactHits = 0; toast('🚫 연락처 유도 반복 — 10초 입력 잠금', 'warn', 2600); }
+  }
+  const f = (SR.Chat && SR.Chat.filterOutgoing) ? SR.Chat.filterOutgoing(t) : {ok: t.trim().length > 0, text:t.trim(), masked:false};
+  if(!f.ok){ hint(f.msg || '보낼 수 없어요'); return; }
+  if(f.masked) hint('⚠️ 일부 표현은 필터로 가려졌어요');
+  sess.lastChatAt = now;
+  const msg = {id: newMsgId(), uid: myUid(), nick: myNick(), body: f.text, ts: now};
+  addChat(msg, true);
+  if(sess.pairTopic) sock.send(sess.pairTopic, 'chat', msg);
+  const inp = $('dtInput'); if(inp){ inp.value = ''; }
+  sfx('tap');
+}
+function onPairEvent(evt, p){
+  if(!sess || !p) return;
+  if(evt === 'chat'){
+    if(!p.uid || p.uid === myUid()) return;
+    if(isBlockedUid(p.uid)) return;
+    const now = Date.now();
+    sess.chatIn = (sess.chatIn || []).filter(t=> now - t < 1500);
+    if(sess.chatIn.length >= 8) return;
+    const mc = maskContact(p.body);
+    const fin = (SR.Chat && SR.Chat.filterIncoming) ? SR.Chat.filterIncoming(mc.text) : mc.text;
+    if(!fin) return;
+    sess.chatIn.push(now);
+    addChat({id:p.id, nick:(sess.oppProfile && sess.oppProfile.nick) || p.nick || '상대', body:fin, ts:Number(p.ts) || now}, false);
+    sfx('chime');
+    return;
+  }
+  if(evt === 'react'){
+    if(!p.uid || p.uid === myUid()) return;
+    if(isBlockedUid(p.uid)) return;
+    applyReactVisual(p.kind, 'opp');
+    if(p.kind === 'coffee') addChat({body:'☕ ' + oppNick() + '님이 아메리카노를 건넸어요!'}, false, true);
+    return;
+  }
+  if(evt === 'bye'){
+    if(p.uid && p.uid !== myUid()) oppLeft();
+    return;
+  }
+}
+function oppLeft(){
+  if(!sess || sess.emptyChair) return;
+  sess.emptyChair = true; sess.oppLeftSeen = true;
+  leavePairTopic();
+  if(SC.opp && SC.opp.root) SC.opp.root.visible = false;
+  const empty = $('dtEmpty'); if(empty) empty.classList.remove('hidden');
+  const form = $('dtForm'); if(form) form.classList.add('disabled');
+  const react = $('dtReactRow'); if(react) react.classList.add('disabled');
+  addChat({body:'🪑 ' + DT.copy.emptyChair}, false, true);
+  toast('🪑 ' + DT.copy.emptyChair, '', 2400);
+  sfx('lose');
+}
+function sendReact(kind){
+  if(!sess || st.screen !== 'round' || sess.emptyChair) return;
+  if(isBlockedUid(sess.oppUid)) return;
+  const el = roundEl(); if(el < 0 || el >= DT.roundSec) return;
+  const now = Date.now();
+  if(now - (sess.lastReactAt || 0) < DT.reactCdMs){ hint('조금만 천천히!'); return; }
+  if(now < (sess.reactUntil[kind] || 0)){ hint('조금만 천천히!'); return; }
+  if((sess.reactSent || 0) >= DT.reactMaxPerRound){ hint('리액션은 라운드당 12회까지!'); return; }
+  sess.lastReactAt = now; sess.reactUntil[kind] = now + DT.reactKindCdMs; sess.reactSent = (sess.reactSent || 0) + 1;
+  if(sess.pairTopic) sock.send(sess.pairTopic, 'react', {uid: myUid(), kind: kind, ts: now});
+  applyReactVisual(kind, 'me');
+  if(kind === 'coffee') addChat({body:'☕ 내가 아메리카노를 건넸어요!'}, true, true);
+  sfx(kind === 'laugh' ? 'coin' : kind === 'heart' ? 'ok' : 'tap');
+}
+function endRoundLocal(){
+  if(!sess || sess.ended) return;
+  sess.ended = true; sess.endedAt = Date.now();
+  leavePairTopic();
+  sess.memoCur = {stars:'', memo:''};
+  sess.memoDeadline = Date.now() + DT.memoSec * 1000;
+  if(sess.host === myUid() && !sess.hostAdvance){
+    sess.hostAdvance = {at: sess.memoDeadline, r: sess.r};
+  }
+  if(sess.emptyChair && !sess.restGranted){
+    sess.restGranted = true;
+    addEnergy(DT.reward.restEnergy);
+    toast('🧘 잠깐 휴식 보너스 · ⚡ 기력 +' + DT.reward.restEnergy, '', 2200);
+  }
+  showMemo();
+}
+
+/* ---------- F. 비밀 메모 (12초 · 절대 전송 안 됨) ---------- */
+function showMemo(){
+  st.screen = 'memo'; setWrapMode('dt-scene dt-memo');
+  let h = '<div class="dt-screen dt-memo" id="dtMemo">';
+  h += '<div class="dt-memo-head">💭 방금 <b>' + esc(oppNick()) + '</b> 어땠나요?</div>';
+  h += '<div class="dt-memo-cd" id="dtMemoCd">' + DT.memoSec + '</div>';
+  h += '<div class="dt-stars">' +
+       '<button class="dt-star like" type="button" data-dt="memoStar" data-v="like">👀<span>관심</span></button>' +
+       '<button class="dt-star ok" type="button" data-dt="memoStar" data-v="ok">😐<span>보통</span></button>' +
+       '<button class="dt-star friend" type="button" data-dt="memoStar" data-v="friend">🤝<span>친구</span></button>' +
+       '</div>';
+  h += '<input id="dtMemoInput" class="dt-input dt-memo-input" type="text" maxlength="20" placeholder="한 줄 메모 (선택 · 20자)" aria-label="비밀 메모 20자" autocomplete="off">';
+  h += '<button class="dt-btn pink" type="button" data-dt="memoNext" id="dtMemoNext">다음 상대로 →</button>';
+  h += '<div class="dt-note">🔒 메모는 <b>내 기기에만</b> 저장되고 상대에게 절대 전송되지 않아요</div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+}
+function saveMemoAndClose(auto){
+  if(!sess || st.screen !== 'memo') return;
+  const cur = sess.memoCur || {stars:'', memo:''};
+  const stars = cur.stars || 'ok';
+  let memo = cur.memo || '';
+  const inp = $('dtMemoInput');
+  if(inp && inp.value.trim()) memo = inp.value;
+  if(memo){
+    const mc = maskContact(memo);
+    if(mc.hit){ toast('⚠️ 연락처·계좌는 메모에도 저장 안 돼요 — ● 처리했어요', 'warn', 2400); memo = mc.text; }
+    const f = (SR.Chat && SR.Chat.filterOutgoing) ? SR.Chat.filterOutgoing(memo) : {ok:true, text:memo};
+    memo = f.ok ? f.text : '';
+    if(memo.length > DT.memoMax) memo = memo.slice(0, DT.memoMax);
+  }
+  if(sess.oppUid) sess.memos[sess.oppUid] = {stars: stars, memo: memo, nick: oppNick(), at: Date.now()};
+  sess.memoDone = true;
+  sfx('tap');
+  showWaiting(sess.r < DT.rounds - 1 ? '다음 상대를 준비하고 있어요…' : '곧 오늘의 마지막 선택이 시작돼요…');
+}
+function showWaiting(text, keepScene){
+  st.screen = 'waiting';
+  if(keepScene === false) setWrapMode('dt-opaque'); else setWrapMode('dt-scene');
+  dtBody.innerHTML = '<div class="dt-screen dt-joining"><div class="dt-spin">💘</div><b>' + esc(text || '잠시만요…') + '</b><i id="dtWaitSub"></i></div>';
+}
+
+/* ---------- G. 최종 선택 (45초) ---------- */
+function startFinal(p){
+  if(!sess) return;
+  sess.phase = 'final'; sess.voteDeadline = Number(p.deadline) || (Date.now() + DT.voteSec * 1000);
+  sess.voted = false; sess.myVote = undefined; sess.votes = sess.votes || {}; sess.voteFinalized = false;
+  if(sess.r < DT.rounds - 1){ sess.r = DT.rounds - 1; }
+  joinBallot(myUid());
+  st.finalPick = null;
+  showFinal();
+  sfx('win');
+}
+function myOpponentsByRound(){
+  const out = [];
+  if(!sess || !sess.rounds) return out;
+  for(let r = 0; r < DT.rounds; r++){
+    const pr = pairOfRound(sess.rounds, r, myUid());
+    if(!pr) continue;
+    const opp = pr.m === myUid() ? pr.f : pr.m;
+    out.push({r: r, uid: opp, profile: sess.profiles[opp] || {}, memo: sess.memos[opp] || null});
+  }
+  return out;
+}
+function showFinal(){
+  st.screen = 'final'; setWrapMode('dt-scene dt-final');
+  const opps = myOpponentsByRound();
+  let h = '<div class="dt-screen dt-final" id="dtFinal">';
+  h += '<div class="dt-final-head"><b>' + esc(DT.copy.finalTitle) + '</b><span class="dt-vote-cd" id="dtFinalCd">' + mmss(DT.voteSec) + '</span></div>';
+  h += '<div class="dt-final-cards" id="dtFinalCards">';
+  for(const o of opps){
+    const p = o.profile || {};
+    const memo = o.memo;
+    const starIcon = memo ? ({like:'👀 관심', ok:'😐 보통', friend:'🤝 친구'}[memo.stars || 'ok']) : '';
+    h += '<button type="button" class="dt-fcard' + (st.finalPick === o.uid ? ' on' : '') + '" data-dt="finalPick" data-uid="' + esc(o.uid) + '">' +
+         profileCardHtml({nick:oppNickOf(o.uid, p), gender: p.gender || (st.profile.gender === 'f' ? 'm' : 'f'), age:p.age, mbti:p.mbti, job:p.job, appeal:p.appeal, kw:p.kw, showStats:p.showStats, stats:p.stats}, {cls:'sm'}) +
+         '<div class="dt-fmemo">' + (memo ? ('<b>' + starIcon + '</b> ' + (memo.memo ? '"' + esc(memo.memo) + '"' : '<i>메모 없음</i>')) : '<i>메모 없음</i>') + '</div>' +
+         '</button>';
+  }
+  h += '</div>';
+  h += '<div class="dt-final-actions">' +
+       '<button class="dt-btn pink big" type="button" data-dt="finalSend" id="dtFinalSend" disabled>❤️ 이 사람과 매칭되기</button>' +
+       '<button class="dt-btn ghost" type="button" data-dt="finalPass">🤍 관심 없음 (패스)</button>' +
+       '</div>';
+  h += '<div class="dt-note">선택은 <b>정확히 1명 또는 패스</b> · 내 표와 나를 안 고른 사람은 절대 공개되지 않아요</div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+}
+function oppNickOf(uid, p){ return isBlockedUid(uid) ? DT.copy.blockedUser : ((p && p.nick) || '라이더'); }
+function submitVote(pick){
+  if(!sess || sess.voted) return;
+  sess.voted = true; sess.myVote = (typeof pick === 'string' && pick) ? pick : null;
+  if(sess.host === myUid()) hostRecordVote(myUid(), sess.myVote, Date.now());
+  else sock.send(ballotTopicOf(sess.roomId, myUid()), 'vote', {uid: myUid(), pick: sess.myVote, ts: Date.now()});
+  st.finalPick = null;
+  showWaiting(DT.copy.waitVote);
+  const w = $('dtWaitSub'); // waiting screen text is enough
+}
+function hostRecordVote(uid, pick, ts){
+  if(!sess || sess.phase !== 'final' || sess.voteFinalized) return;
+  if(!uid) return;
+  sess.votes[uid] = (typeof pick === 'string' && pick) ? pick : null;
+  sess.voteReqAt = Date.now();
+  const eligible = sess.members.filter(m=>m && m.uid && !sess.gone[m.uid]).map(m=>m.uid);
+  const allIn = eligible.every(u=> Object.prototype.hasOwnProperty.call(sess.votes, u));
+  if(allIn) finalizeVote();
+}
+function finalizeVote(){
+  if(!sess || sess.voteFinalized) return;
+  sess.voteFinalized = true;
+  const memByUid = {}; for(const m of sess.members) if(m && m.uid) memByUid[m.uid] = m;
+  const matched = [];
+  const seen = {};
+  for(const m of sess.members){
+    if(!m || !m.uid || sess.gone[m.uid]) continue;
+    const pick = sess.votes[m.uid];
+    if(!pick || seen[m.uid]) continue;
+    const other = memByUid[pick];
+    if(!other || sess.gone[pick]) continue;
+    if(other.g === m.g) continue;                                  // 이성만
+    if(sess.votes[pick] === m.uid){ matched.push([m.uid, pick]); seen[m.uid] = true; seen[pick] = true; }
+  }
+  const res = {epoch: sess.epoch, matched: matched, allDone: true, ts: Date.now()};
+  sock.send(sess.roomTopic, 'vote_result', res);
+  applyResult(res);
+}
+
+/* ---------- H. 결과 · 익명 보호 ---------- */
+function applyResult(res){
+  if(!sess || sess.resultApplied) return;
+  sess.resultApplied = true;
+  sess.phase = 'result';
+  const matched = Array.isArray(res && res.matched) ? res.matched : [];
+  const me = myUid();
+  let partner = null;
+  for(const pair of matched){
+    if(!Array.isArray(pair) || pair.length < 2) continue;
+    if(pair[0] === me) partner = pair[1];
+    else if(pair[1] === me) partner = pair[0];
+  }
+  sess.result = {matchedCount: matched.length, partner: partner, ts: Date.now()};
+  sess.myMatchUid = partner;
+  leavePairTopic();
+  let kind = 'nomatch';
+  if(partner) kind = 'match';
+  else if(sess.myVote === null || sess.myVote === undefined) kind = 'pass';
+  const rw = applyReward(kind);
+  showResult(kind, partner, matched.length, rw);
+}
+function healLine(){
+  const hs = (D.healSpots || []);
+  if(!hs.length) return '';
+  const h = hs[Math.floor(Math.random() * hs.length)];
+  return (h.icon || '🌙') + ' ' + (h.name || '') + ' — ' + (h.line || '');
+}
+function showResult(kind, partnerUid, matchedCount, rw){
+  st.screen = 'result'; setWrapMode('dt-scene dt-result');
+  const rwTxt = (rw && !rw.capped) ? ('🧠 멘탈 ' + (rw.mental >= 0 ? '+' : '') + rw.mental + ' · ⚡ 기력 +' + rw.energy + (rw.buff ? ' · 💖 설렘 버프 ' + Math.round(rw.buff / 60) + '분' : '')) : (rw && rw.capped ? '오늘 보상 한도(3세션)를 채웠어요' : '');
+  let h = '<div class="dt-screen dt-result" id="dtResult">';
+  if(kind === 'match'){
+    const p = (partnerUid && sess.profiles[partnerUid]) || {};
+    const memo = partnerUid ? sess.memos[partnerUid] : null;
+    h += '<div class="dt-res-emoji">💖</div>';
+    h += '<div class="dt-res-title match">' + esc(DT.copy.match) + '</div>';
+    h += '<div class="dt-res-sub">' + esc(oppNickOf(partnerUid, p)) + '님과 서로를 선택했어요!</div>';
+    h += '<div class="dt-res-card">' + profileCardHtml({nick:oppNickOf(partnerUid, p), gender:p.gender || 'f', age:p.age, mbti:p.mbti, job:p.job, appeal:p.appeal, kw:p.kw, showStats:p.showStats, stats:p.stats}, {cls:'sm'}) +
+         '<div class="dt-fmemo">' + (memo ? ('내 비밀 메모 · <b>' + ({like:'👀 관심', ok:'😐 보통', friend:'🤝 친구'}[memo.stars || 'ok']) + '</b> ' + (memo.memo ? '"' + esc(memo.memo) + '"' : '')) : '') + '</div></div>';
+    h += '<div class="dt-res-anon">🎉 오늘 이 방에서 ' + matchedCount + '쌍이 성사됐어요! (누가 누구와 매칭됐는지는 비공개)</div>';
+    h += '<div class="dt-res-reward">' + esc(rwTxt) + '</div>';
+  } else if(kind === 'pass'){
+    h += '<div class="dt-res-emoji">🚶</div>';
+    h += '<div class="dt-res-title">' + esc(DT.copy.passOnly) + '</div>';
+    h += '<div class="dt-res-sub">오늘은 내 선택으로 마음이 편해요.</div>';
+    h += (matchedCount > 0 ? '<div class="dt-res-anon">🎉 오늘 이 방에서 ' + matchedCount + '쌍이 성사됐어요! (누가 누구와 매칭됐는지는 비공개)</div>' : '');
+    h += '<div class="dt-res-reward">' + esc(rwTxt) + '</div>';
+  } else {
+    const none = matchedCount === 0;
+    h += '<div class="dt-res-emoji">🌙</div>';
+    h += '<div class="dt-res-title">' + esc(none && sess.myVote !== null ? DT.copy.nobody : DT.copy.noMatch) + '</div>';
+    h += '<div class="dt-res-heal">' + esc(healLine()) + '</div>';
+    h += '<div class="dt-res-joke">' + esc(DT.copy.blackHumour[Math.floor(Math.random() * DT.copy.blackHumour.length)]) + '</div>';
+    if(matchedCount > 0) h += '<div class="dt-res-anon">🎉 오늘 이 방에서 ' + matchedCount + '쌍이 성사됐어요! (누가 누구와 매칭됐는지는 비공개)</div>';
+    h += '<div class="dt-res-reward">' + esc(rwTxt) + '</div>';
+  }
+  h += '<div class="dt-res-btns"><button class="dt-btn pink" type="button" data-dt="toLobby">🔁 다시 로비 가기</button>' +
+       '<button class="dt-btn ghost" type="button" data-dt="toCity">🌙 도시로 돌아가기</button></div>';
+  h += '<div class="dt-note">🔒 내 표·나를 안 고른 사람은 누구에게도 공개되지 않았어요</div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+  if(kind === 'match'){ sfx('fanfare'); haptic(30); spawnHearts(0); spawnHearts(1); }
+  else { sfx('lose'); }
+}
+
+/* ---------- 보상 (하루 3세션 상한 · main.js G 연동) ---------- */
+function addEnergy(v){
+  const G = SR.G; if(!G) return;
+  G.energy = clamp((G.energy || 0) + v, 0, 100);
+  try{ if(SR.debug && SR.debug.saveProfile) SR.debug.saveProfile(); if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); }catch(e){}
+}
+function applyReward(kind){
+  const G = SR.G; const R = DT.reward;
+  const out = {mental:0, energy:0, buff:0, capped:false, penalized:false};
+  if(!P.rewardDay || P.rewardDay.date !== realToday()) P.rewardDay = {date:realToday(), count:0, penalized:false};
+  const withinCap = (P.rewardDay.count || 0) < R.dailyRewardCap;
+  if(withinCap){
+    if(kind === 'match'){ out.mental = R.matchMental; out.energy = R.matchEnergy; out.buff = R.matchBuffSec; }
+    else if(kind === 'nomatch'){ out.energy = R.noMatchEnergy; if(!P.rewardDay.penalized){ out.mental = R.noMatchMental; P.rewardDay.penalized = true; out.penalized = true; } }
+    else { out.energy = R.noMatchEnergy; }
+    P.rewardDay.count = (P.rewardDay.count || 0) + 1;
+  } else out.capped = true;
+  if(G){
+    if(out.mental && G.life) G.life.mental = clamp((G.life.mental == null ? D.life.startMental : G.life.mental) + out.mental, 0, 100);
+    if(out.energy) G.energy = clamp((G.energy || 0) + out.energy, 0, 100);
+    if(out.buff && G.buffs) G.buffs.date = Math.max(G.buffs.date || 0, out.buff);
+    if(kind === 'nomatch'){
+      const hs = (D.healSpots || []);
+      if(hs.length && G.healPost && Array.isArray(G.healPost.log)){
+        const h = hs[Math.floor(Math.random() * hs.length)];
+        G.healPost.log = G.healPost.log.concat([{date: realToday(), id: h.id, name: h.name, line: h.line}]).slice(-40);
+      }
+    }
+    try{ if(SR.debug && SR.debug.saveProfile) SR.debug.saveProfile(); if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); }catch(e){}
+  }
+  P.stats.sessions = (P.stats.sessions || 0) + 1;
+  if(kind === 'match') P.stats.matches = (P.stats.matches || 0) + 1;
+  // 마지막 세션 개인 메모 기록(로컬만 · 최대 20)
+  try{
+    for(const uid in (sess ? sess.memos : {})){
+      const m = sess.memos[uid];
+      P.memoLast = (P.memoLast || []).concat([{nick:m.nick || '', stars:m.stars || 'ok', memo:m.memo || '', at:m.at || Date.now()}]).slice(-DT.memoSaveMax);
+    }
+  }catch(e){}
+  saveP();
+  return out;
+}
+
+/* ====================================================================
+ *  3D 1:1 카페 씬 (별도 THREE.Scene · 도시 씬 드로우콜 영향 0)
+ * ==================================================================== */
+const SC = {
+  built:false, renderer:null, scene:null, cam:null, amb:null, mood:null, rim:null,
+  me:null, opp:null, chairMe:null, chairOpp:null, cupMe:null, cupOpp:null, heartG:null,
+  hearts:[], bubbles:[], camPos:null, camLook:null, oppProfile:null, oppVisible:false, active:false,
+  camMode:'two', camK:0, fov:54, phaseColor:new THREE.Color(0x9fd8ff)
+};
+function disposeObj(o){
+  if(!o) return;
+  if(o.parent) o.parent.remove(o);
+  o.traverse && o.traverse(c=>{ if(c.geometry) c.geometry.dispose && c.geometry.dispose(); if(c.material){ const ms = Array.isArray(c.material) ? c.material : [c.material]; for(const m of ms){ if(m.map && m.__ownTex) m.map.dispose(); m.dispose && m.dispose(); } } });
+}
+function mergeChildren(group){
+  // 같은 머티리얼의 자식 메시(예: 헤어 7~11파츠)를 1개 메시로 병합 → 드로우콜 절감
+  return mergeByMaterial(group);
+}
+function mergeByMaterial(group, skip){
+  try{
+    if(!group || !group.children) return;
+    const byMat = new Map();
+    for(const c of group.children.slice()){
+      if(!c.isMesh || !c.geometry || !c.material || c.material.transparent) continue;
+      if(skip && skip.indexOf(c) >= 0) continue;
+      const arr = byMat.get(c.material) || []; arr.push(c); byMat.set(c.material, arr);
+    }
+    group.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    for(const [mat, meshes] of byMat){
+      if(meshes.length < 2) continue;
+      const arrays = [], norms = [], uvs = [];
+      let hasUv = true, ok = true;
+      for(const m of meshes){
+        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+        if(!g.attributes.position){ ok = false; break; }
+        arrays.push(g.attributes.position.array);
+        norms.push(g.attributes.normal ? g.attributes.normal.array : null);
+        if(g.attributes.uv) uvs.push(g.attributes.uv.array); else hasUv = false;
+      }
+      if(!ok) continue;
+      const cat = (list)=>{ let n = 0; for(const a of list) n += a.length; const out = new Float32Array(n); let o = 0; for(const a of list){ out.set(a, o); o += a.length; } return out; };
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(cat(arrays), 3));
+      if(norms.every(Boolean)) geo.setAttribute('normal', new THREE.BufferAttribute(cat(norms), 3));
+      if(hasUv) geo.setAttribute('uv', new THREE.BufferAttribute(cat(uvs), 2));
+      const merged = new THREE.Mesh(geo, mat);
+      for(const m of meshes){ group.remove(m); }
+      group.add(merged);
+    }
+  }catch(e){ /* 병합 실패 시 원본 유지 */ }
+}
+function mkGlowTex(color)
+{ return SR.Tex && SR.Tex.glow ? SR.Tex.glow(color) : null; }
+
+function mkChair(){
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({color:0x2b2233, roughness:0.85, metalness:0.05});
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.46), m); seat.position.set(0, 0.47, 0); g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.06), m); back.position.set(0, 0.72, -0.21); g.add(back);
+  const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.32), m); legs.position.set(0, 0.22, 0); g.add(legs);
+  mergeByMaterial(g);
+  return g;
+}
+function mkCup(){
+  const g = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.033, 0.08, 16), new THREE.MeshStandardMaterial({color:0xf3ede2, roughness:0.5}));
+  cup.position.set(0, 0.04, 0); g.add(cup);
+  const cof = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.006, 16), new THREE.MeshStandardMaterial({color:0x3a2318, roughness:0.4}));
+  cof.position.set(0, 0.079, 0); g.add(cof);
+  let st = null;
+  if(SR.Tex && SR.Tex.glow){ st = SR.glowSprite(SR.Tex.glow('#fff4e0'), 0xfff4e0, 0.22, 0.5); st.position.set(0, 0.16, 0); g.add(st); g.userData.steam = st; }
+  g.visible = false;
+  return g;
+}
+function heartTex(){
+  if(SC._htex) return SC._htex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d');
+  x.clearRect(0, 0, 64, 64);
+  x.fillStyle = '#ff5c9a'; x.beginPath(); x.moveTo(32, 56);
+  x.bezierCurveTo(6, 36, 6, 12, 20, 12); x.bezierCurveTo(28, 12, 32, 20, 32, 22);
+  x.bezierCurveTo(32, 20, 36, 12, 44, 12); x.bezierCurveTo(58, 12, 58, 36, 32, 56);
+  x.closePath(); x.fill();
+  const tx = new THREE.CanvasTexture(c); tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false;
+  SC._htex = tx; return tx;
+}
+function mkHeart(){
+  const mat = new THREE.SpriteMaterial({map:heartTex(), transparent:true, depthWrite:false, fog:false});
+  const sp = new THREE.Sprite(mat); sp.scale.set(0.14, 0.14, 1); sp.visible = false; return sp;
+}
+function charSig(look, gender){
+  look = look || {};
+  return [look.coat || '', look.pants || '', look.jacketStyle || '', look.hair || '', look.hairColor == null ? '' : look.hairColor, look.cosmetic || '', gender || 'm'].join('|');
+}
+function mkLookChar(look, gender){
+  const root = A.buildChar();
+  const r = root.userData.refs;
+  if(r.helmG) r.helmG.visible = false;
+  if(r.shadow) r.shadow.visible = false;   // 드로우콜 절감(테이블 위 인물)
+  const g = gender === 'f' ? 'female' : 'male';
+  try{ A.applyCharOutfit(root, outfitOfLook(look, g)); }catch(e){}
+  try{ A.applyGender(root, g); }catch(e){}
+  const hg = r && r.headG;
+  if(hg){
+    const style = (look && look.hair) || (g === 'female' ? 'long' : 'short');
+    const col = (look && look.hairColor != null) ? look.hairColor : ((A.GENDER && A.GENDER[g]) ? A.GENDER[g].hairColor : 0x241a15);
+    if(A.setHeadHair) A.setHeadHair(hg, style, col);
+    if(A.applyCosmeticHead) A.applyCosmeticHead(hg, (look && look.cosmetic) || null);
+    mergeByMaterial(hg.userData.hair);                 // 헤어 파츠 병합
+    if(hg.userData._cos) mergeByMaterial(hg.userData._cos);
+    mergeByMaterial(hg);                               // 귀 2개 병합 (head·hair는 재질 달라 유지)
+  }
+  if(r && r.body) mergeByMaterial(r.body, [r.torso, r.hips, r.coat, r.hood]);   // 어깨 2개 병합(호흡하는 torso는 보호)
+  root.userData.__sig = charSig(look, gender);
+  return root;
+}
+function ensureCharRoot(ent, look, gender, x, rotY){
+  if(!ent) return;
+  const sig = charSig(look, gender);
+  if(ent.root && ent.root.userData.__sig === sig) return;
+  if(ent.root){ try{ disposeObj(ent.root); }catch(e){} }
+  const root = mkLookChar(look, gender);
+  root.position.set(x, 0, 0); root.rotation.y = rotY;
+  SC.scene.add(root);
+  ent.root = root;
+  if(ent.ph == null) ent.ph = Math.random() * 6;
+  ent.anim = null;
+}
+function outfitOfLook(look, fallbackGender){
+  return {
+    jacket:{color: (look && look.coat) || '#20232e', style: (look && look.jacketStyle) || 'jacket'},
+    pants:{color: (look && look.pants) || '#2d4166', style:'pants'},
+    helmet:{color:'#f0f2f7', style:'open'}
+  };
+}
+function bubbleOf(idx){
+  if(SC.bubbles[idx]) return SC.bubbles[idx];
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c); tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  const mat = new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false, fog:false, opacity:0});
+  const sp = new THREE.Sprite(mat); sp.scale.set(0.62, 0.31, 1); sp.position.set(0, 1.62, 0.1); sp.visible = false;
+  sp.center.set(0.5, 0);
+  SC.bubbles[idx] = {sprite:sp, canvas:c, ctx:x, tex:tex, t:0};
+  return SC.bubbles[idx];
+}
+function drawBubble(b, emoji, text){
+  const x = b.ctx; x.clearRect(0, 0, 256, 128);
+  x.fillStyle = 'rgba(14,10,24,0.9)';
+  const r = 34; x.beginPath(); x.moveTo(20 + r, 14); x.lineTo(236 - r, 14); x.quadraticCurveTo(236, 14, 236, 14 + r); x.lineTo(236, 88 - r); x.quadraticCurveTo(236, 88, 236 - r, 88); x.lineTo(140, 88); x.lineTo(128, 116); x.lineTo(116, 88); x.lineTo(20 + r, 88); x.quadraticCurveTo(20, 88, 20, 88 - r); x.lineTo(20, 14 + r); x.quadraticCurveTo(20, 14, 20 + r, 14); x.closePath(); x.fill();
+  x.lineWidth = 5; x.strokeStyle = '#ffd166'; x.stroke();
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#fff3d6'; x.font = '800 34px Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+  x.fillText(emoji + ' ' + text, 128, 52);
+  b.tex.needsUpdate = true;
+}
+function bubbleShow(who, emoji, text){
+  const idx = who === 'opp' ? 1 : 0;
+  const ent = idx ? SC.opp : SC.me; if(!ent || !ent.root) return;
+  const b = bubbleOf(idx);
+  if(b.sprite.parent !== ent.root){ ent.root.add(b.sprite); }
+  drawBubble(b, emoji, text);
+  b.sprite.visible = true; b.sprite.material.opacity = 1; b.t = 1.5;
+}
+function spawnHearts(who){
+  if(!SC.heartG) return;
+  const idx = who === 1 ? 1 : 0;
+  const ent = idx ? SC.opp : SC.me; if(!ent || !ent.root) return;
+  const bx = ent.root.position.x, by = 1.22;
+  let n = 0;
+  for(const h of SC.hearts){
+    if(h.userData.on) continue;
+    h.userData.on = true; h.userData.t = 0; h.userData.life = 1.5;
+    h.userData.vx = (Math.random() - 0.5) * 0.5; h.userData.vy = 0.5 + Math.random() * 0.5; h.userData.vz = (Math.random() - 0.5) * 0.3;
+    h.position.set(bx + (Math.random() - 0.5) * 0.3, by + Math.random() * 0.15, 0.08 + Math.random() * 0.1);
+    h.visible = true; h.material.opacity = 1; h.scale.setScalar(0.12 + Math.random() * 0.08);
+    if(++n >= 6) break;
+  }
+}
+function ensureScene(){
+  if(SC.built) return true;
+  if(!window.THREE) return false;
+  const rnd = SR.debug && SR.debug.renderer; if(!rnd) return false;
+  SC.renderer = rnd;
+  const scene = new THREE.Scene(); SC.scene = scene;
+  scene.background = new THREE.Color(0x0b0813);
+  scene.fog = new THREE.Fog(0x0b0813, 3.4, 7.2);
+  const cam = new THREE.PerspectiveCamera(54, 390 / 844, 0.08, 40); SC.cam = cam;
+  SC.camPos = new THREE.Vector3(0, 1.27, 3.25); SC.camLook = new THREE.Vector3(0, 0.98, 0);
+  SC.amb = new THREE.AmbientLight(0xffe2c8, 0.74); scene.add(SC.amb);
+  const key = new THREE.PointLight(0xffb36b, 1.9, 10, 1.5); key.position.set(0, 2.25, 0.9); scene.add(key); SC.mood = key;
+  const rim = new THREE.PointLight(0x8f9bff, 0.9, 9, 1.8); rim.position.set(0, 1.9, -1.9); scene.add(rim); SC.rim = rim;
+  const fill = new THREE.DirectionalLight(0xffd9e6, 0.38); fill.position.set(-1.2, 1.6, 2.4); scene.add(fill);
+
+  const floorMat = new THREE.MeshStandardMaterial({color:0x221a30, roughness:0.94});
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 40), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+
+  // 카페 테이블 (원형 · 높이 0.74) — 다리·받침 + 바닥은 같은 재질로 묶어 병합
+  const wood = new THREE.MeshStandardMaterial({color:0x6c4a33, roughness:0.55, metalness:0.08});
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.055, 28), wood); top.position.set(0, 0.7125, 0); scene.add(top);
+  { const lb = new THREE.Group(); const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.70, 12), floorMat); leg.position.set(0, 0.35, 0); lb.add(leg);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.03, 20), floorMat); base.position.set(0, 0.015, 0); lb.add(base);
+    lb.add(floor); mergeByMaterial(lb); scene.add(lb); }
+
+  const chairMe = mkChair(); chairMe.position.set(-0.44, 0, 0); chairMe.rotation.y = 0.86; scene.add(chairMe); SC.chairMe = chairMe;
+  const chairOpp = mkChair(); chairOpp.position.set(0.44, 0, 0); chairOpp.rotation.y = -0.86; scene.add(chairOpp); SC.chairOpp = chairOpp;
+
+  // 배경 네온 글로우 (무드등)
+  if(SR.Tex && SR.Tex.glow){
+    const g1 = SR.glowSprite(SR.Tex.glow('#ff4d8d'), 0xff4d8d, 4.4, 0.44); g1.position.set(-0.85, 1.5, -2.7); scene.add(g1);
+    const g2 = SR.glowSprite(SR.Tex.glow('#5ce1e6'), 0x5ce1e6, 3.4, 0.38); g2.position.set(0.95, 1.12, -2.6); scene.add(g2);
+  }
+
+  const cupMe = mkCup(); cupMe.position.set(-0.26, 0.74, 0.1); scene.add(cupMe); SC.cupMe = cupMe;
+  const cupOpp = mkCup(); cupOpp.position.set(0.26, 0.74, 0.1); scene.add(cupOpp); SC.cupOpp = cupOpp;
+
+  SC.me = {root:null, ph:0.3, anim:null};
+  SC.opp = {root:null, ph:1.7, anim:null};
+  ensureCharRoot(SC.me, myWire(), myWire().gender, -0.44, 0.86);
+  SC.opp.root = null;
+
+  // 하트 파티클 풀 6
+  SC.heartG = new THREE.Group(); scene.add(SC.heartG);
+  for(let i = 0; i < 6; i++){ const h = mkHeart(); SC.heartG.add(h); SC.hearts.push(h); }
+
+  SC.built = true;
+  sizeCam();
+  return true;
+}
+function sizeCam(){
+  if(!SC.cam) return;
+  const w = window.innerWidth || 390, h = window.innerHeight || 844;
+  SC.cam.aspect = w / h; SC.cam.updateProjectionMatrix();
+}
+function sitPose(root){
+  const r = root.userData.refs;
+  r.body.position.y = -0.44;
+  r.legL.rotation.x = r.legR.rotation.x = -1.45;
+  r.kneeL.rotation.x = r.kneeR.rotation.x = 1.45;
+  r.armL.rotation.x = r.armR.rotation.x = -0.55;
+  r.elbowL.rotation.x = r.elbowR.rotation.x = -1.05;
+  r.armL.rotation.z = 0.10; r.armR.rotation.z = -0.10;
+  r.body.rotation.x = 0; r.body.rotation.y = 0; r.body.rotation.z = 0;
+  r.headPivot.rotation.x = -0.03; r.headPivot.rotation.y = 0; r.headPivot.rotation.z = 0;
+}
+function animSeat(ent, dt, t, lookAtOther){
+  if(!ent || !ent.root) return;
+  const r = ent.root.userData.refs;
+  sitPose(ent.root);
+  const br = Math.sin(t * 1.5 + ent.ph);
+  r.body.position.y = -0.44 + br * 0.006;
+  r.torso.scale.y = r.baseTorsoY * (1 + br * 0.012);
+  r.body.rotation.z = Math.sin(t * 0.5 + ent.ph) * 0.01;
+  r.headPivot.rotation.y = Math.sin(t * 0.55 + ent.ph) * 0.10 + (lookAtOther ? Math.sin(t * 0.3 + ent.ph) * 0.06 : 0);
+  r.headPivot.rotation.x = Math.sin(t * 1.1 + ent.ph) * 0.025 - 0.03;
+  if(ent.anim && ent.anim.t > 0){
+    ent.anim.t -= dt;
+    const k = ent.anim.kind;
+    if(k === 'laugh'){ r.body.position.y += Math.abs(Math.sin(t * 15)) * 0.028; r.headPivot.rotation.x -= 0.16; }
+    else if(k === 'heart'){ r.headPivot.rotation.z = 0.14; r.headPivot.rotation.y *= 0.4; }
+    else if(k === 'shy'){ r.headPivot.rotation.y += 0.5; r.headPivot.rotation.x += 0.2; }
+    else if(k === 'coffee'){ r.armR.rotation.x = -0.95; r.elbowR.rotation.x = -0.5; }
+    if(ent.anim.t <= 0) ent.anim = null;
+  }
+}
+function buildOrUpdateScene(){
+  if(!ensureScene()) return;
+  SC.active = true;
+  const meLook = myWire();
+  ensureCharRoot(SC.me, meLook, meLook.gender, -0.44, 0.86);
+  SC.oppProfile = null;
+  applyOppLook(sess && sess.oppProfile);
+  SC.opp.root.visible = !(sess && sess.emptyChair);
+  SC.cupMe.visible = false; SC.cupOpp.visible = false;
+  for(const h of SC.hearts){ h.userData.on = false; h.visible = false; }
+}
+function applyOppLook(pr){
+  if(!SC.built) return;
+  SC.oppProfile = pr || null;
+  if(!pr){ if(SC.opp.root) SC.opp.root.visible = false; return; }
+  ensureCharRoot(SC.opp, {coat:pr.coat, pants:pr.pants, jacketStyle:pr.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, pr.gender === 'f' ? 'f' : 'm', 0.44, -0.86);
+  if(SC.opp.root) SC.opp.root.visible = !(sess && sess.emptyChair);
+}
+function hideScene(){ SC.active = false; SC.oppProfile = null; if(SC.opp && SC.opp.root) SC.opp.root.visible = false; }
+
+function applyReactVisual(kind, sender){
+  // 보내는 쪽 → 받는 쪽 대상
+  const target = sender === 'me' ? 'opp' : 'me';
+  const tEnt = target === 'opp' ? SC.opp : SC.me;
+  const sEnt = sender === 'me' ? SC.me : SC.opp;
+  if(!SC.active || !SC.built) return;
+  if(kind === 'coffee'){
+    const cup = target === 'opp' ? SC.cupOpp : SC.cupMe;
+    if(cup){ cup.visible = true; cup.userData.t = 2.6; }
+    if(tEnt) tEnt.anim = {kind:'coffee', t:1.4};
+    bubbleShow(target, '☕', '아메리카노!');
+  } else if(kind === 'laugh'){
+    if(sEnt) sEnt.anim = {kind:'laugh', t:1.3};
+    bubbleShow(sender, '😂', 'ㅋㅋㅋ');
+  } else if(kind === 'heart'){
+    if(sEnt) sEnt.anim = {kind:'heart', t:1.5};
+    bubbleShow(sender, '💓', '심쿵');
+    spawnHearts(sender === 'opp' ? 1 : 0);
+  } else if(kind === 'shy'){
+    if(sEnt) sEnt.anim = {kind:'shy', t:1.3};
+    bubbleShow(sender, '🙈', '부끄');
+  }
+}
+function updateCamera(dt, t){
+  const cam = SC.cam; if(!cam) return;
+  const el = st.screen === 'round' ? roundEl() : 0;
+  let tx = 0, ty = 1.27, tz = 3.25, lx = 0, ly = 0.98, lz = 0, fov = 50;
+  if(st.screen === 'result' || st.screen === 'final'){
+    tx = 0; ty = 1.34; tz = 2.9; ly = 1.03; fov = 47;
+  } else if(st.closeCam && SC.opp && SC.opp.root && SC.opp.root.visible){
+    const ox = SC.opp.root.position.x;
+    tx = ox * 0.55; ty = 1.30; tz = 1.5; lx = ox; ly = 1.15; lz = 0; fov = 40;
+  } else if(el >= 45 && el < DT.roundSec){
+    tz = 3.15; fov = 47;   // 마지막 10초 살짝 당김
+  }
+  const k = 1 - Math.exp(-6 * dt);
+  SC.camPos.x += (tx - SC.camPos.x) * k; SC.camPos.y += (ty - SC.camPos.y) * k; SC.camPos.z += (tz - SC.camPos.z) * k;
+  SC.camLook.x += (lx - SC.camLook.x) * k; SC.camLook.y += (ly - SC.camLook.y) * k; SC.camLook.z += (lz - SC.camLook.z) * k;
+  SC.fov += (fov - SC.fov) * k;
+  const sway = Math.sin(t * 0.5) * 0.012;
+  cam.position.set(SC.camPos.x + sway, SC.camPos.y + Math.sin(t * 0.7) * 0.008, SC.camPos.z);
+  cam.lookAt(SC.camLook.x, SC.camLook.y, SC.camLook.z);
+  if(Math.abs(cam.fov - SC.fov) > 0.05){ cam.fov = SC.fov; cam.updateProjectionMatrix(); }
+}
+function updateScene(dt, t){
+  if(!SC.built) return;
+  SC.active = true;
+  // 페이즈별 무드등
+  const el = st.screen === 'round' ? roundEl() : 45;
+  let colHex = 0xffb36b, inten = 1.5;
+  if(st.screen === 'round' && el >= 0 && el < 20){ colHex = 0x9fd8ff; inten = 1.35; }
+  else if(st.screen === 'round' && el >= 20 && el < 45){ colHex = 0xffc78a; inten = 1.45; }
+  else if(st.screen === 'round' && el >= 45){ colHex = 0xffb45e; inten = 1.85; }
+  if(SC.mood){
+    SC.mood.color.setHex(colHex); SC.mood.intensity = inten;
+    if(st.screen === 'round' && el >= 45 && (t - (SC._warnAt || 0)) > 2.5){ SC._warnAt = t; sfx('warn'); }
+  }
+  animSeat(SC.me, dt, t, true);
+  if(SC.opp && SC.opp.root && SC.opp.root.visible) animSeat(SC.opp, dt, t, true);
+  if(SC.camPos && st.screen === 'round' && el >= 45 && st.closeCam !== true){ /* fov handled in updateCamera */ }
+  // 컵 · 버블 · 하트 수명
+  for(const cup of [SC.cupMe, SC.cupOpp]){
+    if(cup && cup.visible && cup.userData.t > 0){ cup.userData.t -= dt; if(cup.userData.t <= 0) cup.visible = false; }
+  }
+  for(const b of SC.bubbles){
+    if(!b) continue;
+    if(b.t > 0){ b.t -= dt; b.sprite.material.opacity = clamp(b.t / 0.4, 0, 1); if(b.t <= 0){ b.sprite.visible = false; b.sprite.material.opacity = 0; } }
+  }
+  for(const h of SC.hearts){
+    if(!h.userData.on) continue;
+    h.userData.t += dt;
+    const p = h.userData.t / h.userData.life;
+    h.position.x += h.userData.vx * dt; h.position.y += h.userData.vy * dt; h.position.z += h.userData.vz * dt;
+    h.material.opacity = clamp(1 - p, 0, 1);
+    if(p >= 1){ h.userData.on = false; h.visible = false; }
+  }
+  updateCamera(dt, t);
+}
+
+/* ====================================================================
+ *  더보기(···) · 신고/차단/중도 퇴장 · 모달
+ * ==================================================================== */
+function openModal(html){ if(!dtModal) return; dtModal.innerHTML = '<div class="dt-modal-card">' + html + '</div>'; dtModal.classList.remove('hidden'); st.modal = true; }
+function closeModal(){ if(!dtModal) return; dtModal.classList.add('hidden'); dtModal.innerHTML = ''; st.modal = null; }
+function openMoreModal(){
+  if(!sess){ return; }
+  const inRound = st.screen === 'round' || st.screen === 'memo';
+  let h = '<div class="dt-modal-t">··· 메뉴</div>';
+  if(inRound){
+    h += '<button class="dt-mrow" type="button" data-dt="reportOpen">🚨 이 사람 신고</button>';
+    h += '<button class="dt-mrow" type="button" data-dt="block">🚫 이 사람 차단</button>';
+    h += '<button class="dt-mrow" type="button" data-dt="leaveOpen">🚪 중도 퇴장</button>';
+  } else {
+    h += '<button class="dt-mrow" type="button" data-dt="toCity">🌙 그만하기</button>';
+  }
+  h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
+  openModal(h);
+}
+function openReportModal(){
+  let h = '<div class="dt-modal-t">🚨 신고 사유</div>';
+  const why = [['abuse','욕설·괴롭힘'],['sexual','성적 발언'],['ad','광고·연락처 유도'],['scam','사기 의심'],['other','기타']];
+  for(const w of why) h += '<button class="dt-mrow" type="button" data-dt="reportWhy" data-why="' + w[0] + '">' + w[1] + '</button>';
+  h += '<button class="dt-mrow ghost" type="button" data-dt="more">← 뒤로</button>';
+  openModal(h);
+}
+function doReport(why){
+  if(!sess || !sess.oppUid) return;
+  P.reports[sess.oppUid] = {at: Date.now(), why: why || 'other'};
+  const keys = Object.keys(P.reports); if(keys.length > DT.reportMax){ for(const k of keys.slice(0, keys.length - DT.reportMax)) delete P.reports[k]; }
+  saveP();
+  const nick = oppNick();
+  openModal('<div class="dt-modal-t">🚨 신고 접수됨</div><div class="dt-modal-body">' + esc(nick) + '님을 신고 기록했어요. 운영자 확인 후 조치돼요.<br>신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div><button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>');
+  toast('🚨 신고가 접수됐어요', '', 2400);
+}
+function doBlock(){
+  if(!sess || !sess.oppUid) return;
+  const uid = sess.oppUid; const nick = oppNick();
+  if(!isBlockedUid(uid)){
+    P.blocked.push({uid: uid, nick: nick, ts: Date.now()});
+    P.blocked = P.blocked.slice(-DT.blockedMax);
+  }
+  saveP();
+  // 글로벌 채팅 차단 목록(닉)과도 일관
+  try{
+    const C = SR.Chat && SR.Chat.state;
+    if(C && Array.isArray(C.blocked) && nick && nick !== DT.copy.blockedUser && C.blocked.indexOf(nick) < 0){
+      C.blocked.push(nick); localStorage.setItem('sr3d.chat.blocked', JSON.stringify(C.blocked));
+    }
+  }catch(e){}
+  if(sess.pairTopic){ sock.send(sess.pairTopic, 'bye', {uid: myUid(), reason:'block'}); }
+  leavePairTopic();
+  sess.chat = []; renderChat();
+  const fm = $('dtForm'); if(fm) fm.classList.add('disabled');
+  const sub = $('dtRoundSub'); if(sub) sub.textContent = '· ' + DT.copy.blockedUser;
+  toast('🚫 차단했어요 — 이 상대와는 다시 매칭되지 않아요', '', 2600);
+  closeModal();
+  st.closeCam = false;
+}
+function openLeaveConfirm(){
+  openModal('<div class="dt-modal-t">🚪 중도 퇴장</div><div class="dt-modal-body">지금 나가면 남은 라운드가 <b>빈 의자</b>가 돼요. 정말 나갈까요?</div>' +
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="leaveNow">나가기</button></div>');
+}
+function doLeaveRound(){
+  if(!sess) return;
+  if(sess.pairTopic) sock.send(sess.pairTopic, 'bye', {uid: myUid(), reason:'leave'});
+  if(sess.oppTopicUnused){}
+  cleanupRoom();
+  closeModal();
+  addEnergy(DT.reward.leaveEnergy);
+  toast('🛵 수고했어요, 오늘은 여기까지 — ⚡ 기력 +' + DT.reward.leaveEnergy, '', 2400);
+  if(st.open) enterLobby();
+}
+
+/* ====================================================================
+ *  클릭/입력 라우터
+ * ==================================================================== */
+function onInput(e){
+  const t = e.target;
+  if(!t) return;
+  if(t.id === 'dtAppeal'){
+    const cnt = $('dtAppealCnt'); if(cnt) cnt.textContent = String(t.value.length);
+    return;
+  }
+  if(t.id === 'dtMemoInput'){ if(sess && sess.memoCur) sess.memoCur.memo = t.value; return; }
+  if(t.id === 'dtFinalSearch'){}
+}
+function onSubmit(e){
+  if(e.target && e.target.id === 'dtForm'){ e.preventDefault(); const inp = $('dtInput'); if(inp) sendChat(inp.value); }
+}
+function onClick(e){
+  if(!wrap) return;
+  const el = e.target.closest('[data-dt]');
+  if(!el) return;
+  const act = el.dataset.dt;
+  if(act !== 'closeModal' && act !== 'reportWhy' && act !== 'reportOpen' && act !== 'more' && act !== 'leaveNow') sfx('tap');
+  switch(act){
+    case 'gateAge': {
+      const inp = $('dtBirth'); const y = parseInt(String(inp ? inp.value : '').replace(/\D/g, ''), 10);
+      const nowY = new Date().getFullYear();
+      if(!(y > 1900 && y <= nowY)){ toast('출생연도를 4자리로 입력해 주세요', 'warn', 2200); return; }
+      if(nowY - y < DT.ageGate){ toast('🔞 만 19세 이상만 참여할 수 있어요', 'warn', 2600); return; }
+      setAgeOk(true); st.ageOk = true; showGate(); return;
+    }
+    case 'gateTerms': {
+      try{ SR.Chat.terms.accept(); }catch(e2){ try{ localStorage.setItem('sr3d.chatTermsAccepted', '1'); }catch(e3){} }
+      showGate(); return;
+    }
+    case 'gateBack': showGate(); return;
+    case 'gateGo': {
+      if(!ageOk() || !termsOk()) return;
+      if(profileComplete()) enterLobby(); else showProfile();
+      return;
+    }
+    case 'gender': {
+      const ap = $('dtAppeal'); if(ap) st.profile.appeal = ap.value.trim();
+      st.profile.gender = el.dataset.g === 'f' ? 'f' : 'm'; saveP();
+      showProfile();
+      return;
+    }
+    case 'age': { st.profile.age = el.dataset.v || ''; saveP(); refreshProfileSelection(); return; }
+    case 'mbti': { st.profile.mbti = el.dataset.v || ''; saveP(); refreshProfileSelection(); return; }
+    case 'job': { st.profile.job = el.dataset.v || ''; saveP(); refreshProfileSelection(); return; }
+    case 'kw': {
+      const v = el.dataset.v || ''; const kw = st.profile.kw || (st.profile.kw = []);
+      const i = kw.indexOf(v);
+      if(i >= 0) kw.splice(i, 1);
+      else if(kw.length >= 3){ toast('이상형 키워드는 최대 3개까지 고를 수 있어요', 'warn', 2000); return; }
+      else kw.push(v);
+      saveP(); refreshProfileSelection(); return;
+    }
+    case 'stats': { st.profile.showStats = !st.profile.showStats; saveP(); showProfile(); return; }
+    case 'profileGo': {
+      const inp = $('dtAppeal');
+      if(inp){
+        let raw = inp.value.trim();
+        if(raw){
+          const mc = maskContact(raw);
+          if(mc.hit) toast('⚠️ 연락처·링크는 어필에 넣을 수 없어요 — ● 처리했어요', 'warn', 2600);
+          const f = (SR.Chat && SR.Chat.filterOutgoing) ? SR.Chat.filterOutgoing(mc.text) : {ok:true, text:mc.text};
+          if(!f.ok){ toast(f.msg || '한 줄 어필을 저장할 수 없어요', 'warn', 2400); return; }
+          if(f.text.length > DT.appealMax){ toast('한 줄 어필은 40자까지예요', 'warn', 2200); return; }
+          st.profile.appeal = f.text;
+        } else st.profile.appeal = '';
+      }
+      if(!st.profile.gender){ toast('남자 / 여자 중 하나를 선택해 주세요', 'warn', 2200); return; }
+      if(!st.profile.age){ toast('나이대를 선택해 주세요', 'warn', 2200); return; }
+      if(!st.profile.mbti){ toast('MBTI를 선택해 주세요 (모르면 "잘 몰라요")', 'warn', 2200); return; }
+      if(!st.profile.job){ toast('직군을 선택해 주세요', 'warn', 2200); return; }
+      st.profile.nick = myNick(); saveP();
+      sfx('ok'); enterLobby(); return;
+    }
+    case 'leaveLobby': {
+      sock.leave(LOBBY); st.inLobby = false; st.lobbyRaw = {}; st.lobbyNorm = {};
+      closeDating(); return;
+    }
+    case 'wave': {
+      if(!st.inLobby) return;
+      const now = Date.now(); const i = Number(el.dataset.i) || 0;
+      if(now - (st.lastWaveAt || 0) < DT.waveCdMs){ toast('한마디는 3초에 한 번만 보낼 수 있어요', '', 1800); return; }
+      st.lastWaveAt = now;
+      const w = {uid:myUid(), nick:myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', phrase:i, ts:now};
+      sock.send(LOBBY, 'lobby_wave', w);
+      st.lobbyWaves.push(w); st.lobbyWaves = st.lobbyWaves.slice(-6); updateLobbyDom();
+      return;
+    }
+    case 'toggleReady': {
+      st.ready = !st.ready; lobbyTrack(); updateLobbyDom(); sfx('tap');
+      return;
+    }
+    case 'ack': ackReady(); return;
+    case 'leaveReady': {
+      if(sess && sess.roomTopic) sock.leave(sess.roomTopic);
+      cleanupRoom(); if(st.open) enterLobby(); return;
+    }
+    case 'more': openMoreModal(); return;
+    case 'closeModal': closeModal(); return;
+    case 'reportOpen': openReportModal(); return;
+    case 'reportWhy': doReport(el.dataset.why); return;
+    case 'block': doBlock(); return;
+    case 'leaveOpen': openLeaveConfirm(); return;
+    case 'leaveNow': doLeaveRound(); return;
+    case 'react': sendReact(el.dataset.kind); return;
+    case 'ice': {
+      const inp = $('dtInput');
+      if(inp){ inp.value = el.textContent.trim(); inp.focus(); }
+      return;
+    }
+    case 'bal': {
+      const inp = $('dtInput');
+      const b = balanceById(sess ? sess.questionId : 1);
+      const pickTxt = el.dataset.ab === 'b' ? b.b : b.a;
+      if(inp){ inp.value = '저는 ' + pickTxt + '요! '; inp.focus(); }
+      return;
+    }
+    case 'closecam': {
+      st.closeCam = !st.closeCam;
+      const b2 = $('dtCloseCam'); if(b2) b2.textContent = st.closeCam ? '🔍 투샷으로' : '🔍 상대 크게';
+      return;
+    }
+    case 'memoStar': {
+      if(!sess || !sess.memoCur) return;
+      sess.memoCur.stars = el.dataset.v || 'ok';
+      sess.memoCur.memo = ($('dtMemoInput') && $('dtMemoInput').value) || sess.memoCur.memo || '';
+      document.querySelectorAll('.dt-star').forEach(b=>b.classList.toggle('on', b === el));
+      sfx('tap');
+      return;
+    }
+    case 'memoNext': saveMemoAndClose(false); return;
+    case 'finalPick': {
+      if(!sess || st.screen !== 'final' || sess.voted) return;
+      st.finalPick = el.dataset.uid || null;
+      document.querySelectorAll('.dt-fcard').forEach(c=>c.classList.toggle('on', c.dataset.uid === st.finalPick));
+      const send = $('dtFinalSend'); if(send) send.disabled = !st.finalPick;
+      return;
+    }
+    case 'finalSend': {
+      if(!sess || sess.voted || !st.finalPick) return;
+      submitVote(st.finalPick); return;
+    }
+    case 'finalPass': {
+      if(!sess || sess.voted) return;
+      submitVote(null); return;
+    }
+    case 'toLobby': {
+      cleanupRoom(); if(st.open) enterLobby(); return;
+    }
+    case 'toCity': {
+      cleanupRoom(); closeDating(); return;
+    }
+    case 'exitDating': closeDating(); return;
+    default: return;
+  }
+}
+function refreshProfileSelection(){
+  const p = st.profile;
+  document.querySelectorAll('#dtChipAge .dt-chip').forEach(b=>b.classList.toggle('on', b.dataset.v === p.age));
+  document.querySelectorAll('#dtChipMbti .dt-chip').forEach(b=>b.classList.toggle('on', b.dataset.v === p.mbti));
+  document.querySelectorAll('#dtChipJob .dt-chip').forEach(b=>b.classList.toggle('on', b.dataset.v === p.job));
+  const kw = p.kw || [];
+  document.querySelectorAll('#dtChipKw .dt-chip').forEach(b=>b.classList.toggle('on', kw.indexOf(b.dataset.v) >= 0));
+  const lbl = document.querySelector('#dtChipKw') && document.querySelector('#dtChipKw').parentElement.querySelector('.dt-lbl i');
+  if(lbl) lbl.textContent = '(' + kw.length + '/3 선택)';
+  const pv = $('dtPreview'); if(pv) pv.innerHTML = profileCardHtml(publicProfile(), {preview:true});
+}
+
+/* ====================================================================
+ *  메인 update / render 훅 (main.js frame() 에서 호출)
+ * ==================================================================== */
+function update(dt, t){
+  if(!st.open) return;
+  const now = Date.now();
+  /* 로비 */
+  if(st.screen === 'lobby'){
+    if(now - st.lastRotAt > 5000){ st.lastRotAt = now; st.rotIdx = (st.rotIdx + 1) % DT.copy.lobbyRotate.length; const r = $('dtLobbyRot'); if(r) r.textContent = DT.copy.lobbyRotate[st.rotIdx]; }
+    // presence 자가 치유: 5초마다 내 존재를 다시 track → 누군가 놓쳤던 join이 다시 전달됨
+    if(now - (st.lastTrackAt || 0) > 5000 && sock.topics[LOBBY] && sock.topics[LOBBY].state === 'joined'){ st.lastTrackAt = now; lobbyTrack(); }
+    if(now - (update._lobbyT || 0) > 700){ update._lobbyT = now; updateLobbyDom(); }
+    if(st.lobbyCand && st.lobbyCand.members.some(m=>m.uid === myUid())) onLobbyChange();
+    return;
+  }
+  if(!sess){
+    return;
+  }
+  /* 준비 확인 */
+  if(st.screen === 'readycheck' || sess.phase === 'readycheck'){
+    const cd = $('dtReadyCd');
+    const remain = Math.max(0, (sess.ackDeadline - now) / 1000);
+    if(cd) cd.textContent = String(Math.ceil(remain));
+    if(remain <= 0 && !sess.acked && st.screen === 'readycheck'){
+      // 미응답 → 자리 반납(대기방 복귀)
+      if(sess.roomTopic) sock.leave(sess.roomTopic);
+      fastCleanupRoom();
+      st.skipUntil[myUid()] = now + 15000;
+      if(st.open) enterLobby();
+      return;
+    }
+  }
+  /* 라운드 */
+  if(st.screen === 'round'){
+    updateRoundDom(roundEl());
+    if(st.screen !== 'round') return;   // endRoundLocal may have switched to memo
+  }
+  /* 비밀 메모 */
+  if(st.screen === 'memo'){
+    const remain = Math.max(0, (sess.memoDeadline - now) / 1000);
+    const cd = $('dtMemoCd'); if(cd) cd.textContent = String(Math.ceil(remain));
+    if(remain <= 0) saveMemoAndClose(true);
+    hostTick(now);
+    return;
+  }
+  /* 최종 선택 */
+  if(st.screen === 'final' && sess.phase === 'final'){
+    const remain = Math.max(0, (sess.voteDeadline - now) / 1000);
+    const cd = $('dtFinalCd'); if(cd) cd.textContent = mmss(remain);
+    if(remain <= 0 && !sess.voted) submitVote(null);
+    hostTick(now);
+    return;
+  }
+  /* 호스트 승계 */
+  if(sess.pendingTakeover && now >= sess.takeoverAt){
+    if(sess.newHost === myUid() && sess.host !== myUid()) doTakeover();
+  }
+  if(sess.phase === 'joining') ensureHost(now);
+  hostTick(now);
+}
+/* 지정 호스트가 방에 없으면(유실 등) 방에 들어온 남은 사람 중 uid 최소가 인수 */
+function ensureHost(now){
+  if(!sess || sess.host === myUid()) return;
+  if(sess.profiles[sess.host] || sess.roomRaw[sess.host]) return;
+  if(now - (sess.joinedAt || now) < 1200) return;
+  const present = sess.members.map(m=>m.uid).filter(u => u === myUid() || sess.profiles[u] || sess.roomRaw[u]).sort();
+  if(present.length && present[0] === myUid()) doTakeover();
+}
+function fastCleanupRoom(){
+  if(!sess) return;
+  for(const uid in sess.ballotJoined) sock.leave(ballotTopicOf(sess.roomId, uid));
+  sess = st.sess = null; hideScene();
+}
+function hostTick(now){
+  if(!sess) return;
+  if(sess.host !== myUid()) return;
+  if(sess.phase === 'joining' && !sess.rosterSent){
+    if(!sess.joined) return;
+    // room_open 재방송(1.8초 이후에도 로스터 미확정이면 700ms 마다) — 로비 브로드캐스트 유실된 후보도 합류
+    if(sess.openPayload && now - (sess.joinedAt || now) > 800 && now - (sess.lastOpenBc || 0) > 500 && sock.topics[LOBBY]){
+      sess.lastOpenBc = now; sock.send(LOBBY, 'room_open', sess.openPayload);
+    }
+    const ids = sess.members.map(m=>m.uid);
+    const all = ids.every(id=>!!sess.profiles[id]);
+    if(all){ sendRoster(); return; }
+    if(now - (sess.joinedAt || now) > 3000){
+      const missing = ids.filter(id=>!sess.profiles[id]);
+      abortRoom(missing);
+    }
+    return;
+  }
+  if(sess.phase === 'readycheck' && sess.rosterSent){
+    const goneIds = sess.members.filter(m=>sess.gone[m.uid]).map(m=>m.uid);
+    if(goneIds.length){ abortRoom(goneIds); return; }
+    const missing = sess.members.filter(m=>!sess.gone[m.uid] && !sess.acks[m.uid]).map(m=>m.uid);
+    if(missing.length === 0 && sess.acks[myUid()]){ hostStartRound(0); return; }
+    if(now >= sess.ackDeadline) abortRoom(missing);
+    return;
+  }
+  if(sess.phase === 'round'){
+    const el = (now - sess.startTs) / 1000;
+    if(el >= DT.roundSec && !sess.hostAdvance){ sess.hostAdvance = {at: now + DT.memoSec * 1000, r: sess.r}; }
+    if(sess.hostAdvance && now >= sess.hostAdvance.at){
+      const ha = sess.hostAdvance; sess.hostAdvance = null;
+      if(ha.r < DT.rounds - 1) hostStartRound(ha.r + 1);
+      else hostOpenVote();
+    }
+    return;
+  }
+  if(sess.phase === 'final' && !sess.voteFinalized){
+    if(now >= sess.voteDeadline) finalizeVote();
+    return;
+  }
+}
+function hostOpenVote(){
+  if(!sess) return;
+  const deadline = Date.now() + DT.voteSec * 1000;
+  const by = {};
+  for(const m of sess.members) if(m && m.uid) by[m.uid] = ballotTopicOf(sess.roomId, m.uid);
+  sock.send(sess.roomTopic, 'vote_open', {epoch: sess.epoch, deadline: deadline, ballotTopicByUid: by});
+  startFinal({deadline: deadline, ballotTopicByUid: by});
+}
+function doTakeover(){
+  if(!sess) return;
+  sess.host = myUid(); sess.epoch = (sess.epoch || 1) + 1; sess.pendingTakeover = false;
+  for(const m of sess.members) joinBallot(m.uid);
+  sock.send(sess.roomTopic, 'host_takeover', {epoch: sess.epoch, host: myUid(), snapshot: {r: sess.r, startTs: sess.startTs, phase: sess.phase}});
+  if(sess.phase === 'final' && !sess.voteFinalized){
+    sock.send(sess.roomTopic, 'vote_req', {epoch: sess.epoch, deadline: sess.voteDeadline || (Date.now() + DT.voteSec * 1000)});
+  }
+  toast('👑 새 호스트가 됐어요', '', 1800);
+}
+function render(dt, t){
+  if(!st.open) return;
+  if(!SC.built) return;
+  if(st.screen === 'round' || st.screen === 'memo' || st.screen === 'final' || st.screen === 'result' || st.screen === 'waiting'){
+    if(!SC.renderer) return;
+    updateScene(dt, t);
+    SC.renderer.render(SC.scene, SC.cam);
+  }
+}
+
+/* ====================================================================
+ *  열기 / 닫기
+ * ==================================================================== */
+function open(){
+  const G = SR.G || {};
+  if(G.delivery || G.call){
+    toast('🛵 배달을 마치고 들어와 주세요! (도중에 나가면 상대가 빈 의자가 돼요)', 'warn', 2800);
+    return;
+  }
+  ensureDom();
+  if(st.open) return;
+  st.open = true;
+  if(G.speed) G.speed = 0;
+  try{ if(SR.debug && SR.debug.input){ SR.debug.input.accel = false; SR.debug.input.brake = false; } }catch(e){}
+  wrap.classList.remove('hidden'); wrap.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('dt-open');
+  st.ageOk = ageOk();
+  if(!st.ageOk || !termsOk()){ showGate(); return; }
+  if(!profileComplete()){ showProfile(); return; }
+  enterLobby();
+}
+function closeDating(){
+  if(!wrap) { st.open = false; return; }
+  clearTimeout(st.openTimer); st.openTimer = null;
+  cleanupRoom();
+  sock.leave(LOBBY);
+  sock.disconnect();
+  st.inLobby = false; st.open = false; st.screen = 'idle';
+  wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('dt-open');
+  closeModal();
+  hideScene();
+  st.lobbyRaw = {}; st.lobbyNorm = {}; st.lobbyWaves = [];
+  try{ if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); }catch(e){}
+}
+function isOpen(){ return !!(wrap && !wrap.classList.contains('hidden') && st.open); }
+
+/* ---------- 초기화 ---------- */
+loadP();
+st.profile = P.profile;
+st.gateStep = 0;
+
+/* ---------- 공개 ---------- */
+SR.Dating = {
+  open: open,
+  close: closeDating,
+  isOpen: isOpen,
+  update: update,
+  render: render,
+  state: st,
+  get sess(){ return sess; },
+  DT: DT,
+  maskContact: maskContact,
+  profileComplete: profileComplete,
+  publicProfile: publicProfile,
+  myStats: myStats,
+  myWire: myWire,
+  applyReward: applyReward,
+  debug: {
+    storage: ()=>P,
+    saveP: saveP,
+    reloadP: ()=>{ loadP(); st.profile = P.profile; },
+    lobbyMembers: lobbyMembers,
+    lobbyNorm: ()=>st.lobbyNorm,
+    sess: ()=>sess,
+    scene: ()=>SC,
+    socket: ()=>({ready:sock.ready, ws:sock.ws?sock.ws.readyState:-1, topics:Object.keys(sock.topics).map(t=>({t:t, len:t.length, st:sock.topics[t].state}))}),
+    lobbyRaw: ()=>st.lobbyRaw,
+    setProfile: (patch)=>{ Object.assign(P.profile, patch || {}); if(!P.profile.nick) P.profile.nick = myNick(); saveP(); st.profile = P.profile; },
+    skipGate: ()=>{ setAgeOk(true); st.ageOk = true; },
+    showScreen: (n)=>{ if(n === 'lobby') enterLobby(); else if(n === 'profile') showProfile(); else if(n === 'gate') showGate(); },
+    forceLeave: ()=>{ cleanupRoom(); },
+    joinLobbyNow: ()=>{ if(st.open) { if(st.inLobby) { sock.leave(LOBBY); } enterLobby(); } }
+  }
+};
+if(SR.debug) SR.debug.dating = SR.Dating;
+
+})();

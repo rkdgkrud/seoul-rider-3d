@@ -20,7 +20,7 @@ const G = SR.G = {
   receipt:null, receiptAdBusy:false, trialAdBusy:false,
   attendDay:0, attendLastDate:'',
   stats:{deliveries:0, violations:0, stops:0, earned:0, cake:0},
-  buffs:{cine:0, rest:0, meal:0},
+  buffs:{cine:0, rest:0, meal:0, date:0},
   dining:null,
   sound:true,
   stocks:{}, market:null,
@@ -77,7 +77,7 @@ function loadState(){
   G.attendDay = clamp(Math.floor(Number(S.get('attendDay', 0)) || 0), 0, 7);
   G.attendLastDate = S.get('attendLastDate', '') || '';
   const st = S.get('stats', null); if(st) Object.assign(G.stats, st);
-  const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; G.buffs.meal = bf.meal||0; }
+  const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; G.buffs.meal = bf.meal||0; G.buffs.date = bf.date||0; }
   G.sound = S.get('sound', true);
   G.gender = S.get('gender', 'male') === 'female' ? 'female' : 'male';
   G.settings.bgmVol = clamp(Number(S.get('bgmVol', 70)) || 0, 0, 100);
@@ -415,7 +415,7 @@ function saveProfile(){
   S.set('adDelivCount', G.adDelivCount || 0);
   S.set('dailyAdGemDate', G.dailyAdGemDate || '');
   S.set('attendDay', G.attendDay || 0); S.set('attendLastDate', G.attendLastDate || '');
-  S.set('stats', G.stats); S.set('buffs', {cine:Math.round(G.buffs.cine), rest:Math.round(G.buffs.rest), meal:Math.round(G.buffs.meal||0)});
+  S.set('stats', G.stats); S.set('buffs', {cine:Math.round(G.buffs.cine), rest:Math.round(G.buffs.rest), meal:Math.round(G.buffs.meal||0), date:Math.round(G.buffs.date||0)});
   S.set('sound', G.sound);
   S.set('day', G.day);
   S.set('pos', {x:Math.round(G.pos.x*10)/10, z:Math.round(G.pos.z*10)/10, yaw:Math.round(G.pos.yaw*100)/100});
@@ -639,7 +639,8 @@ function closeSheet(){
   clearTryOn(true);
 }
 function baseSheetOpen(){ return !$('sheetWrap').classList.contains('hidden'); }
-function sheetOpen(){ return baseSheetOpen() || moveSheetOpen() || menuSheetOpen(); }
+function datingOpen(){ return !!(window.SR && SR.Dating && SR.Dating.isOpen && SR.Dating.isOpen()); }   // 💘 v31 소개팅 오버레이 — 열려 있으면 다른 시트와 동일하게 이벤트·콜·힐링 정지
+function sheetOpen(){ return baseSheetOpen() || moveSheetOpen() || menuSheetOpen() || datingOpen(); }
 
 /* ============ 🗺️ v29.1 엄지 친화 HUD — 큰 '이동' 시트 · '메뉴' 시트 ============ */
 function moveSheetOpen(){ const w = $('moveWrap'); return !!(w && !w.classList.contains('hidden')); }
@@ -716,7 +717,8 @@ function updateHUD(){
   if(G.buffs.cine > 0) bh += '<div class="buff">🍿 영화 버프 ' + U.mmss(G.buffs.cine) + ' · 속도+10%</div>';
   if(G.buffs.rest > 0) bh += '<div class="buff">🌅 휴식 버프 ' + U.mmss(G.buffs.rest) + ' · 속도+5%</div>';
   if(G.buffs.meal > 0) bh += '<div class="buff">🍜 포만감 버프 ' + U.mmss(G.buffs.meal) + ' · 기력 소모↓</div>';
-  const bkey = Math.ceil(G.buffs.cine) + '|' + Math.ceil(G.buffs.rest) + '|' + Math.ceil(G.buffs.meal||0);
+  if(G.buffs.date > 0) bh += '<div class="buff">💖 설렘 버프 ' + U.mmss(G.buffs.date) + ' · 기력 소모 −20%</div>';
+  const bkey = Math.ceil(G.buffs.cine) + '|' + Math.ceil(G.buffs.rest) + '|' + Math.ceil(G.buffs.meal||0) + '|' + Math.ceil(G.buffs.date||0);
   if(hudEls.buffs.dataset.k !== bkey){ hudEls.buffs.innerHTML = bh; hudEls.buffs.dataset.k = bkey; }
   // 네비 안내 칩 (도시 화면에서 항상 표시)
   if(G.mode !== 'interior'){
@@ -5817,6 +5819,7 @@ function setupUI(){
   if($('healExit')) $('healExit').addEventListener('click', ()=>{ toggleHealView(false); });
   if($('moodChip')) $('moodChip').addEventListener('click', ()=>{ SR.Audio.unlock(); cycleMood(); });
   if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openSettings(); });
+  if($('bDating')) $('bDating').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); if(SR.Dating) SR.Dating.open(); });   // 💘 v31 로테이션 소개팅
   // 📄 개인정보처리방침 · 데이터 삭제 안내 인앱 모달
   if($('privacyClose')) $('privacyClose').addEventListener('click', closePrivacyModal);
   if($('privacyWrap')) $('privacyWrap').addEventListener('click', e=>{ if(e.target === $('privacyWrap')) closePrivacyModal(); });
@@ -6780,6 +6783,7 @@ function frame(ms){
     if(G.life && G.life.mental <= D.life.lowMental) eDecay += D.life.lowDecayAdd;   // 🎭 v19 멘탈 바닥 — 기력 소모 ↑
     if(G.buffs.cine > 0) eDecay *= 0.5;
     if(G.buffs.meal > 0){ hDecay *= 0.5; eDecay *= 0.5; }
+    if(G.buffs.date > 0) eDecay *= 0.8;   // 💖 v31 설렘 버프 5분 — 이동 중 기력 소모 −20%
     if(G.mode === 'drive' && Math.abs(G.speed) > 12) eDecay += 0.02;
     if(G.hunger <= 0) eDecay += 0.05;
     G.hunger = clamp(G.hunger - hDecay*dt, 0, 100);
@@ -6787,6 +6791,7 @@ function frame(ms){
     if(G.buffs.cine > 0) G.buffs.cine = Math.max(0, G.buffs.cine - dt);
     if(G.buffs.rest > 0) G.buffs.rest = Math.max(0, G.buffs.rest - dt);
     if(G.buffs.meal > 0) G.buffs.meal = Math.max(0, G.buffs.meal - dt);
+    if(G.buffs.date > 0) G.buffs.date = Math.max(0, G.buffs.date - dt);
   }
   // 주식 틱
   G.stockTick += dt;
@@ -6818,6 +6823,16 @@ function frame(ms){
       SR.Audio.sfx('bell');
       toast('⏰ <b>무료 시승 시간 종료!</b> 📺 광고 보고 +20초 연장하거나 구매해 보세요', 'gold', 3400);
     }
+  }
+
+  // 💘 v31 로테이션 소개팅 — 열려 있는 동안은 전용 3D 카페 씬만 렌더(도시 업데이트·렌더 정지 · HUD 갱신은 계속)
+  if(SR.Dating && SR.Dating.isOpen && SR.Dating.isOpen()){
+    SR.Dating.update(dt, t);
+    SR.Dating.render(dt, t);
+    if(SR.MP && SR.MP.update) SR.MP.update(dt, t);
+    hudAcc += dt;
+    if(hudAcc > 0.12){ hudAcc = 0; updateHUD(); }
+    return;
   }
 
   // 모드별 업데이트

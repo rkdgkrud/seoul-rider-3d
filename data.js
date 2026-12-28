@@ -746,7 +746,93 @@ const D = SR.DATA = {
      text:'단골 정비소에서 무료 점검 행사를 한다.',
      c:[{t:'점검받는다', fx:{cond:15, energy:-3, mental:2}, r:'엔진 오일부터 브레이크까지 꼼꼼히 봐 줬다.'},
         {t:'바쁘니 패스', fx:{mental:-1}, r:'다음에 가야지.'}]}
-  ]
+  ],
+
+  /* ---- 💘 v31 P0 로테이션 소개팅 (실제 동시접속 전용 남3·여3 · 봇 0) ---- */
+  dating: {
+    v: 1,
+    need: {m:3, f:3},
+    roundSec:60, rounds:3, roundLeadSec:3, warmupSec:10, memoSec:12, voteSec:45, afterSec:180,
+    chatCdMs:1500, chatMax:140, reactCdMs:1500, reactKindCdMs:3000, reactMaxPerRound:12,
+    waveCdMs:3000, appealMax:40, memoMax:20, profileMax:600,
+    hostStepMs:300, roomOpenTimeoutMs:2500, rejoinGraceMs:12000,
+    ageGate:19,
+    topics: { prefix:'seoul-rider-dating', lobby:'seoul-rider-dating-lobby', room:'seoul-rider-dating-room-', ballot:'seoul-rider-dating-ballot-' },
+    ageBands: ['20대 초반','20대 후반','30대 초반','30대 중반','40대+'],
+    mbti: ['ISTJ','ISFJ','INFJ','INTJ','ISTP','ISFP','INFP','INTP','ESTP','ESFP','ENFP','ENTP','ESTJ','ESFJ','ENFJ','ENTJ','잘 몰라요'],
+    jobs: ['배달·물류 라이더','IT·개발','디자인·크리에이티브','마케팅·광고','금융·회계','공무원·공공','의료·바이오','교육','서비스·요식업','자영업·프리랜서','학생','기타'],
+    keywords: ['웃음 많은','대화 잘 통하는','배려심 있는','유머 감각','자기관리','계획적인','즉흥적인','다정한','솔직한','잘 챙겨주는','반려동물 좋아하는','요리 잘하는','커피 좋아하는','맛집 탐방','여행 좋아하는','운동하는','음악·공연 좋아하는','조용한','경제관념 있는','주말에 집에 있는','핫플 탐험','라이더를 이해하는','서울 토박이','지방 출신'],
+    reactions: [
+      {id:'coffee', icon:'☕', label:'커피 건네기'}, {id:'laugh', icon:'😂', label:'빵 터짐'},
+      {id:'heart',  icon:'💓', label:'심쿵'},        {id:'shy',   icon:'🙈', label:'부끄'}
+    ],
+    waves: ['👋 안녕하세요!','⏰ 2분만 더!','☕ 커피 충전 중','🛵 오늘 배달 어땠어요?','🌃 밤에 서울 예쁘죠','💪 6명 모이자!','🍜 라면 땡김','🎵 BGM 추천?'],
+    icebreakers: [
+      '안녕하세요! 오늘 배달 안전하게 뛰었어요?','이 근처 자주 오세요?','오늘 한 끼 뭐 먹었어요?','요즘 빠져 있는 노래 하나만 추천해 주세요',
+      '주말에 뭐 하실 거예요?','서울에서 제일 좋아하는 구역이 어디예요?','라면에 파 vs 파 없이?','반려동물 키워요?',
+      '오늘 기분을 날씨로 말하면?','최근 본 영화/드라마 하나만!','배달 라이더 하면 처음 드는 생각은?','아까 오시는 길에 뭐 보였어요?'
+    ],
+    balance: [
+      {id:1,  topic:'첫 데이트는?',              a:'더치페이', b:'번갈아 내기'},
+      {id:2,  topic:'주말엔?',                   a:'집순이/집돌이', b:'핫플 투어'},
+      {id:3,  topic:'주식 −30% 파란불…',          a:'물타기', b:'손절'},
+      {id:4,  topic:'배달 음식은?',               a:'시켜 먹기', b:'직접 요리'},
+      {id:5,  topic:'데이트 코스는?',             a:'성수 카페', b:'한강 라면'},
+      {id:6,  topic:'연락 스타일은?',             a:'빠른 답장', b:'마음 담긴 느린 답장'},
+      {id:7,  topic:'결혼 자금은?',               a:'같이 모으기', b:'각자 모으기'},
+      {id:8,  topic:'살고 싶은 집은?',            a:'서울 오피스텔', b:'경기도 아파트(49평형)'},
+      {id:9,  topic:'친구 생일 vs 애인 데이트가 겹치면?', a:'친구', b:'애인'},
+      {id:10, topic:'데이트 코스 스타일은?',       a:'계획형', b:'즉흥형'},
+      {id:11, topic:'반려동물은?',                a:'좋아', b:'알러지 있어 힘들어'},
+      {id:12, topic:'월급날에는?',                a:'먼저 투자', b:'먼저 저축'},
+      {id:13, topic:'카톡 프로필 사진은?',         a:'커플 사진', b:'혼자 사진'},
+      {id:14, topic:'여행은?',                    a:'국내', b:'해외'},
+      {id:15, topic:'싸우면?',                    a:'10분 안에 풀기', b:'시간 갖기'},
+      {id:16, topic:'나의 생활 리듬은?',           a:'아침형 라이더', b:'야행성 라이더'},
+      {id:17, topic:'첫 차는?',                   a:'슈퍼카', b:'대중교통 + 세이빙'},
+      {id:18, topic:'영화는?',                    a:'집에서 넷플릭스', b:'밖에서 영화관'},
+      {id:19, topic:'선물은?',                    a:'명품 선물', b:'손편지 + 실용템'},
+      {id:20, topic:'명절에는?',                  a:'양가 다 방문', b:'날 나눠서'},
+      {id:21, topic:'SNS 연애 공개는?',            a:'공개', b:'조용히 비밀 연애'},
+      {id:22, topic:'사는 방법은?',               a:'월세 아끼며 투자', b:'전세 대출로 안정'},
+      {id:23, topic:'배달 라이더 연인은?',         a:'늦은 밤 배달 끝나고 데이트', b:'정시 퇴근 약속'},
+      {id:24, topic:'리더형은?',                  a:'나를 따르라', b:'다 같이 정하자'}
+    ],
+    spots: [
+      {id:'seongsu_cafe',  zone:'seongsu',  icon:'☕', name:'성수 카페',  text:'성수 붉은벽돌 카페에서 커피 한 잔 어때요?'},
+      {id:'hangang_ramen', zone:'yeouido',  icon:'🍜', name:'한강 라면',  text:'여의도 한강공원에서 라면 끓여 먹을래요?'},
+      {id:'namsan_night',  zone:'myeongdong', icon:'🌃', name:'남산 야경', text:'남산뷰 벤치에서 야경 보러 갈까요?'},
+      {id:'itaewon_cafe',  zone:'itaewon',  icon:'🌍', name:'이태원 카페', text:'이태원 언덕 카페에서 만나요!'}
+    ],
+    slots: { weekday:[21*60, 21*60+30, 22*60], weekend:[20*60, 20*60+30, 21*60, 21*60+30, 22*60] },
+    dateCost: 35000,
+    reward: { matchMental: 20, matchEnergy: 15, matchBuffSec: 300, noMatchMental: -5, noMatchEnergy: 5,
+              datePayMental: 10, dateDutchMental: 5, leaveEnergy: 3, restEnergy: 5, dailyRewardCap: 3 },
+    blockedMax: 100, bondsMax: 60, memoSaveMax: 20, reportMax: 80,
+    copy: {
+      lobbyRotate: [
+        '지금 1분만 더 기다려 주세요! 커피 한 모금 하면서요 ☕',
+        '매칭 시 실제 접속 중인 라이더만 들어와요. 봇은 없어요 🚫🤖',
+        '첫 대화는 60초면 충분해요. 이름 한 번 물어보고 시작!',
+        '오늘의 밸런스 질문이 준비돼 있어요 — 주식 파란불엔 물타기? 📉',
+        '3명을 만나고 1명을 고르는 3라운드 코스예요 💘'
+      ],
+      quiet: '지금은 조용해요. 밤 9시 타임에 오면 6명이 가장 빨리 모여요!',
+      safety: '🛡️ 카카오톡·전화번호·계좌·외부링크는 보낼 수 없어요. 만나기 전 금전 요구는 사기예요!',
+      emptyChair: '상대가 급한 배달을 잡았어요… 🛵',
+      emptyChairSub: '🪑 빈 의자 — 잠깐 휴식! 라운드가 끝나면 ⚡ 기력 +5',
+      noMatch: '오늘의 인연은 여기까지… 🌙',
+      passOnly: '오늘은 혼자 가는 길 🚶',
+      nobody: '오늘은 아무도 서로를 고르지 않았어요… ㅋㅋㅋ 내일 다시 도전!',
+      match: '💖 매칭 성사!',
+      blockedUser: '차단한 사용자',
+      blackHumour: ['오늘도 치킨이나 시켜 먹자… 🍗','내일은 더 잘될 거야. 배달 가자… 🛵','오늘은 라면에 계란 두 개다 🍳'],
+      finalTitle: '💘 오늘의 인연을 골라 주세요',
+      waitVote: '선택 완료! 상대들도 고르는 중…',
+      statsBlind: '🕶️ 블라인드 로맨스 — 스탯은 안 물어봐요',
+      statsHidden: '비공개'
+    }
+  }
 };
 
 /* ---- 구역 판정 / 핫플 → 픽업지 연결 ---- */
