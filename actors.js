@@ -1464,22 +1464,26 @@ SR.Avatar = (function(){
 })();
 
 /* ============================================================
-   v41 — 진짜 3D PBR GLB 아바타 (TRELLIS.2 경량 여/남 2종 · MIT · 출처 표기 불필요)
-   · GLTFLoader(r147) 로 성별별 GLB 1회 비동기 로드 + 캐시 → 인스턴스는 root.clone(true)
-     (지오메트리·재질·텍스처 공유 → 아바타 1명당 드로우콜 1 · 텍스처 1)
+   v43 — Mixamo 리깅 GLB 4종 모션 아바타 (Idle · Walking · Running · Sitting)
+   · 여 female_rigged.glb (33본 · 3.03MB) / 남 male_rigged.glb (65본 · 2.55MB) · 28k tris · 1024² PNG
+   · GLTFLoader(r147) 로 성별별 1회 비동기 로드 + 캐시
+     - 플레이어 본인(charG · direct)은 로드된 인스턴스를 그대로 사용 (가장 가볍고 빠름)
+     - 탈것 라이더 · 와인바 라운지 · 1:1 테이블 등 추가 인스턴스는 SkeletonUtils 없이
+       수동 스킨 클론(cloneRigged) — 본 이름 유지 + rest 스냅샷 복원 + 새 Skeleton(boneInverses 공유)
+   · AnimationMixer 상태별 크로스페이드(0.18~0.22s) · SkinnedMesh frustumCulled=false
    · GLB 좌표: Y-up · 정면 +Z · 발바닥 y=0 · 키 1.70m (인스턴스별 h 로 스케일)
-   · 대기/실패 시 호스트가 2.5D 스프라이트(SR.Avatar)로 안전 폴백 · 준비되면 3D 표시
+   · 리깅 GLB 로드 실패 → 정적 opt GLB 폴백 → 그것도 실패 시 호스트가 2.5D 스프라이트 폴백
    ============================================================ */
 SR.Avatar3D = (function(){
-  const FILES = { f:'assets/models/female_opt.glb', m:'assets/models/male_opt.glb' };
+  const FILES = { f:'assets/avatars3d/female_rigged.glb', m:'assets/avatars3d/male_rigged.glb' };
+  const FALLBACK = { f:'assets/models/female_opt.glb', m:'assets/models/male_opt.glb' };
   const MODEL_H = 1.70;
-  const models = {
-    f:{ state:'idle', root:null, cbs:[], err:'' },
-    m:{ state:'idle', root:null, cbs:[], err:'' }
-  };
+  const CLIP_NAMES = ['Idle', 'Walking', 'Running', 'Sitting'];
+  const FADE = 0.20;
+  function newModel(){ return { state:'idle', root:null, rest:null, clips:[], clipMap:{}, cbs:[], err:'', tris:0, skinned:0, bones:0, fallback:false, directUsed:null }; }
+  const models = { f:newModel(), m:newModel() };
   const instances = [];
   let loader = null;
-  let triCount = { f:0, m:0 };
   function getLoader(){
     if(loader) return loader;
     if(!(window.THREE && THREE.GLTFLoader)) return null;
@@ -1506,30 +1510,82 @@ SR.Avatar3D = (function(){
     const L = getLoader();
     if(!L){ failModel(g, 'no-loader'); return; }
     m.state = 'loading';
+    const tryFallback = function(){
+      if(m.fallback){ failModel(g, 'load'); return; }
+      m.fallback = true;
+      try{
+        L.load(FALLBACK[g], function(gltf){ prepareModel(g, gltf, true); }, undefined, function(){ failModel(g, 'load'); });
+      }catch(e){ failModel(g, 'throw'); }
+    };
     try{
-      L.load(FILES[g], function(gltf){
-        const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
-        if(!root){ failModel(g, 'empty'); return; }
-        root.traverse(function(o){
-          if(!o.isMesh) return;
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          for(let i=0;i<mats.length;i++){
-            const mt = mats[i]; if(!mt) continue;
-            mt.metalness = 0; mt.roughness = 0.85; mt.side = THREE.FrontSide;   // PBR 와인빛 색감 유지 · 단면 메시 정면 렌더
-            if(mt.map){ mt.map.encoding = THREE.sRGBEncoding; mt.map.anisotropy = 1; }
-            mt.needsUpdate = true;
-          }
-          o.frustumCulled = true;
-        });
-        m.state = 'ready'; m.root = root; m.err = ''; triCount[g] = countTris(root);
-        const cbs = m.cbs; m.cbs = [];
-        for(let i=0;i<cbs.length;i++){ try{ cbs[i](root); }catch(e){} }
-      }, undefined, function(){ failModel(g, 'load'); });
-    }catch(e){ failModel(g, 'throw'); }
+      L.load(FILES[g], function(gltf){ prepareModel(g, gltf, false); }, undefined, tryFallback);
+    }catch(e){ tryFallback(); }
+  }
+  function prepareModel(g, gltf, isFallback){
+    const m = models[g];
+    const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
+    if(!root){ failModel(g, 'empty'); return; }
+    let skinned = 0;
+    root.traverse(function(o){
+      if(!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for(let i=0;i<mats.length;i++){
+        const mt = mats[i]; if(!mt) continue;
+        mt.metalness = 0; mt.roughness = 0.85; mt.side = THREE.FrontSide;   // PBR 색감 유지 · 단면 메시 정면 렌더
+        if(mt.map){ mt.map.encoding = THREE.sRGBEncoding; mt.map.anisotropy = 1; }
+        mt.needsUpdate = true;
+      }
+      if(o.isSkinnedMesh){ skinned++; o.frustumCulled = false; }           // 스키닝 애니메이션으로 바운드가 변해도 절대 컷아웃 안 되게
+      else o.frustumCulled = true;
+    });
+    try{ root.updateMatrixWorld(true); }catch(e){}
+    const rest = [];
+    root.traverse(function(o){ rest.push({ p:o.position.clone(), q:o.quaternion.clone(), s:o.scale.clone() }); });
+    const clips = (!isFallback && gltf.animations) ? gltf.animations.slice() : [];
+    const clipMap = {};
+    for(let i=0;i<clips.length;i++){ if(clips[i] && clips[i].name) clipMap[clips[i].name] = clips[i]; }
+    let bones = 0;
+    root.traverse(function(o){ if(o.isSkinnedMesh && o.skeleton && o.skeleton.bones) bones = Math.max(bones, o.skeleton.bones.length); });
+    m.root = root; m.rest = rest; m.clips = clips; m.clipMap = clipMap;
+    m.skinned = skinned; m.bones = bones; m.tris = countTris(root);
+    m.fallback = !!isFallback; m.err = ''; m.state = 'ready';
+    const cbs = m.cbs; m.cbs = [];
+    for(let i=0;i<cbs.length;i++){ try{ cbs[i](root); }catch(e){} }
   }
   function preload(){ loadModel('f'); loadModel('m'); }
   function modelReady(g){ g = (g === 'f') ? 'f' : 'm'; return models[g].state === 'ready'; }
-  /* 인스턴스 — host(THREE.Object3D) 자식 Group. opts:{ g, h, x, y, z, ry, sprite, onReady } */
+  /* SkeletonUtils 없이 — src→clone 노드 1:1 매핑으로 본(Skeleton) 재바인딩 + rest 스냅샷 복원 */
+  function cloneRigged(m){
+    const src = m.root; if(!src) return null;
+    let c = null;
+    try{ c = src.clone(true); }catch(e){ return null; }
+    const sn = [], dn = [];
+    src.traverse(function(o){ sn.push(o); });
+    c.traverse(function(o){ dn.push(o); });
+    const map = new Map();
+    for(let i=0;i<sn.length;i++){ if(dn[i]) map.set(sn[i], dn[i]); }
+    for(let i=0;i<dn.length;i++){
+      const r = m.rest && m.rest[i], n = dn[i];
+      if(r && n){ n.position.copy(r.p); n.quaternion.copy(r.q); n.scale.copy(r.s); }
+    }
+    for(let i=0;i<sn.length;i++){
+      const s = sn[i], d = dn[i];
+      if(!s || !d) continue;
+      if(s.isSkinnedMesh && d.isSkinnedMesh && s.skeleton){
+        try{
+          const bones = s.skeleton.bones.map(function(b){ return map.get(b) || b; });
+          d.skeleton = new THREE.Skeleton(bones, s.skeleton.boneInverses);
+          d.bindMode = s.bindMode || 'attached';
+          d.bindMatrix.copy(s.bindMatrix);
+          d.bindMatrixInverse.copy(s.bindMatrixInverse);
+        }catch(e){}
+      }
+      if(d.isMesh) d.frustumCulled = d.isSkinnedMesh ? false : true;
+    }
+    c.position.set(0, 0, 0); c.quaternion.set(0, 0, 0, 1); c.scale.set(1, 1, 1);
+    return c;
+  }
+  /* 인스턴스 — host(THREE.Object3D) 자식 Group. opts:{ g, h, x, y, z, ry, sprite, direct, onReady } */
   function make(host, opts){
     const o = opts || {};
     const group = new THREE.Group();
@@ -1538,7 +1594,7 @@ SR.Avatar3D = (function(){
     const inst = {
       isAvatar3D:true, host:host, group:group, g:(o.g === 'f' ? 'f' : 'm'), h:(Number(o.h) || 1.74),
       x:Number(o.x) || 0, y:Number(o.y) || 0, z:Number(o.z) || 0, ry:Number(o.ry) || 0,
-      bobY:0, rotX:0, rotZ:0, ready:false, failed:false, mesh:null,
+      bobY:0, rotX:0, rotZ:0, ready:false, failed:false, mesh:null, anim:null, motion:'', direct:!!o.direct,
       sprite:o.sprite || null, visibleWant:false, onReady:o.onReady || null
     };
     group.position.set(inst.x, inst.y, inst.z);
@@ -1551,32 +1607,166 @@ SR.Avatar3D = (function(){
   function build(inst){
     const g = inst.g, m = models[g];
     if(m.state === 'failed'){ inst.failed = true; return; }
-    if(m.state === 'ready'){ mount(inst, m.root); return; }
+    if(m.state === 'ready'){ mount(inst, m); return; }
     if(m.state === 'idle') loadModel(g);
-    m.cbs.push(function(root){ if(inst.g === g && !inst.mesh) mount(inst, root); });
+    m.cbs.push(function(){ if(inst.g === g && !inst.mesh && models[g].state === 'ready') mount(inst, models[g]); });
   }
-  function mount(inst, root){
-    if(inst.mesh){ try{ inst.group.remove(inst.mesh); }catch(e){} inst.mesh = null; }
+  function unmount(inst){
+    stopAnim(inst);
+    if(inst.mesh){
+      try{ inst.group.remove(inst.mesh); }catch(e){}
+      const mm = models[inst.g];
+      if(mm && mm.root === inst.mesh && mm.directUsed === inst) mm.directUsed = null;
+      inst.mesh = null;
+    }
+    inst.ready = false;
+    inst.motion = '';
+  }
+  function mount(inst, m){
+    if(inst.mesh) unmount(inst);
     let c = null;
-    try{ c = (window.THREE.SkeletonUtils && THREE.SkeletonUtils.clone) ? THREE.SkeletonUtils.clone(root) : root.clone(true); }catch(e){ c = null; }
+    if(inst.direct && !m.directUsed){ c = m.root; m.directUsed = inst; }
+    else c = cloneRigged(m);
     if(!c){ inst.failed = true; return; }
-    c.scale.setScalar(inst.h / MODEL_H);
     c.position.set(0, 0, 0);
+    if(c.rotation) c.rotation.set(0, 0, 0);
+    c.scale.setScalar(inst.h / MODEL_H);
     inst.mesh = c;
     inst.group.add(c);
     inst.ready = true; inst.failed = false;
+    setupAnimator(inst, m);
     applyPose(inst);
     inst.group.visible = !!inst.visibleWant;
     if(inst.sprite){ try{ inst.sprite.visible = false; }catch(e){} }   // 3D 준비 완료 → 2.5D 빌보드 숨김
     if(typeof inst.onReady === 'function'){ try{ inst.onReady(inst); }catch(e){} }
   }
+  /* ---------- AnimationMixer 컨트롤러 ---------- */
+  function defaultTimeScale(key){
+    if(key === 'Walking') return 1.45;   // 1.167s 사이클 × 1.45 ≈ 활기찬 보행 (30fps 36f)
+    if(key === 'Running') return 1.35;   // 0.6s 사이클 × 1.35 ≈ 전력 질주
+    return 1;
+  }
+  function setupAnimator(inst, m){
+    stopAnim(inst);
+    inst.motion = 'static';
+    if(!m.clips || !m.clips.length) return;
+    try{
+      const mixer = new THREE.AnimationMixer(inst.mesh);
+      const actions = {};
+      for(let i=0;i<m.clips.length;i++){
+        const clip = m.clips[i]; if(!clip || !clip.name) continue;
+        const a = mixer.clipAction(clip);
+        a.setLoop(THREE.LoopRepeat, Infinity);
+        a.clampWhenFinished = false;
+        actions[clip.name] = a;
+      }
+      inst.anim = { mixer:mixer, actions:actions, cur:'', fade:FADE };
+      playClip(inst, 'Idle', 0, 1);
+    }catch(e){ inst.anim = null; }
+  }
+  function stopAnim(inst){
+    if(inst.anim){ try{ inst.anim.mixer.stopAllAction(); }catch(e){} }
+    inst.anim = null;
+  }
+  function pickClip(A, name){
+    if(!A) return null;
+    const order = (name === 'Walking') ? ['Walking','Running','Idle'] :
+                  (name === 'Running') ? ['Running','Walking','Idle'] :
+                  (name === 'Sitting') ? ['Sitting','Idle'] : ['Idle'];
+    for(let i=0;i<order.length;i++){ if(A.actions[order[i]]) return order[i]; }
+    const keys = Object.keys(A.actions); return keys.length ? keys[0] : null;
+  }
+  function playClip(inst, name, fade, timeScale){
+    const A = inst.anim; if(!A) return false;
+    const key = pickClip(A, name); if(!key) return false;
+    const next = A.actions[key];
+    const ts = (timeScale != null) ? timeScale : defaultTimeScale(key);
+    if(A.cur === key){
+      try{ next.setEffectiveTimeScale(ts); }catch(e){}
+      inst.motion = key;
+      return true;
+    }
+    const prev = A.cur ? A.actions[A.cur] : null;
+    const f = (fade == null) ? A.fade : Math.max(0, Number(fade) || 0);
+    try{
+      if(prev && f > 0) prev.fadeOut(f);
+      else if(prev) prev.stop();
+      next.reset();
+      next.setEffectiveTimeScale(ts);
+      next.setEffectiveWeight(1);
+      next.enabled = true;
+      if(f > 0) next.fadeIn(f);
+      next.play();
+    }catch(e){ return false; }
+    A.cur = key; inst.motion = key;
+    return true;
+  }
+  function setMotion(inst, name, opts){
+    if(!inst || !inst.anim || !inst.ready) return false;
+    const o = opts || {};
+    return playClip(inst, name || 'Idle', (o.fade != null ? o.fade : FADE), (o.timeScale != null ? o.timeScale : null));
+  }
+  /* 한 프레임에 한 번 — 보이는 인스턴스만 AnimationMixer.update (dt 0.05 상한) */
+  function tick(dt){
+    const d = Math.min(0.05, Math.max(0, Number(dt) || 0));
+    if(!(d > 0)) return;
+    for(let i=0;i<instances.length;i++){
+      const it = instances[i];
+      if(!it.ready || !it.anim || !it.mesh) continue;
+      if(!it.visibleWant) continue;
+      if(it.host && it.host.visible === false) continue;
+      try{ it.anim.mixer.update(d); }catch(e){}
+    }
+  }
+  function motionInfo(inst){
+    const A = inst && inst.anim;
+    const out = { ready:!!(inst && inst.ready), g: inst ? inst.g : null, motion: inst ? (inst.motion || '') : '', cur: A ? A.cur : '',
+      time: A ? +A.mixer.time.toFixed(3) : 0, clips: A ? Object.keys(A.actions) : [], weights: {}, duration: 0 };
+    if(!A) return out;
+    for(const k in A.actions){
+      try{ out.weights[k] = A.actions[k].isRunning() ? +A.actions[k].getEffectiveWeight().toFixed(3) : 0; }catch(e){}
+    }
+    try{ if(A.cur && A.actions[A.cur] && A.actions[A.cur].getClip) out.duration = +((A.actions[A.cur].getClip().duration) || 0).toFixed(3); }catch(e){}
+    return out;
+  }
+  /* 본 월드 좌표 + 무릎 굴곡(도) — QA 실측용 */
+  function boneInfo(inst){
+    if(!inst || !inst.mesh) return null;
+    const B = {};
+    try{
+      inst.mesh.updateWorldMatrix(true, true);
+      inst.mesh.traverse(function(o){
+        if(!o.isBone) return;
+        const k = String(o.name || '').replace(/^mixamorig:?/, '');
+        if(k) B[k] = o;
+      });
+    }catch(e){ return null; }
+    const wp = function(b){ if(!b) return null; const v = new THREE.Vector3(); b.getWorldPosition(v); return [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; };
+    const get = function(k){ return B[k] || null; };
+    const kneeFlex = function(side){
+      const hip = get(side + 'UpLeg'), knee = get(side + 'Leg'), ankle = get(side + 'Foot');
+      if(!hip || !knee || !ankle) return null;
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      hip.getWorldPosition(a); knee.getWorldPosition(b); ankle.getWorldPosition(c);
+      const v1 = new THREE.Vector3().subVectors(a, b), v2 = new THREE.Vector3().subVectors(c, b);
+      const ang = v1.angleTo(v2) * 180 / Math.PI;
+      return +(180 - ang).toFixed(1);
+    };
+    return {
+      hips: wp(get('Hips')), head: wp(get('Head')),
+      leftUpLeg: wp(get('LeftUpLeg')), leftLeg: wp(get('LeftLeg')), leftFoot: wp(get('LeftFoot')),
+      rightUpLeg: wp(get('RightUpLeg')), rightLeg: wp(get('RightLeg')), rightFoot: wp(get('RightFoot')),
+      leftArm: wp(get('LeftArm')), leftForeArm: wp(get('LeftForeArm')), leftHand: wp(get('LeftHand')),
+      rightArm: wp(get('RightArm')), rightForeArm: wp(get('RightForeArm')), rightHand: wp(get('RightHand')),
+      leftKneeFlex: kneeFlex('Left'), rightKneeFlex: kneeFlex('Right')
+    };
+  }
   function setGender(inst, g){
     if(!inst) return;
     g = (g === 'f') ? 'f' : 'm';
     if(inst.g === g) return;
-    inst.g = g; inst.failed = false;
-    if(inst.mesh){ try{ inst.group.remove(inst.mesh); }catch(e){} inst.mesh = null; }
-    inst.ready = false; inst.group.visible = false;
+    unmount(inst);
+    inst.g = g; inst.failed = false; inst.group.visible = false;
     build(inst);
   }
   function setParams(inst, o){
@@ -1608,17 +1798,20 @@ SR.Avatar3D = (function(){
   }
   function dispose(inst){
     if(!inst) return;
+    unmount(inst);
     try{ if(inst.group.parent) inst.group.parent.remove(inst.group); }catch(e){}
     const i = instances.indexOf(inst); if(i >= 0) instances.splice(i, 1);
     inst.mesh = null; inst.ready = false; inst.dead = true;
   }
   function status(){
-    const md = (g)=>({ state:models[g].state, err:models[g].err, tris:triCount[g] });
-    return { files:FILES, modelH:MODEL_H, f:md('f'), m:md('m'),
-      instances: instances.map(function(i){ return { g:i.g, h:i.h, ready:i.ready, failed:i.failed, visible:!!i.group.visible, want:!!i.visibleWant, hasMesh:!!i.mesh }; }) };
+    const md = (g)=>({ state:models[g].state, err:models[g].err, tris:models[g].tris, skinned:models[g].skinned, bones:models[g].bones, fallback:models[g].fallback,
+      clips: models[g].clips.map(function(c){ return { name:c.name, duration:+c.duration.toFixed(3), tracks:c.tracks.length }; }) });
+    return { files:FILES, modelH:MODEL_H, clipNames:CLIP_NAMES, f:md('f'), m:md('m'),
+      instances: instances.map(function(i){ const mi = motionInfo(i); return { g:i.g, h:i.h, direct:!!i.direct, ready:i.ready, failed:i.failed, visible:!!i.group.visible, want:!!i.visibleWant, hasMesh:!!i.mesh, motion:i.motion || '', cur:mi.cur, clips:mi.clips }; }) };
   }
-  return { FILES:FILES, MODEL_H:MODEL_H, preload:preload, loadModel:loadModel, modelReady:modelReady,
-    make:make, setGender:setGender, setParams:setParams, setVisible:setVisible, pose:pose, dispose:dispose, status:status };
+  return { FILES:FILES, MODEL_H:MODEL_H, CLIP_NAMES:CLIP_NAMES, preload:preload, loadModel:loadModel, modelReady:modelReady,
+    make:make, setGender:setGender, setParams:setParams, setVisible:setVisible, pose:pose, setMotion:setMotion, tick:tick,
+    dispose:dispose, status:status, motionInfo:motionInfo, boneInfo:boneInfo };
 })();
 
 })();
