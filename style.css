@@ -1471,6 +1471,13 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .jl-isub{font-size:10px; color:var(--muted); line-height:1.4; word-break:keep-all;}
 .jl-ibtn{display:flex; gap:5px; flex-wrap:wrap;}
 .jl-btn.sm{flex:1 1 0; min-width:90px; width:auto; padding:6px 6px; font-size:11px;}
+/* 🏦 v36 변동금리·대환·월세 전환 배지/배너/확인 버튼 */
+.jl-badge{display:inline-flex; align-items:center; font-style:normal; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:999px; color:#c9f7ff; background:rgba(92,225,230,.16); border:1px solid rgba(92,225,230,.55); white-space:nowrap; line-height:1.3; vertical-align:middle;}
+.jl-top .jl-badge{flex:0 0 auto;}
+.jl-btn.ghost.urgent, .jl-btn.urgent{color:#fff; background:rgba(255,90,110,.28); border-color:rgba(255,120,120,.75);}
+.jl-btn.urgent small{color:#ffd0c8;}
+.jl-var{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(92,225,230,.08); border:1px solid rgba(92,225,230,.32); font-size:10px; line-height:1.45; color:#cfe0ff; word-break:keep-all;}
+.jl-var b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
 
 /* 🏠 v29 주택담보대출 현황 (예적금 탭·내 집 시트) + 가계부 주담대 D-N */
 .mt-term-row{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin:8px 0 2px;}
