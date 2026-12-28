@@ -1395,6 +1395,41 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .pt-item span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .pt-item small{font-size:9.5px; font-weight:600; color:var(--muted);}
 .pt-item b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; color:#fff3d0; white-space:nowrap;}
+/* 🛡️ v33 전세보증보험 & 계약갱신 카드 (예적금 탭 부동산 섹션 · 버튼 ≥44px) */
+.jg-card{margin-top:6px; margin-bottom:8px; border-radius:16px; padding:10px 11px 11px; background:linear-gradient(160deg, rgba(120,150,255,.12), rgba(94,230,168,.05)); border:1px solid rgba(140,165,255,.4); display:flex; flex-direction:column; gap:6px;}
+.jg-card.warn{border-color:rgba(255,120,120,.55); background:linear-gradient(160deg, rgba(255,90,110,.13), rgba(255,209,102,.05));}
+.jg-card.off{opacity:.95;}
+.jg-off-tx{font-size:12px; font-weight:800; color:#dfe6ff;}
+.jg-top{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px; color:#fff; min-width:0;}
+.jg-top b{font-size:12.5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.jg-ic{font-size:20px; line-height:1;}
+.jg-badge{margin-left:auto; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:999px; white-space:nowrap;}
+.jg-badge.safe{color:#c7ffe6; background:rgba(94,230,168,.16); border:1px solid rgba(94,230,168,.5);}
+.jg-badge.risk{color:#ffd0c8; background:rgba(255,90,110,.18); border:1px solid rgba(255,120,120,.6);}
+.jg-rows{display:flex; flex-direction:column; gap:3px;}
+.jg-row{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; font-size:11px; color:var(--muted); line-height:1.35; min-width:0;}
+.jg-row > span{font-weight:700; color:#cfe0ff;}
+.jg-row b{color:#fff; font-size:12px; font-family:"Barlow Condensed", Pretendard, sans-serif; letter-spacing:.02em;}
+.jg-row small{margin-left:auto; font-size:10px; color:var(--muted); white-space:nowrap;}
+.jg-ok{font-size:10.5px; font-weight:700; color:#b9f3cf; line-height:1.4; word-break:keep-all;}
+.jg-warn{font-size:10.5px; font-weight:700; color:#ffd0c8; line-height:1.4; word-break:keep-all; padding:6px 8px; border-radius:10px; background:rgba(255,90,110,.12); border:1px solid rgba(255,120,120,.45);}
+.jg-warn b{color:#ff9d9d;}
+.jg-box{padding:8px 9px; border-radius:12px; background:rgba(8,10,24,.4); border:1px solid rgba(255,255,255,.1); display:flex; flex-direction:column; gap:4px; min-width:0;}
+.jg-btop{display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:800; color:#eaf0ff; min-width:0;}
+.jg-btop em{font-style:normal; margin-left:auto; font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; white-space:nowrap;}
+.jg-btop em.on{color:#c7ffe6; background:rgba(94,230,168,.16); border:1px solid rgba(94,230,168,.45);}
+.jg-btop em.off{color:var(--muted); background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12);}
+.jg-btop em.due{color:#fff3d0; background:rgba(255,209,102,.2); border:1px solid rgba(255,209,102,.65);}
+.jg-sub{font-size:10.5px; color:var(--muted); line-height:1.45; word-break:keep-all;}
+.jg-sub b{color:#fff3d0;}
+.jg-btns{display:flex; flex-direction:column; gap:5px; margin-top:2px;}
+.jg-btn{width:100%; min-height:44px; padding:8px 10px; border-radius:11px; font-size:12px; font-weight:800; line-height:1.3; color:#fff3d0; background:rgba(255,209,102,.2); border:1px solid rgba(255,209,102,.6); transition:transform .07s;}
+.jg-btn.ghost{color:#dfe6ff; background:rgba(120,150,255,.12); border-color:rgba(140,165,255,.4);}
+.jg-btn small{font-size:10px; font-weight:700; color:var(--muted);}
+.jg-btn:active{transform:scale(.97);}
+.jg-btn[disabled]{opacity:.36; pointer-events:none;}
+.jg-note{font-size:10px; line-height:1.45; color:var(--muted); word-break:keep-all;}
+.jg-note b{color:#ffe9b0;}
 
 /* 🏠 v29 주택담보대출 현황 (예적금 탭·내 집 시트) + 가계부 주담대 D-N */
 .mt-term-row{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin:8px 0 2px;}

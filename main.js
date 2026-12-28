@@ -360,6 +360,26 @@ function loadState(){
     while(PT.nextDueDay <= G.day) PT.nextDueDay += D.propertyTax.cycleDays;
     G.propertyTax = PT;
   }
+  // 🛡️ v33 전세보증보험·계약갱신·역전세 (sr3d.jeonseGuard v1) — 전세 거주 주택이 없으면 초기화 · 구세이브는 계약 시작일 기준 갱신일(소급 0)
+  {
+    const jg = S.get('jeonseGuard', null);
+    const JG = jeonseGuardDefaults();
+    if(jg && typeof jg === 'object'){
+      JG.insured = jg.insured === true;
+      JG.paidAt = Math.max(0, Math.round(Number(jg.paidAt) || 0));
+      JG.expiresDay = Math.max(0, Math.round(Number(jg.expiresDay) || 0));
+      JG.renewalDay = Math.max(0, Math.round(Number(jg.renewalDay) || 0));
+      JG.renewalUsed = jg.renewalUsed === true;
+      JG.lastEventDay = Math.max(0, Math.round(Number(jg.lastEventDay) || 0));
+    }
+    const jh = jeonseGuardHome();
+    if(!jh){ JG.insured = false; JG.paidAt = 0; JG.expiresDay = 0; JG.renewalDay = 0; JG.renewalUsed = false; JG.lastEventDay = 0; }
+    else {
+      if(!(JG.renewalDay > 0)){ const sd = Number((G.housing[jh] || {}).sinceDay); JG.renewalDay = (isFinite(sd) && sd > 0 ? Math.round(sd) : G.day) + D.jeonseGuard.renewalCycleDays; }
+      if(JG.insured && !(JG.expiresDay > 0)) JG.insured = false;     // 만료일 없는 가입 상태는 정리
+    }
+    G.jeonseGuard = JG;
+  }
   // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
   {
     const sv = S.get('savings', null);
@@ -501,6 +521,12 @@ function saveProfile(){
   if(G.propertyTax){
     const PT = G.propertyTax;
     S.set('propertyTax', {v:1, nextDueDay:Math.round(PT.nextDueDay || 0), lastPaid:Math.round(PT.lastPaid || 0), totalPaid:Math.round(PT.totalPaid || 0)});
+  }
+  // 🛡️ v33 전세보증보험·계약갱신 저장 (sr3d.jeonseGuard v1)
+  if(G.jeonseGuard){
+    const JG = G.jeonseGuard;
+    S.set('jeonseGuard', {v:1, insured:!!JG.insured, paidAt:Math.round(JG.paidAt || 0), expiresDay:Math.round(JG.expiresDay || 0),
+      renewalDay:Math.round(JG.renewalDay || 0), renewalUsed:!!JG.renewalUsed, lastEventDay:Math.round(JG.lastEventDay || 0)});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -1417,7 +1443,9 @@ function housingRefund(homeId, silent){          // 계약 해지/매도 — 보
   G.cash += back;
   if(G.refundArm === homeId) G.refundArm = null;
   if(G.homeId === homeId){ G.homeId = Object.keys(G.housing)[0] || null; }
-  syncHomes(); saveProfile(); updateHUD();
+  syncHomes();
+  try { jeonseGuardOnHousingChange(homeId, null); } catch(e){}      // 🛡️ v33 전세 계약 해지/매도 → 전세 보증 상태 동기화
+  saveProfile(); updateHUD();
   if(!silent){
     if(quote){
       const gTxt = quote.gain > 0 ? ' · 차익 +' + U.won(quote.gain) : quote.gain < 0 ? ' · 손실 −' + U.won(-quote.gain) : ' · 차익 0';
@@ -1451,7 +1479,9 @@ function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전
     mq = {apr:apr, months:months, sch:sch};
   }
   G.housing[homeId] = rec;
-  G.homeId = homeId; syncHomes(); saveProfile(); updateHUD();
+  G.homeId = homeId; syncHomes();
+  try { jeonseGuardOnHousingChange(homeId, stage); } catch(e){}    // 🛡️ v33 전세 신규 계약 → 갱신일 day+730 · 보험 초기화
+  saveProfile(); updateHUD();
   SR.Audio.sfx('cash'); SR.Audio.sfx('buy'); haptic(25);
   const nm = {monthly:'월세', jeonse:'전세', own:'자가'}[stage];
   toast('🏠 <b>' + hm.name + '</b> ' + nm + ' 계약 완료!' + (mq ? ' <small>대출 ' + U.won(loan) + ' · 월 원리금 ' + U.won(mq.sch.monthly) + ' × ' + mq.months + '회 · 연 ' + (mq.apr * 100).toFixed(1) + '% · 첫 납입일 Day ' + rec.mortgage.nextPayDay + '</small>' : ''), 'gold', 3800);
@@ -2126,6 +2156,7 @@ function savingsHtml(){
   h += autoLoanHtml();                             // 🚗 v26 차량 할부 현황 (신용카드 아래 · 중도 완납)
   h += taxLifeHtml();                              // 🧾 v28 세금·건강보험 현황 (차량 할부 아래)
   h += propertyTaxHtml();                          // 🏠 v32 보유세 안내 & 예상액 (세금·건강보험 아래)
+  h += jeonseGuardHtml();                          // 🛡️ v33 전세보증보험 & 계약갱신 (부동산 섹션)
   h += mortgageHtml();                             // 🏠 v29 주택담보대출 현황 (세금·건강보험 아래)
   h += homeMarketHtml();                           // 🏠 v30 보유 부동산 평가 (시세 변동·평가손익·양도세)
   return h;
@@ -2917,6 +2948,184 @@ function propertyTaxHtml(){
     if(night) h += '<div class="tx-warn">⏰ 오늘 자정 정산 때 재산세 ' + won(pv.total + pv.unpaid) + '도 자동 출금돼요 (주담대 다음 ⑦ 순서)</div>';
   }
   h += '<div class="tx-note">자가 소유 주택에만 과세(<b>전세·월세 0원</b>). 과세표준 = 현재 시세 × <b>공정시장가액비율 0.60</b>(1주택 특례 0.45) · 세율 6천만↓ 0.10% / 1.5억↓ 0.15% / 3억↓ 0.25% / 초과 0.40% 누진 + <b>도시지역분 0.14%</b> + <b>지방교육세</b>(본세 20%)를 합친 총액 1회만 차감해요(이중 차감 0). 365게임일마다 1회 · 현금 부족 시 미납 이월 + 신용 −' + P.penalty + '.</div>'
+    + '</div>';
+  return h;
+}
+
+/* ============ 🛡️ v33 전세보증보험(가상 HUG형) · 계약갱신 · 역전세 리스크 1단계 ============
+   "전세는 2년 뒤 갱신이 오고, 집값이 내려가면 보증금을 못 돌려받는다" — 대상은 전세 거주 주택(stage === 'jeonse')만.
+   보증료율 연 0.12% · 365게임일(=1년)마다 연 1회 일시 납부(일할 병기 · 이중 차감 0) · 가입 시 역전세/보증금 미반환 100% 보전 + 🧠 멘탈 방어
+   계약갱신 730게임일(=2년) 주기 · 갱신 청구권 1회(renewalUsed) · 최대 +5% 보증금 상한
+   역전세 기준: 현재 시세(homeMarketValue) × 0.85 < 전세 보증금 → ⚠️ 역전세 주의 · 미가입 만기 이벤트: 보증금 30% 지연 + 🧠 멘탈 −15 */
+function jeonseGuardDefaults(){
+  return {v:1, insured:false, paidAt:0, expiresDay:0, renewalDay:0, renewalUsed:false, lastEventDay:0};
+}
+function jeonseGuardOf(){ return G.jeonseGuard || (G.jeonseGuard = jeonseGuardDefaults()); }
+function jeonseGuardHome(){                        // 전세 거주 주택 — 거주지가 전세면 거주지, 아니면 전세 계약 중인 집(월세·자가는 null)
+  const H = G.housing || {};
+  if(G.homeId && H[G.homeId] && H[G.homeId].stage === 'jeonse') return G.homeId;
+  for(const id of Object.keys(H)){ if(H[id] && H[id].stage === 'jeonse') return id; }
+  return null;
+}
+function jeonseGuardPremium(deposit){ return r100(Math.max(0, Number(deposit) || 0) * D.jeonseGuard.premiumRate); }   // 연 보증료 = round100(보증금 × 0.12%)
+function jeonseGuardReset(){ G.jeonseGuard = jeonseGuardDefaults(); }     // 전세 계약 없음/해지 → 보험·갱신 상태 초기화
+function jeonseGuardStartContract(){               // 새 전세 계약 시작 — 갱신일 = 오늘 + 730일 · 갱신 청구권 미사용
+  G.jeonseGuard = jeonseGuardDefaults();
+  G.jeonseGuard.renewalDay = G.day + D.jeonseGuard.renewalCycleDays;
+}
+function jeonseGuardOnHousingChange(homeId, newStage){   // 입주/해지/매수 직후 동기화
+  if(newStage === 'jeonse'){ jeonseGuardStartContract(); return; }
+  if(!jeonseGuardHome()){ jeonseGuardReset(); return; }
+  const JG = jeonseGuardOf(), id = jeonseGuardHome();
+  if(!(JG.renewalDay > 0)){ const sd = Number((G.housing[id] || {}).sinceDay); JG.renewalDay = (isFinite(sd) && sd > 0 ? Math.round(sd) : G.day) + D.jeonseGuard.renewalCycleDays; }
+}
+function jeonseGuardQuote(){
+  const id = jeonseGuardHome(); if(!id) return null;
+  const rec = G.housing && G.housing[id], hm = D.homes.find(x => x.id === id);
+  if(!rec || rec.stage !== 'jeonse' || !hm) return null;
+  const JG = jeonseGuardOf(), P = D.jeonseGuard;
+  const deposit = Math.max(0, Math.round(rec.deposit || 0));
+  const market = homeMarketValue(id);                       // 현재 시세 = 매매가 × 시세 지수(v30)
+  const safeLine = r100(market * P.riskFactor);             // 시세 × 85%
+  const risk = safeLine < deposit;                          // 역전세 리스크: 시세 × 0.85 < 보증금
+  const gap = Math.max(0, deposit - safeLine);
+  const premium = jeonseGuardPremium(deposit);
+  const renewalDue = G.day >= (JG.renewalDay || 0);
+  const nextDeposit = r100(deposit * (1 + P.renewalMaxRaise));
+  const raiseAmt = Math.max(0, nextDeposit - deposit);
+  return {homeId:id, name:hm.name, ic:hm.ic, deposit:deposit, market:market, safeLine:safeLine, risk:risk, gap:gap,
+    jeonseRate: market > 0 ? deposit / market : 0,
+    insured:!!JG.insured, covered:!!(JG.insured && (JG.expiresDay || 0) > G.day),
+    premium:premium, premiumDaily:Math.round(premium / P.premiumCycleDays),
+    paidAt:JG.paidAt || 0, expiresDay:JG.expiresDay || 0, insuredDLeft:Math.max(0, (JG.expiresDay || 0) - G.day),
+    renewalDay:JG.renewalDay || 0, renewalDLeft:Math.max(0, (JG.renewalDay || 0) - G.day), renewalUsed:!!JG.renewalUsed, renewalDue:renewalDue,
+    renewalReady:renewalDue && !JG.renewalUsed, nextDeposit:nextDeposit, raiseAmt:raiseAmt, raiseRate:P.renewalMaxRaise,
+    canRaise:G.cash >= raiseAmt, lastEventDay:JG.lastEventDay || 0, delayRate:P.delayRate, mentalPenalty:P.mentalPenalty};
+}
+/* 🛡️ 전세보증보험 가입 — 연 보증료 1회 일시 납부(365게임일) · 현금 부족 시 불가 · 가입 중 역전세/보증금 미반환 100% 보전 */
+function jeonseGuardJoin(){
+  const q = jeonseGuardQuote(); if(!q) return false;
+  const JG = jeonseGuardOf();
+  if(JG.insured){ toast('🛡️ 이미 전세보증보험에 가입되어 있어요', 'warn', 2200); return false; }
+  if(G.cash < q.premium){ toast('💸 보증료 ' + U.won(q.premium) + ' 부족 · 현금 ' + U.won(G.cash), 'warn', 2600); SR.Audio.sfx('err'); return false; }
+  G.cash -= q.premium;
+  JG.insured = true; JG.paidAt = G.day; JG.expiresDay = G.day + D.jeonseGuard.premiumCycleDays;
+  toast('🛡️ <b>전세보증보험 가입 완료</b> · ' + q.name + '<br><small>보증료 ' + U.won(q.premium) + ' (연 ' + (D.jeonseGuard.premiumRate * 100).toFixed(2) + '%) · 보증 만료 Day ' + JG.expiresDay + ' · 역전세/보증금 미반환 100% 보전 + 🧠 멘탈 방어</small>', 'gold', 3800);
+  SR.Audio.sfx('cash'); haptic(15);
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  return true;
+}
+/* 🛡️ 전세보증보험 해지 — 남은 기간 보증료 환불 없음(가상) · 이후 역전세/미반환 위험은 직접 부담 */
+function jeonseGuardCancel(){
+  const JG = jeonseGuardOf();
+  if(!JG.insured) return false;
+  JG.insured = false; JG.paidAt = 0; JG.expiresDay = 0;
+  toast('🛡️ 전세보증보험 해지 — 보증료 환불 없음(가상) · 이제 역전세 위험을 직접 부담해요', 'warn', 3000);
+  SR.Audio.sfx('tap'); haptic(10);
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  return true;
+}
+/* 🔄 계약갱신 청구 — 갱신 시점 도달 + 청구권 미사용(renewalUsed false) + 현금으로 +5% 추가 보증금 납입(cash→deposit · 순자산 불변) */
+function jeonseGuardRenew(){
+  const JG = jeonseGuardOf(), q = jeonseGuardQuote();
+  if(!q || !JG) return false;
+  if(JG.renewalUsed){ toast('🔄 갱신 청구권은 이미 사용했어요 (계약당 1회)', 'warn', 2400); SR.Audio.sfx('err'); return false; }
+  if(G.day < (JG.renewalDay || 0)){ toast('🔄 갱신 시기는 Day ' + JG.renewalDay + ' (D-' + Math.max(0, JG.renewalDay - G.day) + ') — 아직 도래하지 않았어요', 'warn', 2400); SR.Audio.sfx('err'); return false; }
+  if(G.cash < q.raiseAmt){ toast('💸 갱신 추가 보증금 ' + U.won(q.raiseAmt) + ' 부족 · 현금 ' + U.won(G.cash), 'warn', 2800); SR.Audio.sfx('err'); return false; }
+  const rec = G.housing[q.homeId];
+  G.cash -= q.raiseAmt; rec.deposit = q.nextDeposit;
+  JG.renewalUsed = true;
+  JG.renewalDay = (JG.renewalDay || G.day) + D.jeonseGuard.renewalCycleDays;
+  toast('🔄 <b>전세 계약 갱신 완료</b> · ' + q.name + '<br><small>보증금 +' + Math.round(q.raiseRate * 100) + '% 상한 ' + U.won(q.deposit) + ' → ' + U.won(q.nextDeposit) + ' (추가 보증금 ' + U.won(q.raiseAmt) + ') · 갱신 청구권 사용 완료 · 다음 만기 Day ' + JG.renewalDay + '</small>', 'gold', 4200);
+  SR.Audio.sfx('cash'); haptic(15);
+  saveProfile(); updateHUD(); refreshSavingsSheet();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  return true;
+}
+/* 🛡️ ⑧ 전세보증보험·역전세 정산 — settleLedgerDay ⑦ 재산세 다음 순서(①~⑦ 순서 유지).
+   A) 보증 가입 중 expiresDay 도달 → 연 보증료 1회 자동 출금(365게임일 · 멱등 · 이중 차감 0) · 현금 부족 시 효력 상실
+   B) 만기(renewalDay) 도달 + 역전세 위험(시세×85% < 보증금) → 가입·보증 유효 시 100% 보전(+🧠 멘탈 방어) / 미가입 시 보증금 delayRate 지연 + 🧠 멘탈 −15 · lastEventDay로 주기당 1회 */
+function jeonseGuardSettle(newDay){
+  const jh = jeonseGuardHome(); if(!jh) return null;
+  const JG = jeonseGuardOf(), q = jeonseGuardQuote(); if(!q) return null;
+  const P = D.jeonseGuard;
+  const out = {homeId:jh, home:q.name, fee:0, feePaid:0, feeLapsed:false, risk:q.risk, protected:false, loss:0, mental:0, eventDay:0, handled:false};
+  // A) 연 보증료 자동 갱신 (365게임일마다 1회 · 멱등)
+  if(JG.insured && (JG.expiresDay || 0) > 0 && newDay >= JG.expiresDay){
+    const fee = jeonseGuardPremium(q.deposit);
+    out.fee = fee;
+    if(G.cash >= fee){
+      G.cash -= fee; out.feePaid = fee;
+      JG.paidAt = newDay; JG.expiresDay = newDay + P.premiumCycleDays;
+      if(G.started) toast('🛡️ <b>전세보증보험 연장</b> · 보증료 ' + U.won(fee) + ' 자동 출금<br><small>연 ' + (P.premiumRate * 100).toFixed(2) + '% · 보증 만료 Day ' + JG.expiresDay + ' · 역전세/보증금 미반환 100% 보전</small>', 'gold', 3600);
+    } else {
+      JG.insured = false; JG.paidAt = 0; JG.expiresDay = 0; out.feeLapsed = true;
+      if(G.started) toast('🛡️ <b>전세보증보험 효력 상실</b> · 연장 보증료 ' + U.won(fee) + ' 현금 부족<br><small>보증이 해지돼 역전세/보증금 미반환 위험을 직접 부담해요</small>', 'warn', 3800);
+    }
+  }
+  // B) 만기(renewalDay) 역전세 이벤트 — 계약 주기마다 1회 · lastEventDay 멱등
+  if((JG.renewalDay || 0) > 0 && newDay >= JG.renewalDay && !(JG.lastEventDay >= JG.renewalDay)){
+    out.eventDay = newDay; out.handled = true;
+    if(q.risk){
+      const coveredNow = !!(JG.insured && (JG.expiresDay || 0) > newDay);
+      if(coveredNow){
+        out.protected = true;
+        if(G.started) toast('🛡️ <b>전세보증보험 보전</b> — 역전세 위험 ' + U.won(q.gap) + ' · 보증금 100% 보전<br><small>' + q.name + ' · 현재 시세 ' + U.won(q.market) + ' × 85% &lt; 보증금 ' + U.won(q.deposit) + ' · 🧠 멘탈 방어</small>', 'gold', 4400);
+      } else {
+        const rec = G.housing[jh], before = Math.max(0, Math.round(rec.deposit || 0));
+        const loss = Math.min(before, r100(before * P.delayRate));
+        rec.deposit = before - loss;
+        const L = lifeOf(); L.mental = clamp(L.mental - P.mentalPenalty, 0, 100);
+        out.loss = loss; out.mental = P.mentalPenalty;
+        if(G.started) toast('⚠️ <b>역전세 보증금 미반환</b> · 보증금 일부 ' + U.won(loss) + ' 지연<br><small>' + q.name + ' · 현재 시세 ' + U.won(q.market) + ' × 85% = ' + U.won(q.safeLine) + ' &lt; 보증금 ' + U.won(before) + ' · 보증보험 미가입 · 🧠 멘탈 −' + P.mentalPenalty + '</small>', 'warn', 4600);
+      }
+    }
+    JG.lastEventDay = newDay;
+  }
+  return out;
+}
+/* 🛡️ 전세보증보험 & 계약갱신 카드 — 예적금 탭 부동산 섹션 (신규 HUD 버튼 0) */
+function jeonseGuardHtml(secCls){
+  const won = U.won, P = D.jeonseGuard, q = jeonseGuardQuote();
+  let h = '<div class="' + (secCls || 'sec-title') + '">🛡️ 전세보증보험 & 계약갱신</div>';
+  if(!q){
+    return h + '<div class="jg-card off"><div class="jg-off-tx">전세 거주 주택 없음</div>'
+      + '<div class="jg-note">전세보증보험·계약갱신은 <b>전세 거주(stage jeonse)</b>일 때만 적용돼요 — 월세·자가는 해당 없음. 전세로 입주하면 보증료 연 ' + (P.premiumRate * 100).toFixed(2) + '% 보증보험 가입과 ' + P.renewalCycleDays + '일(2년) 주기 계약갱신 안내가 열려요.</div></div>';
+  }
+  const riskBadge = q.risk ? '<span class="jg-badge risk">⚠️ 역전세 주의</span>' : '<span class="jg-badge safe">✅ 안전</span>';
+  h += '<div class="jg-card' + (q.risk ? ' warn' : '') + '" data-jg-card="' + q.homeId + '">'
+    + '<div class="jg-top"><span class="jg-ic">🛡️</span><b>' + q.ic + ' ' + q.name + '</b>' + riskBadge + '</div>'
+    + '<div class="jg-rows">'
+      + '<div class="jg-row"><span>전세 보증금</span><b>' + won(q.deposit) + '</b><small>전세가율 ' + (q.jeonseRate * 100).toFixed(1) + '%</small></div>'
+      + '<div class="jg-row"><span>현재 시세 ' + won(q.market) + ' × ' + Math.round(P.riskFactor * 100) + '%</span><b>' + won(q.safeLine) + '</b><small>' + (q.risk ? '보증금보다 ' + won(q.gap) + ' 낮음' : '보증금보다 ' + won(q.safeLine - q.deposit) + ' 여유') + '</small></div>'
+    + '</div>'
+    + (q.risk
+        ? '<div class="jg-warn">⚠️ <b>역전세 주의</b> — 현재 시세 × ' + Math.round(P.riskFactor * 100) + '% (' + won(q.safeLine) + ') &lt; 전세 보증금 ' + won(q.deposit) + '. 만기 때 보증금 일부가 지연될 수 있어요 — 미가입이면 보증금 ' + Math.round(q.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + q.mentalPenalty + ', 보증보험 가입 중이면 <b>100% 보전 + 🧠 멘탈 방어</b>.</div>'
+        : '<div class="jg-ok">✅ 안전 — 현재 시세 × ' + Math.round(P.riskFactor * 100) + '% (' + won(q.safeLine) + ')가 전세 보증금 ' + won(q.deposit) + ' 이상이에요.</div>')
+    + '<div class="jg-box">'
+      + '<div class="jg-btop"><span>🛡️ 전세보증보험 (가상 HUG형)</span><em class="' + (q.covered ? 'on' : 'off') + '">' + (q.covered ? '가입 중' : '미가입') + '</em></div>'
+      + '<div class="jg-sub">보증료 연 ' + (P.premiumRate * 100).toFixed(2) + '% = <b>' + won(q.premium) + '</b> · 일 약 ' + won(q.premiumDaily) + ' · ' + P.premiumCycleDays + '일(=1년)마다 1회 일시 납부(이중 차감 0)</div>'
+      + (q.covered
+          ? '<div class="jg-sub">보증 만료 Day ' + q.expiresDay + ' (D-' + q.insuredDLeft + ') · 다음 보증료 자동 출금 · 역전세/보증금 미반환 <b>100% 보전 + 🧠 멘탈 방어</b></div>'
+            + '<button class="jg-btn ghost" type="button" data-jg-insure="off">🛡️ 보증보험 해지 <small>보증료 환불 없음</small></button>'
+          : '<div class="jg-sub">가입하면 역전세·보증금 미반환 만기 이벤트에서 <b>보증금 100% 보전 + 🧠 멘탈 방어</b> (미가입 시 보증금 ' + Math.round(q.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + q.mentalPenalty + ')</div>'
+            + '<button class="jg-btn" type="button" data-jg-insure="on"' + (G.cash < q.premium ? ' disabled' : '') + '>🛡️ 전세보증보험 가입 · ' + won(q.premium) + (G.cash < q.premium ? ' <small>현금 부족</small>' : '') + '</button>')
+    + '</div>'
+    + '<div class="jg-box">'
+      + '<div class="jg-btop"><span>🔄 계약갱신 (' + P.renewalCycleDays + '일 = 2년 주기)</span><em class="' + (q.renewalReady ? 'due' : q.renewalUsed ? 'off' : 'on') + '">' + (q.renewalUsed ? '청구권 사용 완료' : q.renewalReady ? '🔄 갱신 시기 도래' : 'D-' + q.renewalDLeft) + '</em></div>'
+      + '<div class="jg-sub">다음 갱신일 Day ' + q.renewalDay + (q.renewalUsed ? '' : ' (D-' + q.renewalDLeft + ')') + ' · 갱신 청구권 <b>1회 보장</b> · 최대 +' + Math.round(P.renewalMaxRaise * 100) + '% 보증금 상한</div>';
+  if(q.renewalReady){
+    h += '<div class="jg-sub">갱신 청구 시 보증금 <b>+' + Math.round(P.renewalMaxRaise * 100) + '%</b> ' + won(q.deposit) + ' → <b>' + won(q.nextDeposit) + '</b> · 추가 보증금 ' + won(q.raiseAmt) + ' (현금 ' + won(G.cash) + ')</div>'
+      + '<div class="jg-btns">'
+        + '<button class="jg-btn" type="button" data-jg-renew="1"' + (!q.canRaise ? ' disabled' : '') + '>🔄 갱신 청구 · +' + Math.round(P.renewalMaxRaise * 100) + '% (' + won(q.raiseAmt) + ')' + (!q.canRaise ? ' <small>현금 부족</small>' : '') + '</button>'
+        + '<button class="jg-btn ghost" type="button" data-jg-move="1">🏢 이사/매수 알아보기</button>'
+      + '</div>';
+  } else {
+    h += '<div class="jg-btns"><button class="jg-btn ghost" type="button" data-jg-move="1">🏢 이사/매수 알아보기</button></div>';
+  }
+  h += '</div>'
+    + '<div class="jg-note">🛡️ 보증료율 연 ' + (P.premiumRate * 100).toFixed(2) + '% · ' + P.premiumCycleDays + '게임일(=1년)마다 연 1회 일시 납부(일할 약 ' + won(q.premiumDaily) + ' 병기 · 이중 차감 0) · 가입 시 역전세/보증금 미반환 100% 보전 + 🧠 멘탈 방어 · 미가입 만기 이벤트 = 보증금 ' + Math.round(q.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + q.mentalPenalty + '. 🔄 계약갱신은 ' + P.renewalCycleDays + '게임일(2년) 주기 · 갱신 청구권 1회 · 최대 +' + Math.round(P.renewalMaxRaise * 100) + '% 상한(추가 보증금은 현금→보증금 · 순자산 불변). 역전세 기준 = 현재 시세 × ' + Math.round(P.riskFactor * 100) + '% &lt; 전세 보증금.</div>'
     + '</div>';
   return h;
 }
@@ -4393,6 +4602,8 @@ function settleLedgerDay(newDay){
   // 🏠 v32 재산세 — ⑦ 순서(생활비 → 건보 → 카드 → 차 할부 → 종소세 → 주담대 다음 · 365게임일 주기 · 자가 소유 시에만 과세 · 부족 시 unpaidProp 이월 + 신용 −10)
   const propRes = propertyTaxSettle(newDay);
   const propMiss = !!(propRes && propRes.missed);
+  // 🛡️ v33 전세보증보험·역전세 — ⑧ 순서(⑦ 재산세 다음 · ①~⑦ 순서 유지 · 365게임일마다 연 보증료 1회 자동 출금 · 현금 부족 시 효력 상실 · 만기 역전세 이벤트 1회)
+  const jgRes = jeonseGuardSettle(newDay);
   // 💳 v24/v25/v26/v28 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 건강보험 미납 −10 · 종합소득세 미납 −15 · 재산세 미납 −10 · 무연체·무마통 정상 정산 +2 (상한 850)
   let creditDelta = 0; const why = [];
   if(shortfall > 0){
@@ -4483,6 +4694,8 @@ function settleLedgerDay(newDay){
     propertyTaxDue:(propRes ? propRes.due : 0), propertyTaxAmount:(propRes ? propRes.amount : 0), propertyTaxPaid:(propRes ? propRes.paid : 0),
     propertyTaxUnpaid:(propRes ? propRes.unpaid : 0), propertyTaxMiss:propMiss, propertyTaxHomes:(propRes ? propRes.homes : 0),
     propertyTaxTaxable:(propRes ? propRes.taxable : 0), propertyTaxBase:(propRes ? propRes.base : 0), propertyTaxCity:(propRes ? propRes.cityArea : 0), propertyTaxEdu:(propRes ? propRes.edu : 0),
+    jeonseGuardHome:(jgRes ? jgRes.home : ''), jeonseGuardFee:(jgRes ? jgRes.fee : 0), jeonseGuardFeePaid:(jgRes ? jgRes.feePaid : 0), jeonseGuardFeeLapsed:!!(jgRes && jgRes.feeLapsed),
+    jeonseGuardRisk:!!(jgRes && jgRes.risk), jeonseGuardProtected:!!(jgRes && jgRes.protected), jeonseGuardLoss:(jgRes ? jgRes.loss : 0), jeonseGuardMental:(jgRes ? jgRes.mental : 0),
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -4526,6 +4739,9 @@ function ledgerSettleToast(rec){
   if(rec.mortgageAuction) s += '<br><small>🏠🔨 주담대 ' + D.mortgage.auctionMiss + '회 연체 — 경매 ' + U.won(rec.mortgageAuctionAmt || 0) + ' (시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 대출 상환 후 차액 ' + U.won(rec.mortgageAuctionCash || 0) + ' 지급 · ' + (rec.mortgageAuctionHome || '') + ' 상실</small>';
   if((rec.capTax || 0) > 0) s += '<br><small>🏠 양도소득세 ' + U.won(rec.capTax) + ' (매도 정산에서 차감 · 간이 22%)</small>';
   if((rec.propertyTaxDue || 0) > 0) s += '<br><small>🏠 재산세 ' + U.won(rec.propertyTaxDue) + ' → 자동 출금 ' + U.won(rec.propertyTaxPaid || 0) + ((rec.propertyTaxUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.propertyTaxUnpaid) + ' 이월 · 신용 −' + D.propertyTax.penalty : ' 완납') + (rec.propertyTaxHomes ? ' · 자가 ' + rec.propertyTaxHomes + '채 과세표준 ' + U.won(rec.propertyTaxTaxable || 0) : '') + '</small>';
+  if((rec.jeonseGuardFee || 0) > 0) s += '<br><small>🛡️ 전세보증보험 보증료 ' + U.won(rec.jeonseGuardFee) + (rec.jeonseGuardFeeLapsed ? ' · 현금 부족으로 효력 상실' : ' → 자동 출금 ' + U.won(rec.jeonseGuardFeePaid || 0) + ' 완납 · 보증 연장') + '</small>';
+  if(rec.jeonseGuardProtected) s += '<br><small>🛡️ 전세보증보험 보전 — 역전세 위험에도 보증금 100% 보전 · 🧠 멘탈 방어' + (rec.jeonseGuardHome ? ' (' + rec.jeonseGuardHome + ')' : '') + '</small>';
+  if((rec.jeonseGuardLoss || 0) > 0) s += '<br><small>⚠️ 역전세 보증금 미반환 ' + U.won(rec.jeonseGuardLoss) + ' 지연 · 🧠 멘탈 −' + (rec.jeonseGuardMental || D.jeonseGuard.mentalPenalty) + ' (보증보험 미가입)</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
     + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
@@ -4766,6 +4982,17 @@ function openLedger(){
         + (pTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 재산세 ' + U.won(pvp.total + pvp.unpaid) + '도 자동 출금' + (pvp.count ? ' (주담대 다음 ⑦ 순서)' : '') + '</div>' : '')
         + '</div>';
     }
+    // 🛡️ v33 전세 보증금 보호 상태 (1줄) — 전세 거주 시 안전/역전세 주의 · 보험 · 갱신 D-N
+    {
+      const jq = jeonseGuardQuote();
+      h += '<div class="lg-tx' + (jq && jq.risk ? ' warn' : '') + '"><div class="lg-ct-top"><span>🛡️ 전세 보증금 보호</span><b>' + (jq ? (jq.risk ? '⚠️ 역전세 주의' : '✅ 안전') : '— 전세 없음') + '</b></div>'
+        + '<div class="lg-ct-sub">' + (!jq
+            ? '전세 거주 주택 없음 — 월세·자가는 해당 없음 (보증보험·계약갱신은 전세 전용)'
+            : '전세 보증금 ' + U.won(jq.deposit) + ' · 시세 ' + U.won(jq.market) + ' × ' + Math.round(D.jeonseGuard.riskFactor * 100) + '% = ' + U.won(jq.safeLine) + (jq.risk ? ' &lt; 보증금 (부족 ' + U.won(jq.gap) + ')' : ' ≥ 보증금')
+              + ' · 보증보험 ' + (jq.covered ? '가입 중 (만료 D-' + jq.insuredDLeft + ')' : '미가입')
+              + ' · ' + (jq.renewalUsed ? '갱신 청구권 사용 완료' : jq.renewalReady ? '🔄 갱신 시기 도래' : '갱신 Day ' + jq.renewalDay + ' (D-' + jq.renewalDLeft + ')'))
+        + '</div></div>';
+    }
     if(unpaidTaxDebt() > 0) h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>⚠️ 미납 세금·건보</span><b>' + U.won(unpaidTaxDebt()) + '</b></div><div class="lg-ct-sub">미납 건강보험 ' + U.won(TLl.unpaidNhi || 0) + ' · 미납 종합소득세 ' + U.won(TLl.unpaidTax || 0) + ' · 미납 재산세 ' + U.won(TLl.unpaidProp || 0) + ' — 예적금 탭 세금·건강보험 현황에서 납부</div></div>';
   }
   h += '<div class="lg-cashdue"><span>정산 때 현금으로 나갈 돈</span><b>' + U.won(tot.cashDue) + '</b></div>';
@@ -4860,13 +5087,16 @@ function openLedger(){
       + (last.mortgageAuction ? row('🏠 주담대 경매 (강제 매각)', '경매 ' + U.won(last.mortgageAuctionAmt || 0) + ' · 차액 ' + U.won(last.mortgageAuctionCash || 0) + ' · ' + (last.mortgageAuctionHome || ''), 'minus sub') : '')
       + ((last.propertyTaxDue || 0) > 0 ? row('🏠 재산세 (연 1회 자동 출금)', U.won(last.propertyTaxPaid || 0) + ((last.propertyTaxUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.propertyTaxUnpaid) : ' 완납') + (last.propertyTaxHomes ? ' · 자가 ' + last.propertyTaxHomes + '채' : ''), 'sub') : '')
       + ((last.propertyTaxDue || 0) > 0 && (last.propertyTaxAmount || 0) > 0 ? '<div class="lg-hnote">' + (last.propertyTaxHomes ? '자가 ' + last.propertyTaxHomes + '채 · ' : '') + '과세표준 ' + U.won(last.propertyTaxTaxable || 0) + ' · 본세 ' + U.won(last.propertyTaxBase || 0) + ' + 도시지역분 ' + U.won(last.propertyTaxCity || 0) + ' + 지방교육세 ' + U.won(last.propertyTaxEdu || 0) + ' = ' + U.won(last.propertyTaxAmount || 0) + ' (총액 1회 차감 · 이중 차감 0)</div>' : '')
+      + ((last.jeonseGuardFee || 0) > 0 ? row('🛡️ 전세보증보험 보증료 (연 1회 자동 출금)', U.won(last.jeonseGuardFeePaid || 0) + (last.jeonseGuardFeeLapsed ? ' · 현금 부족 효력 상실' : ' 완납 · 보증 연장'), 'sub') : '')
+      + (last.jeonseGuardProtected ? row('🛡️ 전세보증보험 보전', '역전세 위험 · 보증금 100% 보전 · 🧠 멘탈 방어' + (last.jeonseGuardHome ? ' · ' + last.jeonseGuardHome : ''), 'sub') : '')
+      + ((last.jeonseGuardLoss || 0) > 0 ? row('⚠️ 역전세 보증금 미반환 지연', U.won(last.jeonseGuardLoss) + ' · 🧠 멘탈 −' + (last.jeonseGuardMental || D.jeonseGuard.mentalPenalty), 'minus sub') : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요. 🏠 보유세(재산세)는 자가 소유 주택만 ' + D.propertyTax.cycleDays + '일마다(연 1회) 부과되고(전세·월세는 0원), 과세표준 = 현재 시세 × 공정시장가액비율 ' + Math.round(D.propertyTax.fairRatio * 100) + '%(1주택 특례 ' + Math.round(D.propertyTax.fairRatioSingle * 100) + '%) · 누진 0.10~0.40% + 도시지역분 0.14% + 지방교육세(본세 20%)를 합친 총액 1회만 차감돼요(부족 시 미납 이월 + 신용 −' + D.propertyTax.penalty + ').</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요. 🏠 보유세(재산세)는 자가 소유 주택만 ' + D.propertyTax.cycleDays + '일마다(연 1회) 부과되고(전세·월세는 0원), 과세표준 = 현재 시세 × 공정시장가액비율 ' + Math.round(D.propertyTax.fairRatio * 100) + '%(1주택 특례 ' + Math.round(D.propertyTax.fairRatioSingle * 100) + '%) · 누진 0.10~0.40% + 도시지역분 0.14% + 지방교육세(본세 20%)를 합친 총액 1회만 차감돼요(부족 시 미납 이월 + 신용 −' + D.propertyTax.penalty + '). 🛡️ 전세보증보험(가상 HUG형)은 전세 거주 주택만 보증료율 연 ' + (D.jeonseGuard.premiumRate * 100).toFixed(2) + '%(365게임일마다 1회 일시 납부 · 이중 차감 0)이고, 가입 중이면 역전세/보증금 미반환 만기 이벤트에서 보증금 100% 보전 + 🧠 멘탈 방어, 미가입이면 보증금 ' + Math.round(D.jeonseGuard.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + D.jeonseGuard.mentalPenalty + '예요. 🔄 계약갱신은 ' + D.jeonseGuard.renewalCycleDays + '게임일(2년) 주기 · 갱신 청구권 1회 · 최대 +' + Math.round(D.jeonseGuard.renewalMaxRaise * 100) + '% 보증금 상한이고, 역전세 기준은 현재 시세 × ' + Math.round(D.jeonseGuard.riskFactor * 100) + '% < 전세 보증금이에요.</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -6086,6 +6316,10 @@ function setupUI(){
     const mtm = t.closest('[data-mterm]'); if(mtm){ G.housingTerm = parseInt(mtm.dataset.mterm, 10); saveProfile(); SR.Audio.sfx('tap'); refreshHousingSheet(); refreshSavingsSheet(); return; }
     // 🧾 v28 미납 세금·건보 납부
     const txp = t.closest('[data-tax-pay]'); if(txp){ payUnpaidTax(); return; }
+    // 🛡️ v33 전세보증보험 가입/해지 · 계약갱신 청구 · 이사/매수 알아보기
+    const jgi = t.closest('[data-jg-insure]'); if(jgi){ if(jgi.dataset.jgInsure === 'on') jeonseGuardJoin(); else jeonseGuardCancel(); return; }
+    const jgr = t.closest('[data-jg-renew]'); if(jgr){ jeonseGuardRenew(); return; }
+    const jgm = t.closest('[data-jg-move]'); if(jgm){ SR.Audio.sfx('tap'); openHomes(); return; }
     const vln = t.closest('[data-veh-loan]'); if(vln){ const lp = String(vln.dataset.vehLoan).split(':'); buyVehicleLoan(lp[0], parseInt(lp[1], 10)); return; }
     // 🔁 v27 중고차 매각 (2단계 인라인 확인 — 첫 탭: 확인 표시, 두 번째 탭: 매각 실행)
     const vsl = t.closest('[data-veh-sell]'); if(vsl){
@@ -7108,6 +7342,7 @@ function boot(){
     carLifeDefaults:carLifeDefaults, carEligible:carEligible, carOwnedEligible:carOwnedEligible, carMonthsOwned:carMonthsOwned, carValueOn:carValueOn, carValue:carValue, carDepPct:carDepPct, vehicleValue:vehicleValue, carTaxDue:carTaxDue, vehicleInsTopId:vehicleInsTopId, vehicleInsDaily:vehicleInsDaily, carAcquire:carAcquire, carRelease:carRelease, resaleQuote:resaleQuote, resaleHtml:resaleHtml, sellVehicle:sellVehicle,
     taxLifeDefaults:taxLifeDefaults, taxOf:taxOf, taxWithhold:taxWithhold, taxNetAssets:taxNetAssets, nhiAmount:nhiAmount, nhiPreview:nhiPreview, incomeTaxGross:incomeTaxGross, incomeTaxPreview:incomeTaxPreview, unpaidTaxDebt:unpaidTaxDebt, taxWithholdDelivery:taxWithholdDelivery, nhiSettle:nhiSettle, incomeTaxSettle:incomeTaxSettle, payUnpaidTax:payUnpaidTax, taxLifeHtml:taxLifeHtml,
     propertyTaxDefaults:propertyTaxDefaults, propertyTaxOf:propertyTaxOf, propertyTaxOwnedIds:propertyTaxOwnedIds, propertyTaxBase:propertyTaxBase, propertyTaxQuote:propertyTaxQuote, propertyTaxPreview:propertyTaxPreview, propertyTaxSettle:propertyTaxSettle, propertyTaxHtml:propertyTaxHtml,
+    jeonseGuardDefaults:jeonseGuardDefaults, jeonseGuardOf:jeonseGuardOf, jeonseGuardHome:jeonseGuardHome, jeonseGuardPremium:jeonseGuardPremium, jeonseGuardQuote:jeonseGuardQuote, jeonseGuardJoin:jeonseGuardJoin, jeonseGuardCancel:jeonseGuardCancel, jeonseGuardRenew:jeonseGuardRenew, jeonseGuardSettle:jeonseGuardSettle, jeonseGuardHtml:jeonseGuardHtml, jeonseGuardReset:jeonseGuardReset, jeonseGuardStartContract:jeonseGuardStartContract, jeonseGuardOnHousingChange:jeonseGuardOnHousingChange,
     mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
     homeMarketDefaults:homeMarketDefaults, homeMarketEligible:homeMarketEligible, homeMarketIndex:homeMarketIndex, homeMarketValue:homeMarketValue, homeBoughtPrice:homeBoughtPrice, homeMarketDelta:homeMarketDelta, homeMarketBias:homeMarketBias, homeMarketTick:homeMarketTick, homeSaleQuote:homeSaleQuote, homeMarketHtml:homeMarketHtml, homeCardMarketHtml:homeCardMarketHtml, homeMarketChgText:homeMarketChgText,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
