@@ -2953,7 +2953,7 @@ function lbApplyAvatar(ent){
     }
     ent.avatar3d.sprite = sp;
     SR.Avatar3D.setVisible(ent.avatar3d, true);
-    if(ent.avatar3d.ready){ try{ sp.visible = false; }catch(e){} }
+    if(ent.avatar3d.ready){ SR.Avatar3D.setMotion(ent.avatar3d, 'Idle', { fade:0.20 }); try{ sp.visible = false; }catch(e){} }
   }
 }
 /* v31 P4 — uid의 아바타 id(아이템)를 지정 → 빌보드 스프라이트 즉시 교체 */
@@ -3232,11 +3232,17 @@ function loungeTick(dt, t, now){
   me.x = LB.pos.x; me.z = LB.pos.z; me.rot = LB.pos.rot;
   if(LB.hop > 0) LB.hop = Math.max(0, LB.hop - dt * 3.2);
   if(me.root){
-    const bobY = LB.moving > 0 ? Math.abs(Math.sin(t * 11)) * 0.055 * Math.min(1, LB.moving) : Math.sin(t * 1.6 + 0.3) * 0.008;
+    const meA3 = (me.avatar3d && me.avatar3d.ready) ? me.avatar3d : null;
+    const bobY = meA3 ? 0 : (LB.moving > 0 ? Math.abs(Math.sin(t * 11)) * 0.055 * Math.min(1, LB.moving) : Math.sin(t * 1.6 + 0.3) * 0.008);
     me.root.position.set(LB.pos.x, bobY + LB.hop * LB.hop * 0.16, LB.pos.z);
     me.root.rotation.y = LB.pos.rot;
-    me.root.rotation.z = LB.moving > 0 ? Math.sin(t * 11) * 0.04 * LB.moving : 0;
-    me.root.rotation.x = LB.moving > 0 ? 0.06 * LB.moving : 0;
+    me.root.rotation.z = meA3 ? 0 : (LB.moving > 0 ? Math.sin(t * 11) * 0.04 * LB.moving : 0);
+    me.root.rotation.x = meA3 ? 0 : (LB.moving > 0 ? 0.06 * LB.moving : 0);
+    /* v43 — 리깅 GLB: 이동 중 Walking · 정지 Idle (가짜 바운싱 제거) */
+    if(meA3 && window.SR && SR.Avatar3D){
+      const lsp = (LBCFG.speed || 2.5) * (LB.moving || 0);
+      SR.Avatar3D.setMotion(meA3, LB.moving > 0 ? (lsp >= 4.2 ? 'Running' : 'Walking') : 'Idle', { fade:0.18, timeScale: LB.moving > 0 ? LB_AV3_WALK_TS : 1 });
+    }
   }
   /* 3) 다른 참여자 부드러운 lerp 보간 + 걷기 바운스 */
   for(const r of LB.remotes.values()){
@@ -3248,9 +3254,11 @@ function loungeTick(dt, t, now){
     const ad = SR.U && SR.U.angDiff ? SR.U.angDiff(r.rot, r.trot) : (r.trot - r.rot);
     r.rot += ad * Math.min(1, 1 - Math.exp(-10 * dt));
     r.bob = (r.bob || 0) + dt * (r.moving > 0 ? 10 : 1.6);
-    r.root.position.set(r.x, r.moving > 0 ? Math.abs(Math.sin(r.bob)) * 0.05 * r.moving : Math.sin(r.bob) * 0.008, r.z);
+    const rA3 = (r.avatar3d && r.avatar3d.ready) ? r.avatar3d : null;
+    r.root.position.set(r.x, rA3 ? 0 : (r.moving > 0 ? Math.abs(Math.sin(r.bob)) * 0.05 * r.moving : Math.sin(r.bob) * 0.008), r.z);
     r.root.rotation.y = r.rot;
-    r.root.rotation.z = r.moving > 0 ? Math.sin(r.bob) * 0.035 * r.moving : 0;
+    r.root.rotation.z = rA3 ? 0 : (r.moving > 0 ? Math.sin(r.bob) * 0.035 * r.moving : 0);
+    if(rA3 && window.SR && SR.Avatar3D) SR.Avatar3D.setMotion(rA3, r.moving > 0 ? 'Walking' : 'Idle', { fade:0.18, timeScale: LB_AV3_WALK_TS });   // v43 — 리깅 GLB 클립
   }
   /* 4) 실시간 위치/방향 브로드캐스트 (120ms 스로틀 + 900ms 하트비트 · 관리자 미리보기는 0건) */
   if(!adm && sock.topics[LOBBY] && sock.topics[LOBBY].state === 'joined'){
@@ -3318,6 +3326,8 @@ const SC = {
 };
 const SC_AV_H = 1.42;   // v31 P4 — 1:1 테이블 아바타 보이는 키(발끝 y=0 정렬)
 const SC_AV3_H = 1.42;  // v41 — 1:1 테이블 3D GLB 아바타 보이는 키
+const SC_AV3_SIT_Y = 0.10;  // v43 — Sitting 클립(참조 좌석 0.42m)을 카페 의자(좌판 상단 0.505m)에 정합 (1.42m 스케일 · 엉덩이=좌판, 발은 테이블 아래)
+const LB_AV3_WALK_TS = 1.25;  // v43 — 와인바 라운지 도보(2.5m/s) Walking 클립 재생 배율
 function disposeObj(o){
   if(!o) return;
   if(o.parent) o.parent.remove(o);
@@ -3498,17 +3508,17 @@ function scApplyAvatar(ent, id){
   const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, -0.12); sp.renderOrder = 3;
   ent.root.add(sp); ent.avatarSprite = sp; ent.avId = id; ent.avSpriteY = dm.cy;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
-  /* v41 — 1:1 테이블도 진짜 3D GLB 아바타(서로 마주 보도록 root 회전 그대로) */
+  /* v41 — 1:1 테이블도 진짜 3D GLB 아바타(서로 마주 보도록 root 회전 그대로) · v43 Sitting 클립 + 의자 높이 Y */
   if(window.SR && SR.Avatar3D){
     if(!ent.avatar3d){
-      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:SC_AV3_H, x:0, y:0, z:0, sprite:sp });
+      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0, sprite:sp });
       ent.avatar3d.isTable = true;
     } else {
-      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:SC_AV3_H, x:0, y:0, z:0 });
+      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0 });
     }
     ent.avatar3d.sprite = sp;
     SR.Avatar3D.setVisible(ent.avatar3d, true);
-    if(ent.avatar3d.ready){ try{ sp.visible = false; }catch(e){} }
+    if(ent.avatar3d.ready){ SR.Avatar3D.setMotion(ent.avatar3d, 'Sitting', { fade:0.18 }); try{ sp.visible = false; }catch(e){} }
   }
 }
 function outfitOfLook(look, fallbackGender){
@@ -3651,11 +3661,10 @@ function animSeat(ent, dt, t, lookAtOther){
     if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'laugh') sp.position.y += Math.abs(Math.sin(t * 15)) * 0.02;
     if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'heart') sp.scale.set(sp.scale.x * 1.0, sp.scale.y, 1);
   }
-  /* v41 — 3D GLB 아바타 호흡·스웨이·웃을 때 톡 */
+  /* v43 — 리깅 GLB 아바타: Sitting 클립으로 실제 착석(마주 앉은 카페 테이블 · 무릎 ~90° · 가짜 바운싱 0) */
   if(ent.avatar3d && ent.avatar3d.ready && window.SR && SR.Avatar3D){
-    let bob = br * 0.010;
-    if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'laugh') bob += Math.abs(Math.sin(t * 15)) * 0.018;
-    SR.Avatar3D.pose(ent.avatar3d, { bobY:bob, rotZ: Math.sin(t * 0.5 + ent.ph) * 0.008 });
+    SR.Avatar3D.setMotion(ent.avatar3d, 'Sitting', { fade:0.20 });
+    SR.Avatar3D.pose(ent.avatar3d, { bobY:0, rotX:0, rotZ:0 });
   }
   r.torso.scale.y = r.baseTorsoY * (1 + br * 0.012);
   r.body.rotation.z = Math.sin(t * 0.5 + ent.ph) * 0.01;
@@ -4456,7 +4465,8 @@ function onFitClick(e){
 function wineFitRender(dt, t){
   if(!WFIT.active || !LB.built || !LB.cam || !LB.me || !LB.me.root) return false;
   const g = WFIT.gender === 'f' ? 'f' : 'm';
-  const bob = Math.sin(t * 1.6 + 0.3) * 0.008;
+  const a3w = LB.me.avatar3d;
+  const bob = (a3w && a3w.ready) ? 0 : Math.sin(t * 1.6 + 0.3) * 0.008;   // v43 — 리깅 GLB 는 Idle 클립 호흡
   LB.me.root.position.set(0, bob, 0.2);
   LB.me.root.rotation.set(0, WFIT.rot, 0);
   LB.me.root.visible = !!WFIT.show3d;
@@ -4464,6 +4474,7 @@ function wineFitRender(dt, t){
   if(a3 && window.SR && SR.Avatar3D){
     if(a3.g !== g) SR.Avatar3D.setGender(a3, g);
     if(WFIT.show3d && a3.ready && a3.group && !a3.group.visible) SR.Avatar3D.setVisible(a3, true);
+    if(a3.ready) SR.Avatar3D.setMotion(a3, 'Idle', { fade:0.20 });   // v43 — 피팅룸 Idle 호흡 대기(360° 드래그 회전 유지)
   }
   const W2 = window.innerWidth || 390, H2 = window.innerHeight || 844;
   const H = LB_AV3_H;
@@ -5035,7 +5046,8 @@ SR.Dating = {
     /* v41 — 3D GLB 아바타 상태(라운지·1:1) + QA용 데모 원격 아바타 1명 추가 */
     av3dump: (inst)=>{ if(!inst) return null; let tris = 0; if(inst.mesh){ inst.mesh.traverse(o=>{ if(o.isMesh && o.geometry){ const gm = o.geometry; tris += gm.index ? Math.floor(gm.index.count/3) : Math.floor((gm.attributes.position ? gm.attributes.position.count : 0)/3); } }); }
       let fwd = null, wp = null; try{ if(inst.mesh){ const q = new THREE.Quaternion(), v = new THREE.Vector3(); inst.mesh.updateWorldMatrix(true, false); inst.mesh.getWorldQuaternion(q); v.set(0,0,1).applyQuaternion(q); const l = Math.hypot(v.x, v.z) || 1; fwd = [+(v.x/l).toFixed(3), +v.y.toFixed(3), +(v.z/l).toFixed(3)]; const w = new THREE.Vector3().setFromMatrixPosition(inst.mesh.matrixWorld); wp = [+w.x.toFixed(2), +w.y.toFixed(2), +w.z.toFixed(2)]; } }catch(e){}
-      return { ready:!!inst.ready, failed:!!inst.failed, g:inst.g, h:inst.h, visible:!!inst.group.visible, want:!!inst.visibleWant, hasMesh:!!inst.mesh, spriteVisible: inst.sprite ? !!inst.sprite.visible : null, scale: inst.mesh ? [+inst.mesh.scale.x.toFixed(3), +inst.mesh.scale.y.toFixed(3), +inst.mesh.scale.z.toFixed(3)] : null, tris:tris, fwd:fwd, worldPos:wp }; },
+      return { ready:!!inst.ready, failed:!!inst.failed, g:inst.g, h:inst.h, visible:!!inst.group.visible, want:!!inst.visibleWant, hasMesh:!!inst.mesh, spriteVisible: inst.sprite ? !!inst.sprite.visible : null, scale: inst.mesh ? [+inst.mesh.scale.x.toFixed(3), +inst.mesh.scale.y.toFixed(3), +inst.mesh.scale.z.toFixed(3)] : null, tris:tris, fwd:fwd, worldPos:wp, motion: inst.motion || '', anim: (window.SR && SR.Avatar3D && SR.Avatar3D.motionInfo) ? SR.Avatar3D.motionInfo(inst) : null }; },
+    lbBone: (uid)=>{ const id = uid || myUid(); const ent = (LB.me && LB.me.uid === id) ? LB.me : LB.remotes.get(id); return (ent && window.SR && SR.Avatar3D) ? SR.Avatar3D.boneInfo(ent.avatar3d) : null; },
     lbAvatar3d: (uid)=>{ const id = uid || myUid(); const ent = (LB.me && LB.me.uid === id) ? LB.me : LB.remotes.get(id); return ent ? SR.Dating.debug.av3dump(ent.avatar3d) : null; },
     lbDemo: (g, avId, x, z, rot, nick)=>{ if(!LB.built || !window.SR || !SR.Avatar3D) return null; g = g === 'f' ? 'f' : 'm'; const uid = 'demo-' + g;
       let r = LB.remotes.get(uid);
@@ -5048,6 +5060,7 @@ SR.Dating = {
     lbAvatars: ()=>Array.from(LB.remotes.values()).map(r=>({ uid:r.uid, avId:LB.avatarIds[r.uid] || '', hasSprite:!!r.avatarSprite, hasMap:!!(r.avatarSprite && r.avatarSprite.material && r.avatarSprite.material.map) })),
     scAvatar: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { hasSprite:!!sp, avId: ent ? ent.avId : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, hasMap:!!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0 }; },
     scAvatar3d: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return ent ? SR.Dating.debug.av3dump(ent.avatar3d) : null; },
+    scBone: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return (ent && window.SR && SR.Avatar3D) ? SR.Avatar3D.boneInfo(ent.avatar3d) : null; },
     avReset: ()=>{ try{ delete localStorage['sr3d.avatar']; }catch(e){} Object.assign(AV, avNorm(null)); saveAV(); },
     avGrant: (n)=>{ W.bal = Math.max(0, Math.floor(Number(n) || 0)); saveW(); updateWalletBadges(); if(st.screen === 'wardrobe') updateWardrobeDom(); return W.bal; },
     reloadP: ()=>{ loadP(); st.profile = P.profile; },

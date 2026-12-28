@@ -682,7 +682,7 @@ const charG = A.buildChar(); worldScene.add(charG); charG.visible = false;
 /* ===== v38 — 전 구역 고퀄 2.5D 아바타 빌보드 (거리 라이더 · 실내 도보 · 탈것) =====
    sr3d.avatar 착용 상태·텍스처 캐시를 dating.js 옷장/라운지와 공유(SR.Avatar) · 3D 박스 캐릭터는 숨김 */
 const AVA = SR.Avatar;
-const AV3 = SR.Avatar3D;   // v41 — 진짜 3D PBR GLB 아바타 (여 female_opt.glb · 남 male_opt.glb)
+const AV3 = SR.Avatar3D;   // v43 — Mixamo 리깅 3D GLB 아바타 (여 female_rigged.glb · 남 male_rigged.glb · 4모션)
 const AVCHAR_H = 1.78;
 const AV_VEH = {
   scooter: { h:1.34, x:0,     y:0.76, z:-0.24 },
@@ -690,20 +690,24 @@ const AV_VEH = {
   super:   { h:1.08, x:-0.36, y:0.56, z:-0.02 },
   heli:    { h:1.04, x:0,     y:0.70, z:0.15 }
 };
-/* v41 — 3D GLB 아바타 배치(정면 +Z · 발바닥 y=0 기준 · 탈것도 진행 방향 +Z 정면)
-   탈것: 스탠딩 1.70m 를 차체 원점에 세워 힙 높이가 좌석에 오도록 → 후면 카메라에 진짜 뒷모습 */
+/* v43 — 리깅 GLB 아바타 배치(정면 +Z · 발바닥 y=0 기준 · 탈것도 진행 방향 +Z 정면)
+   탈것: Sitting 클립(참조 좌석 높이 0.42m · 허벅지 수평·무릎 ~90° · 발 z +0.39)의 엉덩이/발을 실제 안장·발판에 정합
+   · 스쿠터 안장 상단 y 0.984 z -0.22 → y 0.55 z -0.18 (발은 데크 패드 y 0.56 위 · 무릎은 핸들 뒤) */
 const AV3_CHAR = { h:1.76, x:0, y:0, z:0 };
+const AV3_RUN_SPEED = 4.2;   // v43 — 도보 속도 ≥ 4.2m/s 이면 Running 클립, 그 미만은 Walking
+const AV3_SIT_DY = 0.025;    // v43 — 식당 의자(좌판 상단 0.495m)에 Sitting 클립 엉덩이 정합(Y 오프셋)
+let avCharSpeedMul = 1;      // v43 — QA/디버그 훅(도보 속도 배율 · Running 전환 검증)
 const AV3_VEH = {
-  scooter: { h:1.74, x:0,     y:0.42, z:0.16,  tilt:0.06 },
-  bike:    { h:1.72, x:0,     y:0.30, z:0.02,  tilt:0.20 },
-  super:   { h:1.66, x:-0.36, y:0.56, z:0.00,  tilt:0.06 },
-  heli:    { h:1.60, x:0,     y:1.05, z:0.24,  tilt:0.02 }
+  scooter: { h:1.74, x:0,     y:0.55,  z:-0.18, tilt:0.04 },
+  bike:    { h:1.72, x:0,     y:0.565, z:-0.40, tilt:0.10 },
+  super:   { h:1.40, x:-0.36, y:0.22,  z:0.02,  tilt:0.05 },
+  heli:    { h:1.45, x:0,     y:0.72,  z:0.15,  tilt:0.02 }
 };
 (function bindGlobalAvatars(){
   try{ charG.userData.refs.body.visible = false; }catch(e){}   // 3D 박스 도보 캐릭터 숨김 (refs·포즈 구조 유지)
   const cr = charG.userData.refs;
   if(!cr.avatarSprite){ cr.avatarSprite = AVA.makeSprite(); charG.add(cr.avatarSprite); }
-  if(!cr.avatar3d) cr.avatar3d = AV3.make(charG, { g:'f', h:AV3_CHAR.h, x:AV3_CHAR.x, y:AV3_CHAR.y, z:AV3_CHAR.z, sprite:cr.avatarSprite });
+  if(!cr.avatar3d) cr.avatar3d = AV3.make(charG, { g:'f', h:AV3_CHAR.h, x:AV3_CHAR.x, y:AV3_CHAR.y, z:AV3_CHAR.z, sprite:cr.avatarSprite, direct:true });   // v43 — 플레이어 본인은 로드 인스턴스 직접 사용
   for(const k in VROOT){
     const r = VROOT[k].userData.refs; if(!r) continue;
     const rg = r.riderGroup || (r.rider && r.rider.g);
@@ -737,7 +741,7 @@ AVA.bindHost({
 });
 AVA.onChange(()=>{ try{ refreshGlobalAvatars(); }catch(e){} });
 let avWalkPh = 0, avFlipCur = 1;
-function updateCharAvatar(dt, t, moving, sit){
+function updateCharAvatar(dt, t, moving, sit, speed){
   const cr = charG.userData.refs;
   const sp = cr.avatarSprite, a3 = cr.avatar3d;
   avWalkPh += dt * (moving ? 9.4 : 1.7);
@@ -759,11 +763,23 @@ function updateCharAvatar(dt, t, moving, sit){
       sp.material.rotation = moving ? Math.sin(avWalkPh) * 0.035 : Math.sin(avWalkPh * 0.5) * 0.007;
     }
   }
-  /* v41 — 3D GLB 아바타: 이동 방향(+Z)을 바라보고 걷기 바운스·좌우 스웨이·살짝 앞기울임(절차적 걷기 호흡) */
+  /* v43 — 리깅 GLB 아바타: 실제 클립(Idle · Walking · Running · Sitting) 으로 이동·정지·착석 표현
+     · 이동: 속도 < 4.2m/s Walking · ≥ 4.2m/s Running · 멈추면 Idle 로 부드럽게(fade 0.18~0.22s)
+     · 가짜 position.y 바운싱 제거(클립이 발·다리·몸통을 실제로 움직임) · 착석(Sitting)만 의자 높이 Y 오프셋 */
   if(a3 && a3.ready){
-    const bob = moving ? Math.abs(Math.sin(avWalkPh)) * 0.045 : Math.sin(avWalkPh * 0.5) * 0.008;
     AV3.setVisible(a3, true);
-    AV3.pose(a3, { bobY: bob + (sit ? -0.40 : 0), rotX: moving ? 0.06 : 0, rotZ: moving ? Math.sin(avWalkPh) * 0.03 : Math.sin(avWalkPh * 0.5) * 0.006 });
+    let bob = 0;
+    if(sit){
+      AV3.setMotion(a3, 'Sitting', { fade:0.18 });
+      bob = AV3_SIT_DY;
+    } else if(moving){
+      const spd = (Number(speed) || 3.4) * avCharSpeedMul;
+      const run = spd >= AV3_RUN_SPEED;
+      AV3.setMotion(a3, run ? 'Running' : 'Walking', { fade:0.18, timeScale: run ? 1.35 : clamp(spd / 2.3, 1.15, 1.55) });
+    } else {
+      AV3.setMotion(a3, 'Idle', { fade:0.22 });
+    }
+    AV3.pose(a3, { bobY:bob, rotX:0, rotZ:0 });
   }
 }
 
@@ -811,7 +827,7 @@ function syncVehicleVisual(){
     const vr = VROOT[k].userData.refs;   // v38 — 탑승(주행) 중에만 탈것 위 고퀄 아바타 표시 (하차 시 도보 아바타로 이동)
     const avShow = (G.mode === 'drive' && k === id);
     if(vr && vr.avatarSprite) vr.avatarSprite.visible = avShow && !(vr.avatar3d && vr.avatar3d.ready);   // v41 — 3D 준비되면 2.5D 숨김
-    if(vr && vr.avatar3d) AV3.setVisible(vr.avatar3d, avShow);
+    if(vr && vr.avatar3d){ AV3.setVisible(vr.avatar3d, avShow); if(avShow) AV3.setMotion(vr.avatar3d, 'Sitting', { fade:0.18 }); }   // v43 — 탑승 중 Sitting 클립
   }
   const scRefs = VROOT.scooter.userData.refs;
   if(scRefs.rMirrorParts) for(const rm of scRefs.rMirrorParts) rm.visible = !(G.handleView && G.mode === 'drive' && id === 'scooter');
@@ -7236,7 +7252,7 @@ function updateDrive(dt, t){
   const refs2 = vg.userData.refs;
   if(refs2.riderGroup) refs2.riderGroup.visible = false;   // v38 — 3D 박스 라이더 대신 고퀄 2.5D 아바타 빌보드
   if(refs2.avatarSprite) refs2.avatarSprite.visible = !(twoWheel && G.handleView) && !(refs2.avatar3d && refs2.avatar3d.ready);   // v41 — 3D 준비되면 2.5D 숨김
-  if(refs2.avatar3d) AV3.setVisible(refs2.avatar3d, !(twoWheel && G.handleView));   // v41 — 핸들 뷰(1인칭)에선 3D 라이더도 숨김
+  if(refs2.avatar3d){ AV3.setVisible(refs2.avatar3d, !(twoWheel && G.handleView)); if(!(twoWheel && G.handleView)) AV3.setMotion(refs2.avatar3d, 'Sitting', { fade:0.18 }); }   // v43 — 핸들 뷰(1인칭)에선 숨김 · 주행 내내 Sitting 클립
   if(refs2.rMirrorParts) for(const rm of refs2.rMirrorParts) rm.visible = !(kind === 'scooter' && G.handleView);
   if(refs.phoneMount && refs.phoneMount.userData.phone){
     refs.phoneMount.userData.phone.halo.material.opacity = 0.26 + 0.12 * Math.sin(t*3.1);
@@ -7340,6 +7356,7 @@ function updateFlight(dt, t){
   // 시각 반영
   for(const kk in VROOT) if(kk !== 'heli') VROOT[kk].visible = false;
   vg.visible = true;
+  if(refs.avatar3d){ AV3.setVisible(refs.avatar3d, true); AV3.setMotion(refs.avatar3d, 'Sitting', { fade:0.18 }); }   // v43 — 헬기 조종석 Sitting 클립
   vg.position.set(G.pos.x, G.alt, G.pos.z);
   vg.rotation.y = G.pos.yaw;
   const lean = scooterSteerVisual * 0.26 * clamp(Math.abs(G.speed)/12, 0, 1);
@@ -7419,7 +7436,7 @@ function updateFoot(dt, t){
   charG.rotation.y = G.char.yaw;
   charG.visible = true;
   A.animateChar(charG, dt, moving ? speed*mag : 0, t);
-  updateCharAvatar(dt, t, moving, false);   // v38 — 고퀄 2.5D 아바타 걷기 바운스 · 좌우 반전
+  updateCharAvatar(dt, t, moving, false, moving ? speed*mag : 0);   // v43 — 리깅 GLB Walking/Running/Idle 클립
 
   // GTA 3인칭 카메라 (어깨 너머 · 가깝게 · 드래그로 360° 궤도)
   const camAng = chase.yaw + orbit.yaw + Math.PI;
@@ -7518,7 +7535,7 @@ function updateInterior(dt, t){
   charG.rotation.y = G.char.yaw;
   charG.visible = true;
   A.animateChar(charG, dt, moving ? speed*mag : 0, t);
-  updateCharAvatar(dt, t, moving, false);   // v38 — 실내 전 공간(백화점·식당·집·카페 등) 고퀄 2.5D 아바타
+  updateCharAvatar(dt, t, moving, false, moving ? speed*mag : 0);   // v43 — 실내 전 공간(백화점·식당·집·카페 등) 리깅 GLB Walking/Running/Idle 클립
   // 이동 중 & 최근 드래그 없었으면 카메라가 천천히 등 뒤로
   if(moving && (nowT - icam.lastDrag) > 1.2) icam.yaw = U.dampAngle(icam.yaw, G.char.yaw + Math.PI, 2.2, dt);
   // GTA 3인칭 궤도 카메라 (방 크기에 맞춰 · 어깨 너머 살짝 치우침)
@@ -8680,6 +8697,8 @@ function frame(ms){
   lastT = t; nowT = t;
 
   // 🎵 BGM: 도시 주행 = 로파이 시티팝 / 오락실 미니게임 = 칩튠 (타이틀은 끔)
+  // v43 — SR.Avatar3D 리깅 아바타 AnimationMixer 단일 틱 (보이는 인스턴스만 · dt 0.05 상한)
+  if(SR.Avatar3D && SR.Avatar3D.tick) SR.Avatar3D.tick(dt);
   const mgOpen = !!(window.SR && SR.MG && SR.MG.isOpen && SR.MG.isOpen());
   SR.Audio.setBgm(G.mode === 'title' ? 'none' : (mgOpen ? 'arcade' : 'city'));
 
@@ -8903,7 +8922,8 @@ function boot(){
         try{ if(inst.mesh){ inst.mesh.updateWorldMatrix(true, false); inst.mesh.getWorldQuaternion(_q); _v.set(0,0,1).applyQuaternion(_q); const l = Math.hypot(_v.x, _v.z) || 1; fwd = [+(_v.x/l).toFixed(3), +(_v.y).toFixed(3), +(_v.z/l).toFixed(3)]; _w.setFromMatrixPosition(inst.mesh.matrixWorld); wp = [+_w.x.toFixed(2), +_w.y.toFixed(2), +_w.z.toFixed(2)]; } }catch(e){}
         return { ready:!!inst.ready, failed:!!inst.failed, g:inst.g, h:inst.h, x:inst.x, y:inst.y, z:inst.z, ry:inst.ry, rotX:+(inst.rotX||0).toFixed(3), rotZ:+(inst.rotZ||0).toFixed(3), bobY:+(inst.bobY||0).toFixed(3),
           visible:!!inst.group.visible, want:!!inst.visibleWant, hasMesh:!!inst.mesh, hostVisible: inst.host ? !!inst.host.visible : null,
-          scale: inst.mesh ? [+inst.mesh.scale.x.toFixed(3), +inst.mesh.scale.y.toFixed(3), +inst.mesh.scale.z.toFixed(3)] : null, tris:tris, fwd:fwd, worldPos:wp };
+          scale: inst.mesh ? [+inst.mesh.scale.x.toFixed(3), +inst.mesh.scale.y.toFixed(3), +inst.mesh.scale.z.toFixed(3)] : null, tris:tris, fwd:fwd, worldPos:wp,
+          motion: inst.motion || '', anim: SR.Avatar3D.motionInfo ? SR.Avatar3D.motionInfo(inst) : null };
       };
       const boxes = { charBody: !!(cr.body && cr.body.visible) };
       for(const k in VROOT){ const r = VROOT[k].userData.refs; const rg = r.riderGroup || (r.rider && r.rider.g); boxes['rider_' + k] = rg ? !!rg.visible : null; }
@@ -8912,6 +8932,29 @@ function boot(){
         charDump:dump(sp, charG), charBodyVisible: !!(cr.body && cr.body.visible), vehVisible: vg ? !!vg.visible : null, vehDump:dump(vsp, vg), boxes:boxes,
         char3d:dump3(cr.avatar3d), veh3d:veh3d, av3status: SR.Avatar3D.status(),
         activeUrl: SR.Avatar.fileUrl(SR.Avatar.equippedId(SR.Avatar.activeGender())), myId: SR.Avatar.myId() };
+    },
+    /* v43 — 리깅 모션 실측 훅: 인스턴스 별 현재 클립·가중치 + 본 월드 좌표·무릎 굴곡도 */
+    avatar3dProbe: (which)=>{ let inst = null;
+      if(which === 'char') inst = charG.userData.refs.avatar3d;
+      else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }
+      else if(which && which.indexOf('veh_') === 0){ const k = which.slice(4); const r = (VROOT[k] && VROOT[k].userData.refs) || null; inst = r ? r.avatar3d : null; }
+      if(!inst) return null;
+      return { info: SR.Avatar3D.motionInfo(inst), bones: SR.Avatar3D.boneInfo(inst), x:inst.x, y:inst.y, z:inst.z, tilt:+(inst.rotX||0).toFixed(3), h:inst.h, g:inst.g, visible:!!inst.group.visible, hostVisible: inst.host ? !!inst.host.visible : null };
+    },
+    setCharSpeedMul: (x)=>{ avCharSpeedMul = Number(x) || 1; return avCharSpeedMul; },
+    avatar3dTimeScale: (which, s)=>{ let inst = null;
+      if(which === 'char') inst = charG.userData.refs.avatar3d;
+      else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }
+      if(!inst || !inst.anim || !inst.anim.mixer) return null;
+      inst.anim.mixer.timeScale = Number(s); return inst.anim.mixer.timeScale;
+    },
+    avatar3dFrustum: (which)=>{ let inst = null;
+      if(which === 'char') inst = charG.userData.refs.avatar3d;
+      else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }
+      if(!inst || !inst.mesh) return null;
+      let skinned = 0, culled = 0;
+      inst.mesh.traverse(o=>{ if(o.isSkinnedMesh){ skinned++; if(o.frustumCulled) culled++; } });
+      return { skinned:skinned, culled:culled };
     },
     openMinigame(id){ if(SR.MG) SR.MG.open(id); }, layoutModePill };
 }
