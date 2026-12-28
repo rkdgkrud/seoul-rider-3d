@@ -144,6 +144,74 @@ function walletClaimDaily(){
   toast('📅 출석 보상 💎 +' + WD.dailyFree + ' 지급! (보유 💎 ' + W.bal + ')', 'gold', 2400);
   openWalletSheet();
 }
+/* ====================================================================
+ *  v31 P4 — 고퀄 2.5D 아바타 17종 · 꾸미기/옷장 · 💎 다이아 샵 (sr3d.avatar v1)
+ *  · 기본(female_base·male_base) 0💎 · 헤어 30💎 · 코디 40~80💎 (D.avatarShop)
+ *  · 구매는 기존 sr3d.wallet 테스트 다이아 차감(실제 결제 0) · 중복 차감 0
+ *  · 착용 시 equipped[gender] 저장 + 와인바 라운지 lounge_pos.avatarId 브로드캐스트
+ * ==================================================================== */
+const AVSHOP = (D && D.avatarShop) || { items: [], default: { f:'female_base', m:'male_base' } };
+const AV = { v:1, owned:[], equipped:{ f:'', m:'' }, updatedAt:0 };
+function avShopItems(){ return Array.isArray(AVSHOP.items) ? AVSHOP.items : []; }
+function avShopItem(id){ const a = avShopItems(); for(let i = 0; i < a.length; i++){ if(a[i].id === id) return a[i]; } return null; }
+function avDefaultId(g){ g = g === 'f' ? 'f' : 'm'; return (AVSHOP['default'] && AVSHOP['default'][g]) || (g === 'f' ? 'female_base' : 'male_base'); }
+function avFileUrl(id){ const it = avShopItem(id); return it ? ('assets/avatars/' + it.file) : ''; }
+function avItemByUrl(url){ const s = String(url || ''); if(!s) return null; const a = avShopItems(); for(let i = 0; i < a.length; i++){ if(s.slice(-a[i].file.length) === a[i].file) return a[i]; } return null; }
+function avOwned(id){ return AV.owned.indexOf(id) >= 0; }
+function avEquippedId(g){
+  g = g === 'f' ? 'f' : 'm';
+  const it = avShopItem(AV.equipped && AV.equipped[g]);
+  if(it && it.g === g && avOwned(it.id)) return it.id;
+  return avDefaultId(g);
+}
+function myAvatarId(){ return avEquippedId(myGender()); }
+function avNorm(raw){
+  const o = { v:1, owned:[], equipped:{ f:'', m:'' }, updatedAt:0 };
+  const add = (id)=>{ const it = avShopItem(id); if(it && o.owned.indexOf(id) < 0) o.owned.push(id); };
+  add(avDefaultId('f')); add(avDefaultId('m'));
+  if(raw && typeof raw === 'object' && Number(raw.v) === 1){
+    if(Array.isArray(raw.owned)) for(const id of raw.owned) add(id);
+    const eq = raw.equipped || {};
+    for(const g of ['f', 'm']){
+      const it = avShopItem(eq[g]);
+      if(it && it.g === g && o.owned.indexOf(it.id) >= 0) o.equipped[g] = it.id;
+    }
+    o.updatedAt = Number(raw.updatedAt) || 0;
+  }
+  if(!o.equipped.f) o.equipped.f = avDefaultId('f');
+  if(!o.equipped.m) o.equipped.m = avDefaultId('m');
+  return o;
+}
+function loadAV(){ let raw = null; try{ raw = SR.store.get('avatar', null); }catch(e){} Object.assign(AV, avNorm(raw)); }
+function saveAV(){ AV.updatedAt = Date.now(); try{ SR.store.set('avatar', AV); }catch(e){} }
+/* 아바타 스프라이트 배치 — 캔버스 종횡비 그대로 유지(찌그러짐 0) · 발끝 y=0 정렬 · 보이는 키 targetH 통일 */
+function avSpriteDims(g, targetH){
+  const cv = (AVSHOP.canvas && AVSHOP.canvas[g === 'm' ? 'm' : 'f']) || (g === 'm' ? { w:276, h:720, headTopY:6, feetY:712 } : { w:540, h:720, headTopY:66, feetY:692 });
+  const figH = Math.max(1, cv.feetY - cv.headTopY);
+  const sh = targetH * cv.h / figH;
+  const sw = sh * cv.w / cv.h;
+  const bottom = -(cv.h - cv.feetY) / cv.h * sh;
+  return { w: sw, h: sh, cy: bottom + sh / 2, top: bottom + sh, bottom: bottom };
+}
+/* 공용 아바타 텍스처 캐시(같은 파일 1회 로드 · sRGB · 밉맵 off) */
+const AVTEX = {};
+function avGetTex(url, cb){
+  if(!url || !window.THREE) return;
+  let e = AVTEX[url];
+  if(!e){
+    e = AVTEX[url] = { tex:null, failed:false, cbs:[] };
+    try{
+      new THREE.TextureLoader().load(url, (tx)=>{
+        tx.encoding = THREE.sRGBEncoding; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false;
+        e.tex = tx; const cbs = e.cbs; e.cbs = [];
+        for(const f of cbs){ try{ f(tx); }catch(err){} }
+      }, undefined, ()=>{ e.failed = true; e.cbs = []; });
+    }catch(err){ e.failed = true; }
+  }
+  if(e.tex) cb(e.tex);
+  else if(!e.failed) e.cbs.push(cb);
+}
+
 /* ---------- 보상형 광고 테스트 모달 (3초 카운트다운 · 실제 광고/과금 0) ---------- */
 function openAdTestModal(returnTo){
   const ret = returnTo || 'wallet';
@@ -184,7 +252,7 @@ function finishAdTest(){
   wPushLog('reward_ad_test', WD.adReward, 'wallet_ad'); saveW();
   updateWalletBadges(); sfx('coin');
   toast('📺 테스트 광고 완료 — 💎 +' + WD.adReward + ' 지급! (보유 💎 ' + W.bal + ')', 'gold', 2600);
-  if(ret === 'gift') openGiftSheet(); else openWalletSheet();
+  if(ret === 'gift') openGiftSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
 }
 
 /* ---------- 연락처·계좌·SNS 마스킹 (§3.10) ---------- */
@@ -263,8 +331,10 @@ function adminDemoProfiles(){
   const jobs = ['IT·개발', '디자인·크리에이티브', '마케팅·광고'];
   const appeals = ['배달 끝나고 한강 라면 먹을 사람 찾아요', '성수 카페 좋아해요 ☕', '주말엔 집에서 넷플릭스 ㅎㅎ'];
   const kws = [['유머 감각'], ['대화 잘 통하는'], ['다정한']];
+  /* v31 P4 — 관리자 미리보기 상대 3인 각기 다른 예쁜 코디(와인바 스페셜 · 파스텔 핑크 · 화이트 리본 블라우스) */
+  const avs = ['female_outfit_winebar', 'female_outfit_pink', 'female_outfit_blouse'];
   const out = [];
-  for(let i = 0; i < 3; i++) out.push({ uid:'preview-f-' + i, nick:names[i], gender:'f', age:ages[i], mbti:mbtis[i], job:jobs[i], appeal:appeals[i], kw:kws[i].slice(), showStats:false, pv:1, preview:true });
+  for(let i = 0; i < 3; i++) out.push({ uid:'preview-f-' + i, nick:names[i], gender:'f', age:ages[i], mbti:mbtis[i], job:jobs[i], appeal:appeals[i], kw:kws[i].slice(), showStats:false, pv:1, preview:true, avatarId: avs[i] });
   return out;
 }
 function adminStartRoundPreview(){
@@ -287,7 +357,7 @@ function adminStartRoundPreview(){
   };
   sess.roomTopic = roomTopic('preview');
   sess.profiles[me] = myWire();
-  for(const m of mems){ if(m.uid !== me) sess.profiles[m.uid] = (m.g === 'f') ? demos[m.idx] : { nick:m.nick, gender:'m', age:'20대 후반', mbti:'ISTJ', job:'물류·운송', appeal:'', kw:[], showStats:false, pv:1 };
+  for(const m of mems){ if(m.uid !== me) sess.profiles[m.uid] = (m.g === 'f') ? demos[m.idx] : { nick:m.nick, gender:'m', age:'20대 후반', mbti:'ISTJ', job:'물류·운송', appeal:'', kw:[], showStats:false, pv:1, avatarId: m.uid === 'preview-m-1' ? 'male_outfit_winebar_shirt' : 'male_outfit_gray_cargo' };
   }
   const roster = buildRoster();
   sess.roster = roster; sess.rounds = roster.rounds;
@@ -378,7 +448,7 @@ const st = {
   lobbyCand:null, modal:null, memoDraft:null, finalPick:null,
   chatLockUntil:0, contactHits:0,
   after:null, slotToast:null, slotNearToast:null,
-  adTest:null, admin:{ on:false }, adminTaps:null,
+  adTest:null, admin:{ on:false }, adminTaps:null, wd:null, wdLockUntil:0,
   sess:null, gateStep:0, statusText:'연결 중…', connected:false
 };
 st.ageOk = ageOk();
@@ -740,7 +810,7 @@ function lobbyMembers(){
   for(const k in st.lobbyNorm){
     const m = st.lobbyNorm[k];
     if(m && m.uid) out.push({uid:m.uid, nick:m.nick || '라이더', g:m.g === 'f' ? 'f' : 'm', ready:m.ready !== false,
-      age:m.age || '', mbti:m.mbti || '', joinTs:Number(m.joinTs) || 0, ts:Number(m.ts) || 0});
+      age:m.age || '', mbti:m.mbti || '', avatarId:m.avatarId || '', joinTs:Number(m.joinTs) || 0, ts:Number(m.ts) || 0});
   }
   out.sort((a, b)=> (a.joinTs - b.joinTs) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
   return out;
@@ -748,7 +818,7 @@ function lobbyMembers(){
 function showLobby(){
   st.screen = 'lobby'; setWrapMode('dt-opaque'); st.inLobby = true;
   let h = '<div class="dt-screen dt-lobby" id="dtLobby">';
-  h += '<header class="dt-lobby-head"><div class="dt-lobby-title">💘 로테이션 소개팅</div><div class="dt-lobby-hbtns">' + walletBadgeHtml() + '<button class="dt-x hidden" type="button" data-dt="openMatches" id="dtMyMatches">💬 내 매칭</button><button class="dt-x" type="button" data-dt="leaveLobby" aria-label="로비 나가기">✕ 나가기</button></div></header>';
+  h += '<header class="dt-lobby-head"><div class="dt-lobby-title">💘 로테이션 소개팅</div><div class="dt-lobby-hbtns"><button class="dt-x dt-wd-open" type="button" data-dt="wardrobeOpen" id="dtLobbyWardrobe" aria-label="꾸미기 옷장">👗 꾸미기</button>' + walletBadgeHtml() + '<button class="dt-x hidden" type="button" data-dt="openMatches" id="dtMyMatches">💬 내 매칭</button><button class="dt-x" type="button" data-dt="leaveLobby" aria-label="로비 나가기">✕ 나가기</button></div></header>';
   h += '<div class="dt-lobby-status"><span id="dtLobbyCount">🟢 실시간 연결 중…</span><span class="dt-age-badge">🔞 만 19세 이상</span></div>';
   h += '<div class="dt-board"><div id="dtLobbySlots" class="dt-slots"></div><div id="dtLobbyStart" class="dt-startmsg"></div></div>';
   h += '<div class="dt-rot" id="dtLobbyRot"></div>';
@@ -864,7 +934,7 @@ function updateSlotBadge(){
  * ==================================================================== */
 function waitMembers(){
   if(isAdminPreview()){
-    return [{ uid: myUid(), nick: myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', age: st.profile.age || '', mbti: st.profile.mbti || '', ready:true }];
+    return [{ uid: myUid(), nick: myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', age: st.profile.age || '', mbti: st.profile.mbti || '', avatarId: myAvatarId(), ready:true }];
   }
   return lobbyMembers().filter(m=> m.ready !== false);
 }
@@ -899,6 +969,7 @@ function renderWaitroom(){
   const reacts = (LBCFG.reacts || []);
   let h = '<div class="dt-screen dt-lounge" id="dtLounge">';
   h += '<header class="dt-lb-head"><div class="dt-lobby-title dt-lb-title">' + esc(DT.copy.loungeTitle || '🍷 와인바 라운지') + '</div><div class="dt-lobby-hbtns">';
+  h += '<button class="dt-x dt-lb-wardrobe" type="button" data-dt="wardrobeOpen" id="dtLbWardrobe" aria-label="꾸미기 옷장">👗 꾸미기</button>';
   if(adm) h += '<button class="dt-lb-more" type="button" data-dt="lbMore" id="dtLbMore" aria-label="관리자 테스트 더보기">···</button>';
   if(adm) h += '<button class="dt-x dt-lb-exit" type="button" data-dt="adminExit" aria-label="미리보기 종료">✕ 나가기</button>';
   else h += '<button class="dt-x dt-lb-exit" type="button" data-dt="waitLeave" id="dtWaitLeave" aria-label="준비 취소 · 로비로 돌아가기">← 나가기</button>';
@@ -948,6 +1019,7 @@ function updateWaitroomDom(){
 
 function lobbyTrack(){
   const s = sock.track(LOBBY, {uid:myUid(), nick:myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', age: st.profile.age || '', mbti: st.profile.mbti || '',
+    avatarId: myAvatarId(),
     joinTs: st.joinTs || (st.joinTs = Date.now()), ready: !!st.ready, ts: Date.now()});
   return s;
 }
@@ -1041,7 +1113,7 @@ function myWire(){
     stats: p.showStats ? myStats() : null,
     hair: gm.hair, hairColor: gm.hairColor,
     coat: dout.coat || (of.jacket && of.jacket.color) || '#f1e3c8', jacketStyle: dout.jacketStyle || 'jacket',
-    pants: dout.pants || (of.pants && of.pants.color) || '#46536e', cosmetic: G.cosmetic || null
+    pants: dout.pants || (of.pants && of.pants.color) || '#46536e', cosmetic: G.cosmetic || null, avatarId: myAvatarId()
   };
 }
 function dateOutfitFor(uid, g){
@@ -2393,11 +2465,12 @@ const LB = {
   lastSend:0, lastHeart:0, forceSend:false, _sentX:null, _sentZ:null, _sentRot:null,
   myReact:null, myPreset:null, _lastReactAt:0, _lastSayAt:0,
   camPos:null, camLook:null, fov:58, hop:0,
-  avatars:{}, remotePos:{}, seen:{}, pendingBubs:{},
+  avatars:{}, avatarIds:{}, remotePos:{}, seen:{}, pendingBubs:{},
   _floorTex:null, _cityTex:null, _neonTex:null, _blTex:null, _rugTex:null, _charMat:null
 };
 const LB_TABLES = [[-2.1,-0.9],[-0.7,-0.35],[0.75,-0.95],[1.95,0.35]];
 const LB_PENDANTS = [[-1.4,-2.2],[-2.1,-0.9],[0.75,-0.95],[1.95,0.35]];
+const LB_AV_H = 1.42;   // v31 P4 — 와인바 라운지 아바타 보이는 키(발끝 y=0 정렬)
 function myGender(){ return st.profile && st.profile.gender === 'f' ? 'f' : 'm'; }
 function lbBoxHit(x, z){
   const r = LBCFG.radius || 0.27;
@@ -2798,23 +2871,37 @@ function lbBakeChar(look, gender){
 }
 function lbApplyAvatar(ent){
   if(!ent || !ent.root) return;
-  const url = LB.avatars[ent.uid];
+  const url = LB.avatars[ent.uid] || '';
   if(ent.avatarSprite){
-    try{ ent.root.remove(ent.avatarSprite); const m = ent.avatarSprite.material; if(m){ if(m.map && m.map.__lbAv) m.map.dispose(); m.dispose(); } }catch(e){}
+    try{ ent.root.remove(ent.avatarSprite); const m = ent.avatarSprite.material; if(m) m.dispose(); }catch(e){}
     ent.avatarSprite = null;
   }
   const meshes = ent.root.children.filter(c=> c.isMesh);
-  if(!url){ meshes.forEach(c=>{ c.visible = true; }); return; }
+  if(!url){ meshes.forEach(c=>{ c.visible = true; }); ent.avUrl = ''; ent.labelY = 2.02; return; }
   meshes.forEach(c=>{ c.visible = false; });
-  const mat = new THREE.SpriteMaterial({ transparent:true, depthWrite:false, fog:false, toneMapped:false });
-  const sp = new THREE.Sprite(mat); sp.scale.set(0.82, 1.44, 1); sp.position.set(0, 0.74, 0); sp.renderOrder = 2;
-  ent.root.add(sp); ent.avatarSprite = sp;
-  try{ new THREE.TextureLoader().load(url, (tx)=>{ tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.__lbAv = true; mat.map = tx; mat.needsUpdate = true; }, undefined, ()=>{}); }catch(e){}
+  const it = avItemByUrl(url);
+  const g = it ? (it.g === 'm' ? 'm' : 'f') : (/female_/i.test(url) ? 'f' : /male_/i.test(url) ? 'm' : (ent.g === 'f' ? 'f' : 'm'));
+  const dm = avSpriteDims(g, LB_AV_H);
+  const mat = new THREE.SpriteMaterial({ transparent:true, depthWrite:false, fog:false, toneMapped:false, opacity:0 });
+  const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, 0); sp.renderOrder = 2;
+  ent.root.add(sp); ent.avatarSprite = sp; ent.avUrl = url; ent.labelY = dm.top + 0.14;
+  avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
+}
+/* v31 P4 — uid의 아바타 id(아이템)를 지정 → 빌보드 스프라이트 즉시 교체 */
+function lbSetAvatarId(uid, id){
+  const it = avShopItem(id); if(!uid || !it) return false;
+  LB.avatarIds[uid] = it.id;
+  const url = avFileUrl(it.id);
+  if(LB.avatars[uid] === url) return true;
+  LB.avatars[uid] = url;
+  if(LB.me && LB.me.uid === uid) lbApplyAvatar(LB.me);
+  const r = LB.remotes.get(uid); if(r) lbApplyAvatar(r);
+  return true;
 }
 /* v31 P4 후속 아바타 교체 슬롯: playerId(uid)의 빌보드 일러스트 URL을 설정/해제 ('' 또는 null = 3D 캐릭터로 복귀) */
 function setAvatarImage(playerId, url){
   const id = String(playerId || ''); if(!id) return false;
-  if(url) LB.avatars[id] = String(url); else delete LB.avatars[id];
+  if(url) LB.avatars[id] = String(url); else { delete LB.avatars[id]; delete LB.avatarIds[id]; }
   if(LB.me && LB.me.uid === id) lbApplyAvatar(LB.me);
   const r = LB.remotes.get(id); if(r) lbApplyAvatar(r);
   return true;
@@ -2832,7 +2919,7 @@ function lbSetChar(ent, look, gender){
   lbApplyAvatar(ent);
 }
 function lbRoster(){
-  try{ return waitMembers().map(m=>({uid:m.uid, nick:m.nick || '라이더', g:m.g === 'f' ? 'f' : 'm'})); }catch(e){ return []; }
+  try{ return waitMembers().map(m=>({uid:m.uid, nick:m.nick || '라이더', g:m.g === 'f' ? 'f' : 'm', av:m.avatarId || ''})); }catch(e){ return []; }
 }
 /* 대기실 ready 멤버 + 나를 uid 사전순 정렬한 deterministic 스폰 인덱스 — 모든 기기가 같은 자리 배정 */
 function lbSpawnFor(uid){
@@ -2883,6 +2970,7 @@ function lbEnsureMe(){
   }
   LB.me.g = g; LB.me.nick = myNick();
   lbSetChar(LB.me, lbLookFor(uid, g), g);
+  lbSetAvatarId(uid, myAvatarId());
   return LB.me;
 }
 function lbEnsureRemote(m, idx){
@@ -2897,6 +2985,8 @@ function lbEnsureRemote(m, idx){
     LB.remotes.set(m.uid, r);
   } else { r.nick = m.nick || r.nick; r.g = m.g === 'f' ? 'f' : 'm'; }
   lbSetChar(r, lbLookFor(m.uid, r.g), r.g);
+  const avId = LB.avatarIds[m.uid] || (m.av && avShopItem(m.av) ? m.av : avDefaultId(r.g));
+  lbSetAvatarId(m.uid, avId);
   const pb = LB.pendingBubs[m.uid];
   if(pb){ delete LB.pendingBubs[m.uid]; if(pb.until > Date.now()) lbBubble(r, pb.ico, pb.tx, pb.until - Date.now()); }
   return r;
@@ -2947,7 +3037,7 @@ function lbUpdateLabels(now){
     if(!ent || !ent.root) continue;
     if(ent.bubUntil && now > ent.bubUntil){ ent.bubUntil = 0; if(ent.bubEl) ent.bubEl.classList.remove('on'); }
     const el = lbEnsureLabel(ent); if(!el) continue;
-    _lbV.v.set(ent.root.position.x, 2.02, ent.root.position.z).project(cam);
+    _lbV.v.set(ent.root.position.x, (ent.labelY || 2.02), ent.root.position.z).project(cam);
     const sx = (_lbV.v.x * 0.5 + 0.5) * w, sy = (-_lbV.v.y * 0.5 + 0.5) * h;
     if(_lbV.v.z < -1 || _lbV.v.z > 1 || sx < -70 || sx > w + 70 || sy < 62 || sy > h - 150){ el.style.display = 'none'; continue; }
     if(el.style.display === 'none') el.style.display = '';
@@ -2990,7 +3080,7 @@ function lbDoSay(phrase){
 function lbPosPayload(now){
   const ms = LBCFG.bubbleMs || 4000;
   return { uid: myUid(), x: Math.round(LB.pos.x * 100) / 100, z: Math.round(LB.pos.z * 100) / 100, rot: Math.round(LB.pos.rot * 100) / 100,
-    gender: myGender(), nick: myNick(),
+    gender: myGender(), nick: myNick(), avatarId: myAvatarId(),
     reaction: (LB.myReact && now - LB.myReact.ts < ms) ? {kind:LB.myReact.kind, ts:LB.myReact.ts} : null,
     preset: (LB.myPreset && now - LB.myPreset.ts < ms) ? {phrase:LB.myPreset.phrase, ts:LB.myPreset.ts} : null,
     ts: now };
@@ -2999,6 +3089,7 @@ function onLoungeEvent(evt, payload){
   if(evt !== 'lounge_pos' || !payload || !payload.uid) return;
   if(isAdminPreview()) return;
   const uid = String(payload.uid); if(uid === myUid()) return;
+  if(payload.avatarId && avShopItem(payload.avatarId)) lbSetAvatarId(uid, payload.avatarId);
   const x = Number(payload.x), z = Number(payload.z), rot = Number(payload.rot) || 0;
   if(isFinite(x) && isFinite(z)){
     const cx = clamp(x, -2.9, 2.9), cz = clamp(z, -3.4, 3.2);
@@ -3155,6 +3246,7 @@ const SC = {
   camMode:'two', camK:0, fov:54, phaseColor:new THREE.Color(0x9fd8ff),
   propCake:null, propBouquet:null, moodFlash:0
 };
+const SC_AV_H = 1.42;   // v31 P4 — 1:1 테이블 아바타 보이는 키(발끝 y=0 정렬)
 function disposeObj(o){
   if(!o) return;
   if(o.parent) o.parent.remove(o);
@@ -3303,8 +3395,38 @@ function ensureCharRoot(ent, look, gender, x, rotY){
   root.position.set(x, 0, 0); root.rotation.y = rotY;
   SC.scene.add(root);
   ent.root = root;
-  if(ent.ph == null) ent.ph = Math.random() * 6;
+  ent.ph = ent.ph == null ? Math.random() * 6 : ent.ph;
   ent.anim = null;
+  ent.avatarSprite = null;
+  ent.charMeshes = null;
+  scApplyAvatar(ent, ent.avId);
+}
+/* 1:1 캐릭터는 root 아래에 Group이 중첩돼 있어 전체 Mesh를 수집해야 숨길 수 있다 */
+function scCharMeshes(ent){
+  if(ent && ent.charMeshes && ent.charMeshes.length && ent.charMeshes[0].parent) return ent.charMeshes;
+  const list = [];
+  if(ent && ent.root) ent.root.traverse(o=>{ if(o.isMesh) list.push(o); });
+  if(ent) ent.charMeshes = list;
+  return list;
+}
+/* v31 P4 — 1:1 테이블도 동일한 고퀄 2.5D 일러스트 빌보드(3D 박스 캐릭터 숨김 · 종횡비 유지 · 발끝 바닥 정렬) */
+function scApplyAvatar(ent, id){
+  if(!ent || !ent.root) return;
+  const url = avFileUrl(id);
+  if(ent.avatarSprite && ent.avId === id) return;
+  if(ent.avatarSprite){
+    try{ ent.root.remove(ent.avatarSprite); const m = ent.avatarSprite.material; if(m) m.dispose(); }catch(e){}
+    ent.avatarSprite = null;
+  }
+  const meshes = scCharMeshes(ent);
+  if(!url){ meshes.forEach(c=>{ c.visible = true; }); ent.avId = id || ''; return; }
+  meshes.forEach(c=>{ c.visible = false; });
+  const it = avShopItem(id); const g = it && it.g === 'm' ? 'm' : 'f';
+  const dm = avSpriteDims(g, SC_AV_H);
+  const mat = new THREE.SpriteMaterial({ transparent:true, depthWrite:false, fog:false, toneMapped:false, opacity:0 });
+  const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, -0.12); sp.renderOrder = 3;
+  ent.root.add(sp); ent.avatarSprite = sp; ent.avId = id; ent.avSpriteY = dm.cy;
+  avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
 }
 function outfitOfLook(look, fallbackGender){
   return {
@@ -3400,8 +3522,8 @@ function ensureScene(){
   SC.lamp = mkPendantLamp(); scene.add(SC.lamp);
   SC.candle = mkCandle(); scene.add(SC.candle);
 
-  SC.me = {root:null, ph:0.3, anim:null};
-  SC.opp = {root:null, ph:1.7, anim:null};
+  SC.me = {root:null, ph:0.3, anim:null, avId:'', avatarSprite:null, avSpriteY:0.71};
+  SC.opp = {root:null, ph:1.7, anim:null, avId:'', avatarSprite:null, avSpriteY:0.71};
   ensureCharRoot(SC.me, myWire(), myWire().gender, -0.44, 0.86);
   SC.opp.root = null;
 
@@ -3438,6 +3560,14 @@ function animSeat(ent, dt, t, lookAtOther){
   sitPose(ent.root);
   const br = Math.sin(t * 1.5 + ent.ph);
   r.body.position.y = -0.44 + br * 0.006;
+  /* v31 P4 — 빌보드 아바타 스프라이트 호흡/좌우 스웨이 + 웃을 때 톡 튀기 */
+  if(ent.avatarSprite){
+    const sp = ent.avatarSprite;
+    sp.position.y = (ent.avSpriteY != null ? ent.avSpriteY : 0.71) + br * 0.012;
+    sp.position.x = Math.sin(t * 0.45 + ent.ph) * 0.012;
+    if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'laugh') sp.position.y += Math.abs(Math.sin(t * 15)) * 0.02;
+    if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'heart') sp.scale.set(sp.scale.x * 1.0, sp.scale.y, 1);
+  }
   r.torso.scale.y = r.baseTorsoY * (1 + br * 0.012);
   r.body.rotation.z = Math.sin(t * 0.5 + ent.ph) * 0.01;
   r.headPivot.rotation.y = Math.sin(t * 0.55 + ent.ph) * 0.10 + (lookAtOther ? Math.sin(t * 0.3 + ent.ph) * 0.06 : 0);
@@ -3456,7 +3586,9 @@ function buildOrUpdateScene(){
   if(!ensureScene()) return;
   SC.active = true;
   const meLook = myWire();
+  SC.me.avId = myAvatarId();
   ensureCharRoot(SC.me, meLook, meLook.gender, -0.44, 0.86);
+  scApplyAvatar(SC.me, SC.me.avId);
   SC.oppProfile = null;
   applyOppLook(sess && sess.oppProfile);
   SC.opp.root.visible = !(sess && sess.emptyChair);
@@ -3470,8 +3602,11 @@ function applyOppLook(pr){
   if(!SC.built) return;
   SC.oppProfile = pr || null;
   if(!pr){ if(SC.opp.root) SC.opp.root.visible = false; return; }
-  const dout = dateOutfitFor((sess && sess.oppUid) || pr.nick || '', pr.gender === 'f' ? 'f' : 'm') || {};
-  ensureCharRoot(SC.opp, {coat:pr.coat || dout.coat, pants:pr.pants || dout.pants, jacketStyle:pr.jacketStyle || dout.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, pr.gender === 'f' ? 'f' : 'm', 0.44, -0.86);
+  const g = pr.gender === 'f' ? 'f' : 'm';
+  const dout = dateOutfitFor((sess && sess.oppUid) || pr.nick || '', g) || {};
+  SC.opp.avId = (pr.avatarId && avShopItem(pr.avatarId)) ? pr.avatarId : avDefaultId(g);
+  ensureCharRoot(SC.opp, {coat:pr.coat || dout.coat, pants:pr.pants || dout.pants, jacketStyle:pr.jacketStyle || dout.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, g, 0.44, -0.86);
+  scApplyAvatar(SC.opp, SC.opp.avId);
   if(SC.opp.root) SC.opp.root.visible = !(sess && sess.emptyChair);
 }
 function hideScene(){ SC.active = false; SC.oppProfile = null; if(SC.opp && SC.opp.root) SC.opp.root.visible = false; lbStopInput(); }
@@ -3655,6 +3790,216 @@ function doLeaveRound(){
 }
 
 /* ====================================================================
+ *  v31 P4 — 👗 꾸미기 / 옷장 (회장님 레퍼런스 레이아웃 · 44px 엄지 친화)
+ *  · 상단 큰 실시간 미리보기(따뜻한 와인바 무대) + [전체 | 헤어 | 코디 | 옷장] + 💎 N
+ *  · 카드: 투명 WebP 썸네일 + 이름 + 무료/보유 중/착용 중/💎 N
+ *  · 하단 고정(≥52px): ✓ 착용하기 / 💎 N 구매하기(확인 → 즉시 구매·착용 + 토스트)
+ * ==================================================================== */
+const WDTABS = [['all','전체'], ['hair','헤어'], ['outfit','코디'], ['owned','옷장']];
+function wdState(){
+  if(!st.wd) st.wd = { gender:'', tab:'all', sel:'', from:'' };
+  if(st.wd.gender !== 'f' && st.wd.gender !== 'm') st.wd.gender = myGender();
+  if(!st.wd.tab) st.wd.tab = 'all';
+  return st.wd;
+}
+function wdGender(){ const w = wdState(); return w.gender === 'f' ? 'f' : 'm'; }
+function wdCatLabel(it){ return it.category === 'hair' ? '헤어' : it.category === 'base' ? '기본' : '코디'; }
+function wdItemsFor(g, tab){
+  g = g === 'f' ? 'f' : 'm'; tab = tab || 'all';
+  return avShopItems().filter(it => it.g === g).filter(it => {
+    if(tab === 'hair') return it.category === 'hair';
+    if(tab === 'outfit') return it.category === 'outfit';
+    if(tab === 'owned') return avOwned(it.id);
+    return true;
+  });
+}
+function wdBadge(it){
+  if(avEquippedId(it.g === 'f' ? 'f' : 'm') === it.id) return { cls:'equip', txt:'착용 중' };
+  if(avOwned(it.id)) return { cls:'own', txt:'보유 중' };
+  if(!it.price) return { cls:'free', txt:'무료' };
+  return { cls:'gem', txt:'💎 ' + it.price };
+}
+function wdActionInfo(it){
+  if(!it) return { txt:'아이템을 골라 주세요', cls:'', dis:true };
+  if(avEquippedId(it.g) === it.id) return { txt:'✓ 착용 중', cls:'mint', dis:false };
+  if(avOwned(it.id)) return { txt:'✓ 착용하기', cls:'pink', dis:false };
+  return { txt:'💎 ' + it.price + ' 구매하기', cls:'gold', dis:false };
+}
+function renderWardrobe(){
+  if(st.screen !== 'wardrobe') return;
+  const w = wdState(), g = wdGender();
+  const tab = w.tab, list = wdItemsFor(g, tab);
+  if(!w.sel || !avShopItem(w.sel) || avShopItem(w.sel).g !== g) w.sel = avEquippedId(g);
+  if(list.length && !list.some(x=>x.id === w.sel)) w.sel = list[0].id;
+  const sel = avShopItem(w.sel) || avShopItem(avEquippedId(g));
+  const ai = wdActionInfo(sel);
+  let h = '<div class="dt-screen dt-wd" id="dtWardrobe">';
+  h += '<header class="dt-lobby-head dt-wd-head"><div class="dt-lobby-title dt-wd-title">👗 꾸미기 · 옷장</div>' +
+       '<div class="dt-lobby-hbtns"><button class="dt-x dt-wd-back" type="button" data-dt="wardrobeClose" id="dtWdBack" aria-label="옷장 닫기">← 돌아가기</button></div></header>';
+  h += '<div class="dt-wd-stage" id="dtWdStage">' +
+       '<div class="dt-wd-spot" aria-hidden="true"></div>' +
+       '<div class="dt-wd-stage-ctl">' +
+         '<button class="dt-wd-gbtn f' + (g === 'f' ? ' on' : '') + '" type="button" data-dt="wdGender" data-g="f" aria-pressed="' + (g === 'f') + '">👩 여자</button>' +
+         '<button class="dt-wd-gbtn m' + (g === 'm' ? ' on' : '') + '" type="button" data-dt="wdGender" data-g="m" aria-pressed="' + (g === 'm') + '">👨 남자</button>' +
+       '</div>' +
+       '<div class="dt-wd-figwrap"><img id="dtWdImg" class="dt-wd-fig ' + g + '" src="' + esc(avFileUrl(sel.id)) + '" alt="' + esc(sel.name) + '" draggable="false"></div>' +
+       '<div class="dt-wd-floor" aria-hidden="true"></div>' +
+       '<div class="dt-wd-cap"><b id="dtWdName">' + esc(sel.name) + '</b><span id="dtWdDesc">' + esc(sel.desc || '') + '</span></div>' +
+       '</div>';
+  h += '<div class="dt-wd-tabsrow"><div class="dt-wd-tabs" id="dtWdTabs" role="tablist">';
+  for(const t of WDTABS) h += '<button class="dt-wd-tab' + (tab === t[0] ? ' on' : '') + '" type="button" role="tab" data-dt="wdTab" data-tab="' + t[0] + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>';
+  h += '</div>' + walletBadgeHtml() + '</div>';
+  h += '<div class="dt-wd-grid" id="dtWdGrid">';
+  if(!list.length) h += '<div class="dt-wd-empty">아직 보유 아이템이 없어요 — 💎로 멋진 코디를 구매해 보세요!</div>';
+  for(const it of list){
+    const b = wdBadge(it);
+    h += '<button class="dt-wd-card' + (it.id === sel.id ? ' on' : '') + (avOwned(it.id) ? ' own' : '') + (b.cls === 'equip' ? ' eq' : '') + '" type="button" data-dt="wdPick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · ' + b.txt) + '" aria-pressed="' + (it.id === sel.id ? 'true' : 'false') + '">' +
+         '<span class="dt-wd-thumb"><img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false"></span>' +
+         '<span class="dt-wd-itnm">' + esc(it.name) + '</span>' +
+         '<span class="dt-wd-bdg ' + b.cls + '">' + esc(b.txt) + '</span>' +
+         '</button>';
+  }
+  h += '</div>';
+  h += '<div class="dt-wd-foot"><div class="dt-wd-sel"><b id="dtWdSelNm">' + esc(sel.name) + '</b><span id="dtWdSelCat">' + wdCatLabel(sel) + ' · ' + (g === 'f' ? '👩 여자' : '👨 남자') + '</span></div>' +
+       '<button class="dt-btn ' + ai.cls + ' big dt-wd-act" type="button" data-dt="wdAction" id="dtWdAction"' + (ai.dis ? ' disabled' : '') + '>' + esc(ai.txt) + '</button></div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+}
+function updateWardrobeDom(){
+  const box = $('dtWardrobe'); if(!box) return;
+  const w = wdState(), g = wdGender();
+  const sel = avShopItem(w.sel) || avShopItem(avEquippedId(g)); if(!sel) return;
+  const img = $('dtWdImg'); if(img){ img.src = avFileUrl(sel.id); img.alt = sel.name; img.className = 'dt-wd-fig ' + (sel.g === 'f' ? 'f' : 'm'); }
+  const nm = $('dtWdName'); if(nm) nm.textContent = sel.name;
+  const ds = $('dtWdDesc'); if(ds) ds.textContent = sel.desc || '';
+  const sn = $('dtWdSelNm'); if(sn) sn.textContent = sel.name;
+  const sc = $('dtWdSelCat'); if(sc) sc.textContent = wdCatLabel(sel) + ' · ' + (sel.g === 'f' ? '👩 여자' : '👨 남자');
+  const ai = wdActionInfo(sel);
+  const act = $('dtWdAction');
+  if(act){ act.textContent = ai.txt; act.className = 'dt-btn ' + ai.cls + ' big dt-wd-act'; act.disabled = !!ai.dis; }
+  box.querySelectorAll('.dt-wd-card').forEach(c=>{
+    const it = avShopItem(c.dataset.id); if(!it) return;
+    const bd = wdBadge(it);
+    c.classList.toggle('on', it.id === sel.id);
+    c.classList.toggle('own', avOwned(it.id));
+    c.classList.toggle('eq', bd.cls === 'equip');
+    c.setAttribute('aria-pressed', it.id === sel.id ? 'true' : 'false');
+    const be = c.querySelector('.dt-wd-bdg'); if(be){ be.className = 'dt-wd-bdg ' + bd.cls; be.textContent = bd.txt; }
+  });
+  const wb = box.querySelector('[data-dt=walletOpen]'); if(wb) wb.textContent = '💎 ' + W.bal;
+}
+function showWardrobe(from){
+  ensureDom();
+  const w = wdState();
+  if(from === 'lobby' || from === 'waitroom'){
+    w.from = from; w.gender = myGender(); w.tab = 'all'; w.sel = avEquippedId(w.gender);
+  }
+  st.screen = 'wardrobe';
+  setWrapMode('dt-opaque');
+  LB.active = false; lbStopInput();
+  renderWardrobe();
+}
+function closeWardrobe(){
+  const w = wdState();
+  closeModal();
+  lbStopInput();
+  if(w.from === 'waitroom' && (isAdminPreview() || st.inLobby)){
+    st.screen = 'waitroom'; setWrapMode('dt-scene dt-lbwrap');
+    renderWaitroom(); updateWaitroomDom(); LB.forceSend = true;
+    if(st.inLobby && !isAdminPreview()) lobbyTrack();
+  } else {
+    st.screen = 'lobby'; showLobby();
+  }
+}
+function wdPick(id){
+  const it = avShopItem(id); if(!it) return;
+  const w = wdState(); if(it.g !== wdGender()) return;
+  w.sel = id; updateWardrobeDom();
+}
+function wdSetTab(tab){
+  if(!WDTABS.some(x=>x[0] === tab)) return;
+  const w = wdState(); w.tab = tab;
+  const list = wdItemsFor(wdGender(), tab);
+  if(list.length && !list.some(x=>x.id === w.sel)) w.sel = list[0].id;
+  renderWardrobe();
+}
+function wdSetGender(g){
+  g = g === 'f' ? 'f' : 'm';
+  const w = wdState(); if(w.gender === g) return;
+  w.gender = g; w.sel = avEquippedId(g);
+  renderWardrobe();
+}
+/* 착용 변경을 라운지 빌보드 · 1:1 테이블 · presence/lounge_pos 브로드캐스트에 즉시 반영 */
+function applyMyAvatar(){
+  try{
+    const id = myAvatarId(), url = avFileUrl(id);
+    if(url) setAvatarImage(myUid(), url);
+    if(typeof SC !== 'undefined' && SC.built && SC.me){ SC.me.avId = id; scApplyAvatar(SC.me, id); }
+    LB.forceSend = true;
+    if(st.inLobby && !isAdminPreview() && sock.topics[LOBBY] && sock.topics[LOBBY].state === 'joined') lobbyTrack();
+  }catch(e){}
+}
+function wdEquip(id, announce){
+  const it = avShopItem(id); if(!it || !avOwned(id)) return false;
+  const g = it.g === 'f' ? 'f' : 'm';
+  const changed = avEquippedId(g) !== id;
+  if(changed){ AV.equipped[g] = id; saveAV(); applyMyAvatar(); }
+  updateWardrobeDom(); updateWalletBadges();
+  if(announce && changed){ sfx('ok'); haptic(10); toast((g === 'f' ? '👩 ' : '👨 ') + '👗 ' + it.name + ' 착용 완료!', 'gold', 2200); }
+  return true;
+}
+function wdAction(){
+  const w = wdState();
+  const it = avShopItem(w.sel) || avShopItem(avEquippedId(wdGender()));
+  if(!it) return;
+  if(avEquippedId(it.g) === it.id){ toast('이미 착용 중이에요 — 다른 아이템을 골라 보세요 👗', '', 1800); return; }
+  if(avOwned(it.id)){ wdEquip(it.id, true); return; }
+  if(W.bal < it.price){ openWdBroke(it); return; }
+  openWdBuyConfirm(it);
+}
+function openWdBuyConfirm(it){
+  const g = it.g === 'f' ? 'f' : 'm';
+  let h = '<div class="dt-modal-t">🛍️ 아바타 구매</div>';
+  h += '<div class="dt-wd-buy"><span class="dt-wd-buyimg"><img src="' + esc(avFileUrl(it.id)) + '" alt=""></span><div><b>' + esc(it.name) + '</b><i>' + esc(it.desc || '') + '</i></div></div>';
+  h += '<div class="dt-modal-body">' + (g === 'f' ? '👩 여자' : '👨 남자') + ' · ' + wdCatLabel(it) + '<br>보유 <b>💎 ' + W.bal + '</b> → 구매 후 <b>💎 ' + (W.bal - it.price) + '</b></div>';
+  h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
+  h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="wdBuyYes" data-id="' + esc(it.id) + '">💎 ' + it.price + ' 구매하기</button></div>';
+  openModal(h);
+}
+function openWdBroke(it){
+  let h = '<div class="dt-modal-t">💎 다이아가 부족해요</div>';
+  h += '<div class="dt-modal-body">👗 ' + esc(it.name) + ' — 💎 ' + it.price + ' 필요<br>내 테스트 다이아 <b>💎 ' + W.bal + '</b> · <b>💎 ' + (it.price - W.bal) + '</b> 모자라요</div>';
+  h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
+  h += '<button class="dt-mrow" type="button" data-dt="wdAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
+  h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="wdBrokeBack">← 옷장으로</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
+  openModal(h);
+  toast('💎 다이아가 부족해요 — 테스트 광고로 💎 ' + WD.adReward + ' 받기', 'warn', 2400);
+}
+function doWdBuy(id){
+  const now = Date.now();
+  if(now < (st.wdLockUntil || 0)) return false;
+  const it = avShopItem(id); if(!it) return false;
+  if(avOwned(it.id)){
+    closeModal(); wdEquip(it.id, false);
+    toast('이미 보유 중인 아이템이에요 — 바로 착용했어요', '', 2000);
+    return false;
+  }
+  if(W.bal < it.price){ closeModal(); openWdBroke(it); return false; }
+  st.wdLockUntil = now + 500;
+  W.bal -= it.price;
+  W.events.avatar_buy = (W.events.avatar_buy || 0) + 1;
+  wPushLog('avatar_buy', -it.price, it.id); saveW();
+  AV.owned.push(it.id);
+  AV.equipped[it.g === 'f' ? 'f' : 'm'] = it.id; saveAV();
+  closeModal();
+  applyMyAvatar(); updateWalletBadges();
+  if(st.screen === 'wardrobe') updateWardrobeDom();
+  sfx('coin'); haptic(12);
+  toast('🛍️ ' + it.name + ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + W.bal + ')', 'gold', 2600);
+  return true;
+}
+
+/* ====================================================================
  *  클릭/입력 라우터
  * ==================================================================== */
 function onInput(e){
@@ -3774,9 +4119,18 @@ function onClick(e){
       const ret = st.adTest ? st.adTest.returnTo : '';
       st.adTest = null;
       toast('광고를 끝까지 보지 않아 보상이 없어요', 'warn', 2200);
-      if(ret === 'gift') openGiftSheet(); else if(ret === 'extend') openExtendSheet(); else openWalletSheet();
+      if(ret === 'gift') openGiftSheet(); else if(ret === 'extend') openExtendSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
       return;
     }
+    case 'wardrobeOpen': { showWardrobe(st.screen === 'waitroom' ? 'waitroom' : 'lobby'); return; }
+    case 'wardrobeClose': closeWardrobe(); return;
+    case 'wdTab': wdSetTab(el.dataset.tab); return;
+    case 'wdPick': wdPick(el.dataset.id); return;
+    case 'wdGender': wdSetGender(el.dataset.g); return;
+    case 'wdAction': wdAction(); return;
+    case 'wdBuyYes': doWdBuy(el.dataset.id); return;
+    case 'wdBrokeBack': closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); return;
+    case 'wdAd': openAdTestModal('wardrobe'); return;
     case 'giftOpen': openGiftSheet(); return;
     case 'giftBack': openGiftSheet(); return;
     case 'giftSend': sendGift(el.dataset.gift); return;
@@ -3886,6 +4240,8 @@ function update(dt, t){
   const now = Date.now();
   if(st.adTest) tickAdTest(now);   // 🎁 v31 P2 — 보상형 광고 테스트 3초 카운트다운
   try{ if(!isAdminPreview()) sock.tick(); }catch(e){}
+  /* v31 P4 — 👗 꾸미기 / 옷장 (전체 화면 · 3D 렌더젝트 중지) */
+  if(st.screen === 'wardrobe') return;
   /* 노쇼 쿨다운(7초)이 끝나면 준비 상태를 자동 복귀 — 대기실로 재입장 */
   if(st.readyOffUntil && now >= st.readyOffUntil){
     st.readyOffUntil = 0; st.ready = true;
@@ -4042,6 +4398,7 @@ function doTakeover(){
 }
 function render(dt, t){
   if(!st.open) return;
+  if(st.screen === 'wardrobe') return;
   /* v31 P3 — 🍷 3D 와인바 라운지 (대기실) */
   if(st.screen === 'waitroom'){
     if(LB.active && LB.built && LB.renderer){
@@ -4104,6 +4461,7 @@ function isOpen(){ return !!(wrap && !wrap.classList.contains('hidden') && st.op
 /* ---------- 초기화 ---------- */
 loadP();
 loadW();
+loadAV();
 st.profile = P.profile;
 st.gateStep = 0;
 
@@ -4124,6 +4482,10 @@ SR.Dating = {
   myStats: myStats,
   myWire: myWire,
   applyReward: applyReward,
+  /* v31 P4 — 고퀄 아바타 17종 · 꾸미기/옷장 */
+  avatar: ()=>AV,
+  avatarId: ()=>myAvatarId(),
+  openWardrobe: (from)=>showWardrobe(from || 'lobby'),
   /* v31 P3 — 🍷 3D 와인바 라운지 · v31 P4 아바타 교체 슬롯 */
   setAvatarImage: setAvatarImage,
   lounge: { state: LB, setAvatarImage: setAvatarImage, config: LBCFG, reacts: LBCFG.reacts },
@@ -4140,6 +4502,16 @@ SR.Dating = {
     lbSetKey: (code, down)=>{ if(down) LB.keys[code] = true; else delete LB.keys[code]; },
     storage: ()=>P,
     saveP: saveP,
+    /* v31 P4 — 아바타 · 옷장 */
+    avatar: ()=>({ owned: AV.owned.slice(), equipped: { f: AV.equipped.f, m: AV.equipped.m }, myId: myAvatarId() }),
+    wd: ()=>wdState(),
+    wdItems: ()=>avShopItems(),
+    avDims: (g, targetH)=>avSpriteDims(g === 'f' ? 'f' : 'm', targetH || LB_AV_H),
+    lbAvatar: (uid)=>{ const id = uid || myUid(); const r = LB.remotes.get(id); const ent = (LB.me && LB.me.uid === id) ? LB.me : r; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { uid:id, hasSprite:!!sp, url: sp ? (LB.avatars[id] || '') : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, pos: sp ? [sp.position.x, sp.position.y, sp.position.z] : null, labelY: ent ? (ent.labelY || 0) : 0, hasMap: !!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0, avId: LB.avatarIds[id] || '' }; },
+    lbAvatars: ()=>Array.from(LB.remotes.values()).map(r=>({ uid:r.uid, avId:LB.avatarIds[r.uid] || '', hasSprite:!!r.avatarSprite, hasMap:!!(r.avatarSprite && r.avatarSprite.material && r.avatarSprite.material.map) })),
+    scAvatar: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { hasSprite:!!sp, avId: ent ? ent.avId : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, hasMap:!!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0 }; },
+    avReset: ()=>{ try{ delete localStorage['sr3d.avatar']; }catch(e){} Object.assign(AV, avNorm(null)); saveAV(); },
+    avGrant: (n)=>{ W.bal = Math.max(0, Math.floor(Number(n) || 0)); saveW(); updateWalletBadges(); if(st.screen === 'wardrobe') updateWardrobeDom(); return W.bal; },
     reloadP: ()=>{ loadP(); st.profile = P.profile; },
     lobbyMembers: lobbyMembers,
     waitMembers: waitMembers,

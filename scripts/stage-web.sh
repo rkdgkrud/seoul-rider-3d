@@ -25,9 +25,12 @@ for pat in '*.html' '*.js' '*.css' '*.mp3' '*.ogg' '*.wav' '*.m4a' '*.png' '*.jp
   done
 done
 
-# 게임이 참조하는 하위 폴더가 있으면 함께 복사 (현재는 supabase/ SQL 문서뿐)
+# 게임이 참조하는 하위 폴더가 있으면 함께 복사 (supabase/ SQL 문서 · v31 P4 assets/avatars/ 고퀄 아바타 17종 WebP)
 if [ -d supabase ]; then
   cp -r supabase "$OUT/"
+fi
+if [ -d assets ]; then
+  cp -r assets "$OUT/"
 fi
 
 # 필수 런타임 파일 누락 검사 (네이티브 브리지·개인정보처리방침·광고·멀티플레이 등)
@@ -44,8 +47,22 @@ if [ ! -f "$OUT/index.html" ]; then
   echo "오류: $OUT/index.html 이 없습니다. 저장소 루트가 맞는지 확인하세요." >&2
   exit 1
 fi
+# v31 P4 — 고퀄 2.5D 아바타 17종 WebP(여 9 · 남 8) 포함 검사
+av_need="female_base female_hair_straight female_hair_bun female_hair_ponytail \
+         female_outfit_black female_outfit_blouse female_outfit_tweed female_outfit_pink female_outfit_winebar \
+         male_base male_hair_dandy male_hair_slick \
+         male_outfit_white_hoodie male_outfit_puffer male_outfit_allblack male_outfit_gray_cargo male_outfit_winebar_shirt"
+av_count=0
+for a in $av_need; do
+  av_count=$((av_count + 1))
+  if [ ! -f "$OUT/assets/avatars/$a.webp" ]; then
+    echo "오류: $OUT/assets/avatars/$a.webp 가 누락되었습니다." >&2
+    missing=1
+  fi
+done
 if [ "$missing" -ne 0 ]; then
   exit 1
 fi
-echo "스테이징 완료: $OUT/ ($copied files · 필수 파일 검사 통과)"
+av_have=$(ls -1 "$OUT/assets/avatars" 2>/dev/null | wc -l | tr -d ' ')
+echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장 포함 · 필수 파일 검사 통과)"
 ls -1 "$OUT" | head -40
