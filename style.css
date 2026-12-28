@@ -2549,3 +2549,35 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
   background:rgba(255,255,255,.06); color:#fff;}
 .fit-mbtn.buy{background:linear-gradient(135deg,#7b5cff,#4f8bff); border-color:transparent; color:#fff;}
 .fit-mbtn[disabled]{opacity:.45; pointer-events:none;}
+
+/* 🏠 v50 주거 현황 한눈에 허브 — 현재 주거 형태 · 월 고정비 · 다음 핵심 마감 1개 · 보증 상태 배지 (1~2줄 압축 스트립 · 신규 HUD 버튼 0) */
+.hh-card{margin:6px 0 8px; border-radius:14px; padding:8px 10px; background:linear-gradient(160deg, rgba(92,225,230,.11), rgba(255,209,102,.07)); border:1px solid rgba(140,200,255,.44); display:flex; flex-direction:column; gap:5px; min-width:0;}
+.hh-card.urgent{border-color:rgba(255,120,140,.74); background:linear-gradient(160deg, rgba(255,60,90,.17), rgba(255,209,102,.05));}
+.hh-card.move{border-color:rgba(255,150,110,.64); background:linear-gradient(160deg, rgba(255,110,80,.14), rgba(255,209,102,.05));}
+.hh-row1{display:flex; align-items:center; flex-wrap:wrap; gap:3px 6px; min-width:0;}
+.hh-type{font-size:11px; font-weight:800; color:#eef2ff; white-space:nowrap;}
+.hh-type b{color:#fff3d0;}
+.hh-cost{font-size:10px; font-weight:700; color:#cfd8ee; min-width:0; word-break:keep-all;}
+.hh-cost b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; color:#fff3d0; white-space:nowrap; letter-spacing:.02em;}
+.hh-cost small{font-size:9.5px; font-weight:600; color:var(--muted);}
+.hh-badge{margin-left:auto; flex:0 0 auto; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:999px; white-space:nowrap; line-height:1.3; vertical-align:middle; color:#c9f7ff; background:rgba(92,225,230,.14); border:1px solid rgba(92,225,230,.5);}
+.hh-badge.safe{color:#d8ffe2; background:rgba(105,219,124,.16); border-color:rgba(105,219,124,.55);}
+.hh-badge.risk{color:#ffe9b0; background:rgba(255,209,102,.16); border-color:rgba(255,209,102,.6);}
+.hh-badge.refused{color:#fff; background:rgba(255,60,90,.34); border-color:rgba(255,140,150,.9);}
+.hh-badge.off{color:#ffe0b8; background:rgba(255,145,60,.14); border-color:rgba(255,170,90,.5);}
+.hh-badge.none{color:var(--muted); background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.16);}
+.hh-row2{display:flex; min-width:0;}
+.hh-due{display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 6px; width:100%; min-width:0; padding:5px 8px; border-radius:10px; font-size:10.5px; font-weight:800; line-height:1.35; color:#dfe8ff; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14); word-break:keep-all;}
+.hh-due b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; letter-spacing:.02em; white-space:nowrap; color:#fff3d0;}
+.hh-due small{font-size:9.5px; font-weight:600; color:var(--muted);}
+.hh-due.eod{color:#ffe3e0; background:rgba(255,50,85,.2); border-color:rgba(255,120,140,.74);}
+.hh-due.eod b{color:#ff9d9d;}
+.hh-due.eod small{color:#ffb9b4;}
+.hh-due.move{color:#ffe0cf; background:rgba(255,110,80,.14); border-color:rgba(255,150,110,.62);}
+.hh-due.move b{color:#ffc9a8;}
+.hh-due.overdue{color:#ffe3e0; background:rgba(255,50,85,.16); border-color:rgba(255,120,140,.66);}
+.hh-due.overdue b{color:#ff9d9d;}
+.hh-due.warn{color:#ffe9b0; background:rgba(255,209,102,.12); border-color:rgba(255,209,102,.5);}
+.hh-due.warn b{color:#ffd166;}
+.hh-due.none{color:var(--muted); font-weight:700;}
+.hh-due.none small{font-style:normal;}
