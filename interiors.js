@@ -64,6 +64,70 @@ function texPlane(sc, tex, x,y,z, w,h, ry, rx, basic){
   const o = new THREE.Mesh(G.plane, mat); o.position.set(x,y,z); o.scale.set(w,h,1); if(ry) o.rotation.y = ry; if(rx) o.rotation.x = rx; sc.add(o); return o;
 }
 
+/* ===== v48 — 실내 장애물 충돌체 (원형 c · 회전 박스 b) =====
+   · 각 실내 3D 메시 좌표에서 그대로 유도한 가벼운 2D 충돌체 목록(meta.cols) — 그리기 비용 0
+   · 플레이어 반경 COL_R 0.30m 를 더해 밀어내기(push-out) → 구조물을 따라 자연스럽게 미끄러지는 슬라이딩
+   · 스폰 · 문 · 엘리베이터 · 스팟 진입점은 절대 막지 않음 (QA 전 실내 전수 BFS 검증) */
+const COL_R = 0.30;
+function colC(meta, x, z, r){ (meta.cols || (meta.cols = [])).push({t:'c', x:x, z:z, r:r}); }
+function colB(meta, x, z, hx, hz, ry){
+  ry = ry || 0;
+  (meta.cols || (meta.cols = [])).push({t:'b', x:x, z:z, hx:hx, hz:hz, ry:ry, cs:Math.cos(ry), sn:Math.sin(ry)});
+}
+function pushCols(cols, x, z, r){
+  let hit = 0;
+  for(let i=0;i<cols.length;i++){
+    const c = cols[i];
+    if(c.t === 'c'){
+      const dx = x - c.x, dz = z - c.z, rr = c.r + r, d2 = dx*dx + dz*dz;
+      if(d2 < rr*rr){
+        const d = Math.sqrt(d2);
+        if(d > 1e-6){ const k = (rr - d) / d; x += dx * k; z += dz * k; }
+        else { z += rr; }
+        hit++;
+      }
+    } else {
+      const dx = x - c.x, dz = z - c.z;
+      let lx, lz;
+      if(c.ry){ lx = dx*c.cs - dz*c.sn; lz = dx*c.sn + dz*c.cs; } else { lx = dx; lz = dz; }
+      const qx = lx < -c.hx ? -c.hx : (lx > c.hx ? c.hx : lx);
+      const qz = lz < -c.hz ? -c.hz : (lz > c.hz ? c.hz : lz);
+      const ex = lx - qx, ez = lz - qz, d2 = ex*ex + ez*ez;
+      if(d2 < r*r){
+        let nx, nz, push;
+        if(d2 > 1e-10){ const d = Math.sqrt(d2); nx = ex / d; nz = ez / d; push = r - d; }
+        else {
+          const px = c.hx + r - Math.abs(lx), pz = c.hz + r - Math.abs(lz);
+          if(px < pz){ nx = lx >= 0 ? 1 : -1; nz = 0; push = px; }
+          else { nx = 0; nz = lz >= 0 ? 1 : -1; push = pz; }
+        }
+        lx += nx * push; lz += nz * push;
+        if(c.ry){ x = c.x + lx*c.cs + lz*c.sn; z = c.z - lx*c.sn + lz*c.cs; }
+        else { x = c.x + lx; z = c.z + lz; }
+        hit++;
+      }
+    }
+  }
+  return {x:x, z:z, hit:hit};
+}
+I.COL_R = COL_R;
+/* 방 경계 클램프 + 충돌체 밀어내기 반복(최대 12회) → 어떤 위치에서도 구조물 안으로 들어가지 않음 */
+I.resolve = function(meta, x, z, r){
+  r = (r == null) ? COL_R : r;
+  const b = meta.bounds; if(!b) return {x:x, z:z, hit:0};
+  const cols = meta.cols || [];
+  let hit = 0;
+  for(let it=0; it<12; it++){
+    x = U.clamp(x, b.x1, b.x2); z = U.clamp(z, b.z1, b.z2);
+    if(!cols.length) break;
+    const res = pushCols(cols, x, z, r);
+    if(!res.hit) break;
+    x = res.x; z = res.z; hit += res.hit;
+  }
+  x = U.clamp(x, b.x1, b.x2); z = U.clamp(z, b.z1, b.z2);
+  return {x:x, z:z, hit:hit};
+};
+
 /* 공통 방: 바닥·벽·천장·네온 몰딩·조명 */
 function autoMul(c){ const l = (new THREE.Color(c).r + new THREE.Color(c).g + new THREE.Color(c).b) / 3; return l > 0.5 ? 1.04 : (l > 0.25 ? 1.45 : 1.95); }
 function lin(c, mul){ const cc = new THREE.Color(c).convertSRGBToLinear(); if(mul) cc.multiplyScalar(mul); return cc; }
@@ -606,6 +670,18 @@ function buildDeptFloor(fk){
     meta.spots.push({x:0, z:0.75, r:1.5, label:'👀 살펴보기', action:'look'});
     meta.spots.push({x:2.5, z:3.6, r:1.35, label:'👕 입어보기', action:'tryon'});
     meta.spots.push({x:-2.6, z:4.2, r:1.5, label:'👗 피팅룸', action:'fitting'});   // v42 — 실시간 3D 라이브 피팅룸
+    // v48 — 충돌체: 중앙 진열 테이블 · 행거 랙 6 · 사이드 진열대 2 · 진열 케이스 2 · 카운터
+    colB(meta, 0, -1.8, 2.2, 1.1);
+    colB(meta, -4.7, -3.2, 1.05, 0.30, Math.PI/2);
+    colB(meta, 4.7, -3.2, 1.05, 0.30, -Math.PI/2);
+    colB(meta, -2.1, -7.3, 1.05, 0.30);
+    colB(meta, 2.1, -7.3, 1.05, 0.30);
+    colB(meta, -8.5, 2.3, 1.05, 0.30, Math.PI/2);
+    colB(meta, 5.2, 8.5, 1.05, 0.40);   // 입구 쪽 랙 — 벽(z2)까지 닿게 해 0.2m 틈 포켓 제거
+    for(const sx of [-7.2, 7.2]) colB(meta, sx, 0.8, 1.3, 0.8);
+    colB(meta, -9.15, -2.6, 1.8, 0.58, Math.PI/2);
+    colB(meta, 9.15, -2.6, 1.8, 0.58, -Math.PI/2);
+    colB(meta, 8.3, 6.6, 1.4, 0.5);
     meta.dock = {kind:'clothes', floor:fk};
   }
   else if(kind === 'lobby'){
@@ -667,6 +743,12 @@ function buildDeptFloor(fk){
     meta.spots.push({x:0, z:0.82, r:1.55, label:'👀 로비 구경', action:'look'});
     meta.spots.push({x:0, z:5.0, r:1.7, label:'👗 피팅룸', action:'fitting'});   // v42 — 1F 입구 피팅룸 (실시간 3D 라이브 피팅룸)
     plant(sc, -9.8, 5.8, 1.2); plant(sc, 9.8, 5.8, 1.2);
+    // v48 — 충돌체: 중앙 분수대 원형(반경 2.0 · 슬라이딩) · 트리 조형물 · 기둥 4 · 명품 카운터 2 · 안내 데스크
+    colC(meta, 0, -2.2, 2.0);
+    colC(meta, treeX, treeZ, 1.05);
+    for(const cx of [-7.4, 7.4]) for(const cz of [-2.5, -6.5]) colC(meta, cx, cz, 0.44);
+    for(const cx of [-4.8, 4.8]) colB(meta, cx, -5.8, 1.6, 0.55);
+    colB(meta, -6.9, 4.5, 1.5, 0.5);
     meta.dock = {kind:'lobby'};
   }
   else if(kind === 'tuning'){
@@ -728,6 +810,15 @@ function buildDeptFloor(fk){
     meta.tickers.push((dt)=>{ spin.rotation.y += dt*0.45; });
     boardPlane(sc, 'TUNED BY Y PARTNERS', {color:'#39d9ff', bg:'#0e1420', border:'#39d9ff', w:640, h:90, size:34}, -6.1, 2.4, 2.2, 2.6, 0.4, 0);
     meta.spots.push({x:-4.4, z:1.0, r:1.6, label:'👀 튜닝 쇼케이스', action:'look'});
+    // v48 — 충돌체: 리프트 플랫폼 · 공구함 · 타이어 더미 · 부품 진열대 · 작업대 · 오일 드럼 · 회전 쇼케이스 · 타이어 랙
+    colB(meta, 0, -2.4, 1.3, 2.3);
+    colB(meta, -7.6, -7.2, 1.3, 0.4);
+    colC(meta, 7.4, -7.2, 0.6);
+    colB(meta, 7.6, 6.2, 1.0, 0.6);
+    colB(meta, -6.1, 5.4, 1.6, 0.6);
+    colB(meta, -9.1, 1.92, 0.35, 1.08);
+    colC(meta, -6.1, 1.0, 1.15);
+    colB(meta, 8.2, -4.0, 0.75, 0.14);
     meta.dock = {kind:'tuning'};
   }
   else if(kind === 'electronics'){
@@ -775,6 +866,12 @@ function buildDeptFloor(fk){
     // 구경하는 손님 NPC
     addNpc(sc, meta, 5.4, -3.2, Math.PI, {kind:'woman', coat:0x5a3a6a, pants:0x1a1c26, hairStyle:'long', hair:0x2a1c14});
     meta.spots.push({x:0, z:4.3, r:1.7, label:'👀 가전 매장 구경', action:'look'});
+    // v48 — 충돌체: 냉장고 3 · 세탁기 3 · 노트북 테이블 · 모바일 체험 카운터 · 사운드 타워
+    colB(meta, -6.25, -6.4, 1.95, 0.45);
+    colB(meta, 6.8, 3.3, 0.5, 1.8);
+    colB(meta, -1.5, 1.5, 2.2, 0.9);
+    colB(meta, -7.0, 1.4, 1.7, 0.55);
+    colB(meta, 8.9, 0, 0.30, 0.88);
     meta.dock = null;
   }
   else if(kind === 'books'){
@@ -817,6 +914,14 @@ function buildDeptFloor(fk){
     cyl(sc, m(0x2a1c12), 3.8, 0.94, -1.2, 0.07, 0.16);
     addNpc(sc, meta, -4.6, 4.2, 2.2, {kind:'woman', coat:0x6a4a3a, pants:0x1f2430, hairStyle:'long', hair:0x241a15});
     meta.spots.push({x:0, z:3.7, r:1.7, label:'👀 베스트셀러 구경', action:'look'});
+    // v48 — 충돌체: 독서 테이블 · 양면 책장 곤돌라 2 · 계산대 · 잡지 진열대 · 소파 · 뒷벽 책장 월
+    colB(meta, 1.2, -1.2, 1.8, 0.9);
+    colB(meta, -8.2, 2.0, 0.25, 1.75);
+    colB(meta, -5.6, 2.0, 0.25, 1.75);
+    colB(meta, 8.8, -2.6, 0.7, 1.4);
+    colB(meta, 6.6, 4.6, 1.1, 0.25);
+    colB(meta, 6.2, 2.4, 1.1, 0.45, -Math.PI/2);
+    colB(meta, 0, -7.3, 9.4, 0.25);
     meta.dock = {kind:'books'};
   }
   else if(kind === 'toys'){
@@ -885,6 +990,17 @@ function buildDeptFloor(fk){
     meta.spots.push({x:2.2, z:-6.0, r:1.45, label:'🎯 사격 게임 참여', action:'mg', game:'shoot'});
     meta.spots.push({x:4.4, z:-6.0, r:1.45, label:'🏀 농구 게임 참여', action:'mg', game:'basket'});
     meta.spots.push({x:6.6, z:-6.0, r:1.45, label:'🏍 라이딩 게임 참여', action:'mg', game:'ride'});
+    // v48 — 충돌체: 대형 곰돌이 · 컬러 블록 · 장난감 선반 · 인형뽑기 2 · 테이블 2 · 아케이드 캐비닛 3
+    colC(meta, 0, -2.4, 1.25);
+    colB(meta, 5.8, -4.7, 1.55, 0.48);
+    colB(meta, -5.2, -7.3, 3.25, 0.25);
+    colB(meta, -7.6, 1.4, 0.75, 0.5, Math.PI/2);
+    colB(meta, -7.6, 3.8, 0.75, 0.5, Math.PI/2);
+    colB(meta, 6.2, 1.4, 1.5, 0.9);
+    colB(meta, 6.2, 4.9, 1.5, 0.8);
+    colB(meta, 2.2, -7.15, 0.78, 0.5);
+    colB(meta, 4.4, -7.15, 0.78, 0.5);
+    colB(meta, 6.6, -7.15, 0.78, 0.5);
     meta.dock = {kind:'toys'};
   }
   else if(kind === 'cafe'){
@@ -925,6 +1041,10 @@ function buildDeptFloor(fk){
     addNpc(sc, meta, 1.9, -3.5, Math.PI, {kind:'woman', coat:0x8a4a6a, pants:0x1f2430, hairStyle:'long', hair:0x241a15});
     boardPlane(sc, 'CAFE 9F · FRESH BAKERY', {color:'#ffb86b', bg:'#1c1410', border:'#ffb86b', w:640, h:90, size:36}, -6.0, 3.6, -9.42, 4.6, 0.4, 0);
     meta.spots.push({x:0, z:2.0, r:1.75, label:'☕ 카페 메뉴 구경', action:'look'});
+    // v48 — 충돌체: 카운터 · 케이크 쇼케이스 · 라운드 테이블 4
+    colB(meta, 0, -5.6, 4.0, 0.75);
+    colB(meta, 5.6, -5.8, 1.2, 0.45);
+    for(const t of [[-5.4, -1.2], [5.4, -1.2], [-5.4, 2.6], [5.4, 2.6]]) colC(meta, t[0], t[1], 0.85);
     meta.dock = {kind:'cafe'};
   }
   else if(kind === 'cinema'){
@@ -1010,6 +1130,13 @@ function buildDeptFloor(fk){
     meta.spots.push({x:0, z:2.45, r:1.35, label:'🎬 좌석에 앉아 관람', action:'film'});
     meta.spots.push({x:-5.6, z:4.35, r:1.5, label:'🎟️ 매표하기', action:'film'});
     meta.spots.push({x:5.2, z:4.35, r:1.5, label:'🍿 팝콘 사기', action:'snack'});
+    // v48 — 충돌체: 계단식 좌석 좌/우 블록(가운데 통로 비움) · 입장 로프 2 · 매표소 · 팝콘 매점
+    colB(meta, -2.65, -2.23, 1.5, 3.40);
+    colB(meta, 2.65, -2.23, 1.5, 3.40);
+    colB(meta, -2.9, 2.05, 1.6, 0.06);
+    colB(meta, 2.9, 2.05, 1.6, 0.06);
+    colB(meta, -5.6, 5.6, 1.6, 0.5);
+    colB(meta, 5.2, 5.6, 1.6, 0.5);
     meta.dock = {kind:'cinema'};
     // 상영 상태
     I.film.on = false; I.film.t = 0; I.film.dur = D.cinema.dur; I.film.last = -1;
@@ -1077,6 +1204,10 @@ function buildDeptFloor(fk){
     boardPlane(sc, 'OPEN KITCHEN · CHEF\'S TABLE', {color:'#ffb454', bg:'#1c1010', border:'#ffb454', w:768, h:92, size:36}, 8.6, 3.2, -5.9, 4.2, 0.46, 0);
     addNpc(sc, meta, 3.4, 4.4, 2.6, {kind:'woman', coat:0x6a2a3a, pants:0x1f2430, hairStyle:'long', hair:0x241a15});
     meta.spots.push({x:0, z:2.6, r:1.7, label:'👀 레스토랑 구경', action:'look'});
+    // v48 — 충돌체: 바 카운터 · 테이블 5 · 오픈 키친
+    colB(meta, 0, -6.4, 4.5, 0.65);
+    for(const t of [[-5.2, -0.6], [0, -1.4], [5.2, -0.6], [-5.2, 2.8], [5.2, 2.8]]) colC(meta, t[0], t[1], 0.9);
+    colB(meta, 8.6, -2.6, 0.85, 3.2);
     meta.dock = {kind:'dining'};
   }
   else if(kind === 'sports'){
@@ -1128,6 +1259,12 @@ function buildDeptFloor(fk){
     for(let i=0;i<4;i++) cyl(sc, m(0xcfd6e4, 0x222222, 0.3), 3.0 + i*0.14, 1.0, 3.9, 0.018, 1.3, 0, (i-1.5)*0.05);
     addNpc(sc, meta, 2.4, 1.2, 2.4, {kind:'woman', coat:0x7dffb0, pants:0x1a1c26, hairStyle:'long', hair:0x241a15});
     meta.spots.push({x:0, z:0.4, r:1.7, label:'👀 스포츠 매장 구경', action:'look'});
+    // v48 — 충돌체: 진열 테이블 · 러닝머신 2 · 덤벨 랙 · 프로숍 카운터
+    colB(meta, 0.6, 2.6, 1.8, 0.8);
+    colB(meta, 8.9, 0.9, 0.48, 0.95);
+    colB(meta, 8.9, 3.3, 0.48, 0.95);
+    colB(meta, 8.2, -6.6, 1.0, 0.3);
+    colB(meta, -8.2, 4.6, 1.4, 0.5);
     meta.dock = {kind:'sports'};
   }
   else if(kind === 'observatory'){
@@ -1186,6 +1323,11 @@ function buildDeptFloor(fk){
     }
     addNpc(sc, meta, -7.4, -3.0, 2.5, {kind:'woman', coat:0x3a4a6a, pants:0x1a1c26, hairStyle:'long', hair:0x241a15});
     meta.spots.push({x:4.5, z:-3.9, r:1.7, label:'🔭 망원경으로 야경 보기', action:'look'});
+    // v48 — 충돌체: 소파 벤치 · 카페 테이블 4 · 망원경 4 · 유리 난간(벽까지 막아 뒤쪽 포켓 방지)
+    colB(meta, 0, -3.6, 1.7, 0.45);
+    for(const t of [[-6.9, 1.6], [6.9, 1.6], [-6.9, 5.1], [6.9, 5.1]]) colC(meta, t[0], t[1], 0.68);
+    for(const tx0 of [-4.5, 4.5, -7.6, 7.6]) colC(meta, tx0, -5.2, 0.28);
+    colB(meta, 0, -7.9, 10.3, 0.08);
     meta.dock = {kind:'observatory'};
   }
 
@@ -1331,6 +1473,9 @@ function buildRestaurant(){
     for(const f of meta.tickers) f(dt, t);
     updateWaiter(dt, t);
   };
+  // v48 — 충돌체: 카운터 · 라운드 테이블 6(반경 0.78 — 앉기 스팟 r1.2 안에서 닿도록) 
+  colB(meta, 0, -4.3, 4.8, 0.6);
+  for(const tb of meta.tables) colC(meta, tb.x, tb.z, 0.78);
   return meta;
 }
 
@@ -1369,6 +1514,11 @@ function buildRealty(){
   }
   plant(sc, -5.4, -4.0, 1.15); plant(sc, 5.3, 4.0, 1.1);
   pendant(sc, 0, 2.7, 0.5, '#ffe2c0'); pendant(sc, -3.4, 2.7, -1.5, '#ffe2c0');
+  // v48 — 충돌체: 상담 책상 · 소파 · 라운드 탁자 · 서류 캐비닛 2
+  colB(meta, 2.6, -1.4, 1.6, 0.7);
+  colB(meta, -4.0, 1.6, 1.3, 0.45, Math.PI);
+  colC(meta, -4.0, 2.3, 0.55);
+  colB(meta, 5.0, -3.75, 0.45, 1.0);
   return meta;
 }
 
@@ -1416,6 +1566,10 @@ function buildHome(homeId){
     mirrorPanel(sc, 2.15, 1.52, -0.55, 0.5, 0.82, -Math.PI/2, 0x8a7a6a);
     meta.spots.push({x:1.5, z:-0.55, r:1.15, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-1.0, z:0.6, r:1.7, label:'🛏 휴식하기', action:'rest'});
+    // v48 — 충돌체: 침대 · 책상 · 미니 냉장고
+    colB(meta, -1.35, -0.5, 0.54, 1.06);
+    colB(meta, 1.3, -1.85, 0.55, 0.28);
+    colB(meta, 1.75, 1.3, 0.28, 0.28);
   }
   else if(homeId === 'oneroom'){
     // 큰 창 (도시)
@@ -1445,6 +1599,11 @@ function buildHome(homeId){
     floorLamp(sc, -3.0, -2.2, '#ffe2b8');
     meta.spots.push({x:2.55, z:0.15, r:1.3, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-1.9, z:0.3, r:1.9, label:'🛏 휴식하기', action:'rest'});
+    // v48 — 충돌체: 침대 · 간이 주방 냉장고 · 책상 · TV 장
+    colB(meta, -2.2, -1.1, 0.72, 1.03);
+    colB(meta, 2.55, -2.0, 0.30, 0.30);
+    colB(meta, 2.4, 0.9, 0.85, 0.33);
+    colB(meta, -2.3, 1.6, 0.75, 0.23);
   }
   else if(homeId === 'officetel'){
     windowSky(sc, skyCity, 1.4, 1.85, -d/2 + 0.06, 4.4, 2.3, 0, 0x14161e);
@@ -1475,6 +1634,12 @@ function buildHome(homeId){
     floorLamp(sc, -4.0, -2.2, '#dfe8ff');
     meta.spots.push({x:3.35, z:1.5, r:1.35, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-2.8, z:0.6, r:1.9, label:'🛏 휴식하기', action:'rest'});
+    // v48 — 충돌체: 침대 · 소파 · 라운드 테이블 · 주방 아일랜드 · 책상
+    colB(meta, -3.1, -1.0, 0.82, 1.07);
+    colB(meta, -2.6, 2.0, 1.2, 0.45, Math.PI);
+    colC(meta, -2.6, 1.2, 0.5);
+    colB(meta, 3.3, -2.2, 0.9, 0.45);
+    colB(meta, 3.4, 1.9, 0.9, 0.33);
   }
   else if(homeId === 'banpo'){
     // 한강 뷰 대형 창
@@ -1515,6 +1680,14 @@ function buildHome(homeId){
     meta.spots.push({x:5.1, z:3.1, r:1.55, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-3.4, z:-2.7, r:2.0, label:'🛏 휴식하기', action:'rest'});
     meta.spots.push({x:0.6, z:-3.4, r:2.0, label:'🌉 한강 뷰 감상', action:'rest'});
+    // v48 — 충돌체: L 소파 2 · 라운드 테이블 · 다이닝 테이블 · TV 선반 · 책장 · 침대
+    colB(meta, -2.8, -1.4, 1.7, 0.45);
+    colB(meta, -4.5, 0.3, 1.2, 0.45, Math.PI/2);
+    colC(meta, -2.6, 0.2, 0.75);
+    colB(meta, 3.6, 0.6, 1.1, 0.55, 90);
+    colB(meta, 5.6, 2.6, 0.25, 1.2);
+    colB(meta, -5.4, 2.6, 0.25, 1.1);
+    colB(meta, 1.5, 2.95, 0.87, 1.07);
   }
   else { // trimage
     // 파노라마 창 (뒷벽 + 오른쪽 벽)
@@ -1559,6 +1732,14 @@ function buildHome(homeId){
     meta.spots.push({x:-6.1, z:0.6, r:1.6, label:'🪞 거울 보기', action:'mirror'});
     meta.spots.push({x:-3.4, z:-2.8, r:2.0, label:'🛏 휴식하기', action:'rest'});
     meta.spots.push({x:0.6, z:-3.8, r:2.0, label:'👑 스카이라인 감상', action:'rest'});
+    // v48 — 충돌체: 그랜드 피아노 · 소파 2 · 라운드 테이블 · 바 카운터 · 자쿠지 · 침대
+    colB(meta, -3.6, -0.8, 1.1, 0.75, 0.3);
+    colB(meta, 2.2, 1.4, 1.8, 0.45, Math.PI);
+    colB(meta, 4.8, 2.6, 1.1, 0.45, -Math.PI/2);
+    colC(meta, 2.2, 2.6, 0.85);
+    colB(meta, -5.4, 3.2, 1.5, 0.45);
+    colC(meta, 4.8, -3.0, 1.15);
+    colB(meta, -2.0, 3.25, 1.0, 1.08, Math.PI);
     // 자쿠지 김
     const steams = [];
     for(let i=0;i<5;i++){
