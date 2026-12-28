@@ -4718,6 +4718,7 @@ function doSpotAction(sp){
   else if(sp.action === 'look'){ if(I.active && I.active.type === 'dept') openLook(I.active.floor); }
   else if(sp.action === 'info') openInfo();
   else if(sp.action === 'tryon'){ if(I.active && I.active.floor) openTryOn(I.active.floor); }
+  else if(sp.action === 'fitting'){ if(window.SR && SR.Fit){ hideDock(); SR.Fit.open('dept'); } }
   else if(sp.action === 'sit') openOrderSheet(sp.table != null ? sp.table : 0);
   else if(sp.action === 'stand') standUp();
   else if(sp.action === 'film') startFilm();
@@ -7538,6 +7539,131 @@ function updateInterior(dt, t){
   updateInteriorPrompt(false);
 }
 
+/* ============ v42 — 👗 실시간 3D 라이브 피팅룸 무대 (옷장 + 신명백화점 공통) ============
+   · 왼쪽 44% = 실제 3D 배경(서울 거리 · 신명백화점/실내) 그대로 + 실시간 3D GLB 아바타
+   · 오른쪽 54.5% = 유리 패널(꾸미기 | 성형 | 옷장 · ✓ 적용하기) — 카메라 프레이밍을 왼쪽으로 시프트
+   · 드래그(터치) → 아바타 360° 회전 · 2.5D 코디 미리보기 시엔 3D 아바타 숨김 + DOM 아바타 레이어
+   · 게임 시간·콜·경제 정지 · 적용하기 전엔 저장값 불변 · 닫기 시 원상 복구 */
+const fitS = { active:false, source:'world', ax:0, az:0, avatarY:0, yawBase:0, rotY:0, show3d:true, gender:'f', D:4.0, ctx:'', cam:null };
+const FIT_CX = 0.215, FIT_FRAC = 0.54, FIT_AVH = 1.76;
+function fitSpotFor(){
+  if(G.mode === 'interior' && I.active){
+    const a = I.active, b = a.bounds || {z1:-4, z2:4};
+    const az = clamp(0.6, b.z1 + 1.6, b.z2 - 2.6);
+    const dist = clamp(b.z2 - az - 0.15, 2.6, 4.0);
+    let ctx = a.title || '🏠 실내';
+    if(a.type === 'dept'){ const fl = D.floors && D.floors[a.floor]; ctx = '🏬 신명백화점 ' + (fl ? (fl.label + ' ' + fl.name) : (a.floor + 'F')); }
+    return { source:'interior', ax:0, az:az, avatarY:0, yawBase:0, D:dist, ctx:ctx };
+  }
+  if(G.mode === 'drive'){
+    const yaw = Number(G.pos.yaw) || 0;
+    return { source:'world', ax:G.pos.x, az:G.pos.z, avatarY:groundY(G.pos.x, G.pos.z), yawBase:yaw + Math.PI, D:4.0, ctx:'🌃 서울 거리' };
+  }
+  const yaw = Number(G.char.yaw) || 0;
+  return { source:'world', ax:G.char.x, az:G.char.z, avatarY:groundY(G.char.x, G.char.z), yawBase:yaw + Math.PI, D:4.0, ctx:'🌃 서울 거리' };
+}
+function fitStageOpen(opts){
+  const o = opts || {};
+  if(!fitS.active){
+    const sp = fitSpotFor();
+    fitS.active = true; fitS.source = sp.source; fitS.ax = sp.ax; fitS.az = sp.az; fitS.avatarY = sp.avatarY;
+    fitS.yawBase = sp.yawBase; fitS.D = sp.D; fitS.ctx = sp.ctx; fitS.rotY = 0; fitS.show3d = true;
+    try{ input.accel = false; input.brake = false; input.jx = 0; input.jy = 0; input.keys = {}; }catch(e){}
+    if(G.mode === 'drive'){ G.speed = 0; G.alt = 0; G.vSpeed = 0; }
+    for(const k in VROOT) VROOT[k].visible = false;   // 탈것 숨김 — 피팅 무대엔 아바타만
+    document.body.classList.add('fit-open');
+  }
+  if(o.gender) fitS.gender = (o.gender === 'f') ? 'f' : 'm';
+  if(o.rotY != null) fitS.rotY = Number(o.rotY) || 0;
+  if(o.show3d != null) fitS.show3d = !!o.show3d;
+  return fitStageDump();
+}
+function fitStageSetPreview(o){
+  if(!fitS.active || !o) return;
+  if(o.gender) fitS.gender = (o.gender === 'f') ? 'f' : 'm';
+  if(o.rotY != null) fitS.rotY = Number(o.rotY) || 0;
+  if(o.show3d != null) fitS.show3d = !!o.show3d;
+}
+function fitStageSetRot(r){ fitS.rotY = Number(r) || 0; }
+function fitStageClose(){
+  if(!fitS.active) return;
+  fitS.active = false; fitS.rotY = 0; fitS.show3d = true; fitS.cam = null;
+  document.body.classList.remove('fit-open');
+  try{ refreshGlobalAvatars(); }catch(e){}
+  try{ syncVehicleVisual(); }catch(e){}
+  try{ if(G.mode === 'interior'){ icam.init = false; } else { chase.init = false; } }catch(e){}
+  try{ if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); }catch(e){}
+}
+function fitStageFrame(dt, t){
+  const fs = fitS; if(!fs.active) return;
+  const W_ = window.innerWidth || 390, H_ = window.innerHeight || 844;
+  let scene, camera;
+  const cr = charG.userData.refs, a3 = cr && cr.avatar3d;
+  if(fs.source === 'interior' && I.active){
+    scene = I.active.scene; camera = camInt;
+    charG.position.set(fs.ax, fs.avatarY, fs.az);
+    charG.rotation.y = fs.yawBase + fs.rotY;
+    if(a3 && a3.g !== fs.gender) AV3.setGender(a3, fs.gender);
+    updateCharAvatar(dt, t, false, false);
+    charG.visible = fs.show3d;
+    I.update(dt, t);
+    renderer.toneMappingExposure = 0.98;
+  } else {
+    scene = worldScene; camera = cam;
+    charG.position.set(fs.ax, fs.avatarY, fs.az);
+    charG.rotation.y = fs.yawBase + fs.rotY;
+    if(a3 && a3.g !== fs.gender) AV3.setGender(a3, fs.gender);
+    updateCharAvatar(dt, t, false, false);
+    charG.visible = fs.show3d;
+    W.update(dt, t, camera.position);
+    if(SR.MP && SR.MP.update) SR.MP.update(dt, t);
+    renderer.toneMappingExposure = W.exposure ? W.exposure() : 1.02;
+  }
+  const visibleH = FIT_AVH / FIT_FRAC;
+  const dist = fs.D;
+  const fov = 2 * Math.atan(visibleH / 2 / dist) * 180 / Math.PI;
+  const fx = Math.sin(fs.yawBase), fz = Math.cos(fs.yawBase);
+  const camX = fs.ax + fx * dist, camZ = fs.az + fz * dist;
+  const lookY = fs.avatarY + 0.30 * visibleH;
+  const asp = W_ / H_;
+  const halfW = dist * Math.tan(fov * Math.PI / 360) * asp;
+  const s = (0.5 - FIT_CX) * 2 * halfW;
+  camera.position.set(camX, lookY, camZ);
+  camera.fov = fov; camera.aspect = asp;
+  camera.updateProjectionMatrix();
+  camera.lookAt(fs.ax + fz * s, lookY, fs.az - fx * s);
+  camera.updateMatrixWorld();
+  fs.cam = camera;
+  renderer.render(scene, camera);
+}
+function fitStageDump(){
+  const fs = fitS;
+  const a3 = charG.userData.refs && charG.userData.refs.avatar3d;
+  let tris = 0; if(a3 && a3.mesh){ a3.mesh.traverse(o=>{ if(o.isMesh && o.geometry){ const gm = o.geometry; tris += gm.index ? Math.floor(gm.index.count/3) : Math.floor((gm.attributes.position ? gm.attributes.position.count : 0)/3); } }); }
+  const d = { active:fs.active, source:fs.source, gender:fs.gender, show3d:fs.show3d, rotY:+fs.rotY.toFixed(3), D:fs.D, ctx:fs.ctx, mode:G.mode,
+    charVisible:!!charG.visible, charParent:(charG.parent === worldScene) ? 'world' : 'interior',
+    char3d: a3 ? { ready:!!a3.ready, g:a3.g, visible:!!a3.group.visible, hostVisible:!!charG.visible, tris:tris } : null,
+    sceneKey: (fs.source === 'interior' && I.active) ? (I.active.key || '') : 'world', floor: (I.active && I.active.floor) || '', floorLabel: (I.active && I.active.type === 'dept' && D.floors[I.active.floor]) ? D.floors[I.active.floor].label : '' };
+  if(fs.active && fs.cam){
+    const cam = fs.cam, w = window.innerWidth || 390, h = window.innerHeight || 844;
+    const ry = fs.yawBase + fs.rotY, fx = Math.sin(ry), fz = Math.cos(ry), rx = fz, rz = -fx, hw = 0.30;
+    const v = new THREE.Vector3(); const pts = [];
+    for(const sx of [-1, 1]) for(const yy of [fs.avatarY, fs.avatarY + FIT_AVH]) for(const sz of [-1, 1]){
+      v.set(fs.ax + rx*hw*sx + fx*0.1*sz, yy, fs.az + rz*hw*sx + fz*0.1*sz).project(cam);
+      pts.push([(v.x*0.5+0.5)*w, (-v.y*0.5+0.5)*h]);
+    }
+    let minX=1e9, minY=1e9, maxX=-1e9, maxY=-1e9;
+    for(const p of pts){ if(p[0]<minX) minX=p[0]; if(p[0]>maxX) maxX=p[0]; if(p[1]<minY) minY=p[1]; if(p[1]>maxY) maxY=p[1]; }
+    d.rect = { x:+minX.toFixed(1), y:+minY.toFixed(1), w:+(maxX-minX).toFixed(1), h:+(maxY-minY).toFixed(1), r:+maxX.toFixed(1), b:+maxY.toFixed(1) };
+    v.set(fs.ax, fs.avatarY + 1.62, fs.az).project(cam);
+    d.head = { x:+((v.x*0.5+0.5)*w).toFixed(1), y:+((-v.y*0.5+0.5)*h).toFixed(1) };
+    d.camPos = [+cam.position.x.toFixed(2), +cam.position.y.toFixed(2), +cam.position.z.toFixed(2)];
+    d.fov = +cam.fov.toFixed(1);
+  }
+  return d;
+}
+SR.FitStage = { open:fitStageOpen, close:fitStageClose, setPreview:fitStageSetPreview, setRot:fitStageSetRot, isOpen:()=>fitS.active, dump:fitStageDump, ctx:()=>fitS.ctx };
+
 /* ============ 시트 클릭 위임 ============ */
 function setupUI(){
   // 시작
@@ -7579,11 +7705,13 @@ function setupUI(){
   if($('moodChip')) $('moodChip').addEventListener('click', ()=>{ SR.Audio.unlock(); cycleMood(); });
   if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openSettings(); });
   if($('bDating')) $('bDating').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); if(SR.Dating) SR.Dating.open(); });   // 💘 v31 로테이션 소개팅
-  // 👗 v38 — ☰ 메뉴 → 아바타 옷장 (평소 플레이 중에도 성별 전환 · 코디 구매/착용 · 거리/실내 즉시 반영)
+  // 👗 v42 — ☰ 메뉴 → 아바타 옷장 = 실시간 3D 라이브 피팅룸 (서울 거리/실내 배경 + 3D 아바타 · 드래그 회전)
   if($('bWardrobe')) $('bWardrobe').addEventListener('click', ()=>{
     SR.Audio.unlock(); closeMenuSheet();
     if(G.mode === 'drive'){ G.speed = 0; G.alt = 0; G.vSpeed = 0; }
-    if(SR.Dating && SR.Dating.openWardrobe && !(SR.Dating.isOpen && SR.Dating.isOpen())) SR.Dating.openWardrobe('game');
+    if(!G.started) return;
+    if(window.SR && SR.Fit) SR.Fit.open('game');
+    else if(SR.Dating && SR.Dating.openWardrobe && !(SR.Dating.isOpen && SR.Dating.isOpen())) SR.Dating.openWardrobe('game');
   });
   // 📄 개인정보처리방침 · 데이터 삭제 안내 인앱 모달
   if($('privacyClose')) $('privacyClose').addEventListener('click', closePrivacyModal);
@@ -8554,6 +8682,9 @@ function frame(ms){
   // 🎵 BGM: 도시 주행 = 로파이 시티팝 / 오락실 미니게임 = 칩튠 (타이틀은 끔)
   const mgOpen = !!(window.SR && SR.MG && SR.MG.isOpen && SR.MG.isOpen());
   SR.Audio.setBgm(G.mode === 'title' ? 'none' : (mgOpen ? 'arcade' : 'city'));
+
+  // 👗 v42 — 실시간 3D 라이브 피팅룸 무대 (게임 일시정지 · 왼쪽 44% 실시간 3D 아바타 · 드래그 360° 회전)
+  if(fitS.active){ fitStageFrame(dt, t); return; }
 
   // 타이틀 화면
   if(G.mode === 'title'){
