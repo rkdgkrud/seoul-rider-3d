@@ -331,6 +331,7 @@ function loadState(){
       TL.monthGross = Math.max(0, Math.round(Number(tl.monthGross) || 0));
       TL.unpaidNhi = Math.max(0, Math.round(Number(tl.unpaidNhi) || 0));
       TL.unpaidTax = Math.max(0, Math.round(Number(tl.unpaidTax) || 0));
+      TL.unpaidProp = Math.max(0, Math.round(Number(tl.unpaidProp) || 0));
       TL.totalRefunded = Math.max(0, Math.round(Number(tl.totalRefunded) || 0));
       TL.totalTaxPaid = Math.max(0, Math.round(Number(tl.totalTaxPaid) || 0));
       if(tl.nextNhiDay != null && isFinite(Number(tl.nextNhiDay)) && Number(tl.nextNhiDay) > 0) TL.nextNhiDay = Math.round(Number(tl.nextNhiDay));
@@ -344,6 +345,20 @@ function loadState(){
     if(!(TL.nextTaxDay > 0)) TL.nextTaxDay = G.day + D.taxLife.incomeTax.cycleDays;
     while(TL.nextTaxDay <= G.day) TL.nextTaxDay += D.taxLife.incomeTax.cycleDays;
     G.taxLife = TL;
+  }
+  // 🏠 v32 보유세(재산세) (sr3d.propertyTax v1) — 구세이브(없음)는 현재 day 기준 첫 납부일(소급 0)
+  {
+    const pt = S.get('propertyTax', null);
+    const PT = propertyTaxDefaults();
+    if(pt && typeof pt === 'object'){
+      if(pt.nextDueDay != null && isFinite(Number(pt.nextDueDay)) && Number(pt.nextDueDay) > 0) PT.nextDueDay = Math.round(Number(pt.nextDueDay));
+      PT.lastPaid = Math.max(0, Math.round(Number(pt.lastPaid) || 0));
+      PT.totalPaid = Math.max(0, Math.round(Number(pt.totalPaid) || 0));
+    }
+    // 과거 납부일은 미래로 보정(소급 청구 없음) — 구세이브·날짜 점프로 지난 납부일이 남아 있으면 다음 주기로 넘긴다
+    if(!(PT.nextDueDay > 0)) PT.nextDueDay = G.day + D.propertyTax.cycleDays;
+    while(PT.nextDueDay <= G.day) PT.nextDueDay += D.propertyTax.cycleDays;
+    G.propertyTax = PT;
   }
   // 🏦 v23 파킹통장·적금 (sr3d.savings v1)
   {
@@ -479,7 +494,13 @@ function saveProfile(){
     const TL = G.taxLife;
     S.set('taxlife', {v:1, withheldYtd:Math.round(TL.withheldYtd || 0), grossYtd:Math.round(TL.grossYtd || 0), monthGross:Math.round(TL.monthGross || 0),
       nextNhiDay:Math.round(TL.nextNhiDay || 0), nextTaxDay:Math.round(TL.nextTaxDay || 0), unpaidNhi:Math.round(TL.unpaidNhi || 0), unpaidTax:Math.round(TL.unpaidTax || 0),
+      unpaidProp:Math.round(TL.unpaidProp || 0),
       totalRefunded:Math.round(TL.totalRefunded || 0), totalTaxPaid:Math.round(TL.totalTaxPaid || 0)});
+  }
+  // 🏠 v32 보유세(재산세) 저장 (sr3d.propertyTax v1)
+  if(G.propertyTax){
+    const PT = G.propertyTax;
+    S.set('propertyTax', {v:1, nextDueDay:Math.round(PT.nextDueDay || 0), lastPaid:Math.round(PT.lastPaid || 0), totalPaid:Math.round(PT.totalPaid || 0)});
   }
   // 📰 v17 속보 시장 상태 저장
   if(G.market){
@@ -2104,6 +2125,7 @@ function savingsHtml(){
   h += cardHtml();                                 // 💳 v25 신용카드 & 할부 (신용·마통 아래)
   h += autoLoanHtml();                             // 🚗 v26 차량 할부 현황 (신용카드 아래 · 중도 완납)
   h += taxLifeHtml();                              // 🧾 v28 세금·건강보험 현황 (차량 할부 아래)
+  h += propertyTaxHtml();                          // 🏠 v32 보유세 안내 & 예상액 (세금·건강보험 아래)
   h += mortgageHtml();                             // 🏠 v29 주택담보대출 현황 (세금·건강보험 아래)
   h += homeMarketHtml();                           // 🏠 v30 보유 부동산 평가 (시세 변동·평가손익·양도세)
   return h;
@@ -2650,7 +2672,7 @@ function taxLifeDefaults(){
   const day = (typeof G.day === 'number' && isFinite(G.day)) ? G.day : 0;
   return {v:1, withheldYtd:0, grossYtd:0, monthGross:0,
     nextNhiDay:day + D.taxLife.nhi.cycleDays, nextTaxDay:day + D.taxLife.incomeTax.cycleDays,
-    unpaidNhi:0, unpaidTax:0, totalRefunded:0, totalTaxPaid:0};
+    unpaidNhi:0, unpaidTax:0, unpaidProp:0, totalRefunded:0, totalTaxPaid:0};
 }
 function taxOf(){ return G.taxLife || (G.taxLife = taxLifeDefaults()); }
 function taxWithhold(basePay){ return r100(Math.max(0, Number(basePay) || 0) * D.taxLife.withholdRate); }   // 3.3% · round100
@@ -2677,7 +2699,7 @@ function incomeTaxPreview(){                      // 예상 종합소득세 정�
   return {taxable:taxable, gross:gross, withheld:withheld, settle:settle, refund:Math.max(0, -settle), due:Math.max(0, settle),
     dueDay:TL.nextTaxDay, dLeft:Math.max(0, (TL.nextTaxDay || 0) - G.day)};
 }
-function unpaidTaxDebt(){ const TL = G.taxLife; return TL ? Math.round((TL.unpaidNhi || 0) + (TL.unpaidTax || 0)) : 0; }
+function unpaidTaxDebt(){ const TL = G.taxLife; return TL ? Math.round((TL.unpaidNhi || 0) + (TL.unpaidTax || 0) + (TL.unpaidProp || 0)) : 0; }
 /* 배달 완료 3.3% 원천징수 — 팁 제외 배달 수수료에서 떼서 기납부 세액으로 누적 (YTD · 이번 달 · 오늘 영수증 today.withheld) */
 function taxWithholdDelivery(feePay){
   const TL = taxOf();
@@ -2738,7 +2760,7 @@ function incomeTaxSettle(newDay){
   out.nextTaxDay = TL.nextTaxDay;
   return out;
 }
-/* 🧾 미납금 납부 — 미납 건강보험 먼저 → 미납 종합소득세 (현금 가능한 만큼 · 순자산 불변: 현금↓ 빚↓) */
+/* 🧾 미납금 납부 — 미납 건강보험 먼저 → 미납 종합소득세 → 미납 재산세 (현금 가능한 만큼 · 순자산 불변: 현금↓ 빚↓) */
 function payUnpaidTax(){
   const TL = G.taxLife; if(!TL) return 0;
   const debt = unpaidTaxDebt();
@@ -2750,8 +2772,9 @@ function payUnpaidTax(){
   const pay = v => { const t = Math.min(v, left); left -= t; return t; };
   const paidNhi = pay(TL.unpaidNhi || 0); TL.unpaidNhi = (TL.unpaidNhi || 0) - paidNhi;
   const paidTax = pay(TL.unpaidTax || 0); TL.unpaidTax = (TL.unpaidTax || 0) - paidTax;
+  const paidProp = pay(TL.unpaidProp || 0); TL.unpaidProp = (TL.unpaidProp || 0) - paidProp;
   const remains = unpaidTaxDebt();
-  toast('🧾 미납금 납부 ' + U.won(amt) + ' <small>건보 ' + U.won(paidNhi) + ' · 종소세 ' + U.won(paidTax) + (remains > 0 ? ' · 남은 미납 ' + U.won(remains) : ' 완납') + '</small>', 'good', 2800);
+  toast('🧾 미납금 납부 ' + U.won(amt) + ' <small>건보 ' + U.won(paidNhi) + ' · 종소세 ' + U.won(paidTax) + ' · 재산세 ' + U.won(paidProp) + (remains > 0 ? ' · 남은 미납 ' + U.won(remains) : ' 완납') + '</small>', 'good', 2800);
   SR.Audio.sfx('cash'); haptic(15);
   saveProfile(); updateHUD(); refreshSavingsSheet();
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
@@ -2781,12 +2804,119 @@ function taxLifeHtml(){
     + '</div>'
     + '<div class="tx-unpaid">' + (unpaid > 0
         ? '<div class="tx-unpaid-top"><span>⚠️ 미납 세금·건보</span><b>' + won(unpaid) + '</b></div>'
-          + '<div class="tx-sub">미납 건강보험 ' + won(TL.unpaidNhi || 0) + ' · 미납 종합소득세 ' + won(TL.unpaidTax || 0) + ' — 다음 고지에 합산되고 순자산에서 빚으로 차감돼요</div>'
-        : '<div class="tx-none">✅ 미납 건강보험·종합소득세 없음</div>')
+          + '<div class="tx-sub">미납 건강보험 ' + won(TL.unpaidNhi || 0) + ' · 미납 종합소득세 ' + won(TL.unpaidTax || 0) + ' · 미납 재산세 ' + won(TL.unpaidProp || 0) + ' — 다음 고지에 합산되고 순자산에서 빚으로 차감돼요</div>'
+        : '<div class="tx-none">✅ 미납 건강보험·종합소득세·재산세 없음</div>')
     + '<button class="tx-pay" type="button" data-tax-pay="all"' + ((unpaid <= 0 || G.cash <= 0) ? ' disabled' : '') + '>'
       + (unpaid <= 0 ? '납부할 미납금 없음' : (G.cash > 0 ? '🧾 미납금 납부 · ' + won(Math.min(G.cash, unpaid)) : '🧾 미납금 납부 불가 — 현금 0원')) + '</button>'
     + '</div>'
     + '<div class="tx-note">배달 완료 때 <b>팁 제외 배달 수수료의 3.3%</b>가 자동 원천징수돼요(소득세 3.0% + 지방소득세 0.3% · 기납부 세액으로 누적). 30일마다 <b>지역가입자 건강보험료</b>가 나가고(현금 부족 시 미납 이월 + 신용 −' + T.nhi.penalty + '), 365일마다 <b>종합소득세</b>를 정산해요 — 산출세액보다 원천징수가 많으면 <b>환급</b> 입금, 적으면 추가 납부(부족 시 미납 이월 + 신용 −' + T.incomeTax.penalty + ').</div>'
+    + '</div>';
+  return h;
+}
+
+/* ============ 🏠 v32 보유세(재산세) 1단계 ============
+   "집을 사면 매년 재산세 고지서가 날아온다 — 자가 소유 주택만, 전세·월세는 0원"
+   과세표준 = 현재 시세 × 공정시장가액비율(1주택 특례 0.45 · 다주택 0.60)
+   본세 = 4구간 누진(6천만↓ 0.10% · 1.5억↓ 0.15% · 3억↓ 0.25% · 초과 0.40%) + 도시지역분 0.14% + 지방교육세(본세 20%)
+   총합 = 본세 + 도시지역분 + 지방교육세 (round100) — 영수증과 차감 금액이 같은 1개 산식 · 365게임일마다 1회 부과 · sr3d.propertyTax v1 */
+function propertyTaxDefaults(){
+  const day = (typeof G.day === 'number' && isFinite(G.day)) ? G.day : 0;
+  return {v:1, nextDueDay:day + D.propertyTax.cycleDays, lastPaid:0, totalPaid:0};
+}
+function propertyTaxOf(){ return G.propertyTax || (G.propertyTax = propertyTaxDefaults()); }
+function propertyTaxOwnedIds(){ return Object.keys(G.housing || {}).filter(id => G.housing[id] && G.housing[id].stage === 'own'); }
+function propertyTaxBase(taxable){                // 재산세 본세 — 간명 4구간 누진(직전 구간 세액 + 초과분 × 세율) · round100
+  const P = D.propertyTax;
+  taxable = Math.max(0, Number(taxable) || 0);
+  if(taxable <= 0) return 0;
+  let base = 0, prev = 0;
+  for(const b of P.brackets){
+    if(taxable <= b.max) return r100(base + (taxable - prev) * b.rate);
+    base += (b.max - prev) * b.rate;
+    prev = b.max;
+  }
+  return r100(base);
+}
+function propertyTaxQuote(homeId){                // 집 1채 보유세 견적 — 전세·월세·미보유 → null (보유세 0원)
+  const rec = G.housing && G.housing[homeId];
+  const hm = D.homes.find(x => x.id === homeId);
+  const P = D.propertyTax;
+  if(!rec || rec.stage !== 'own' || !hm || !hm.stages || !hm.stages.own) return null;
+  const ownCount = propertyTaxOwnedIds().length;
+  const single = ownCount <= 1;                        // 1주택 특례
+  const fairRatio = single ? P.fairRatioSingle : P.fairRatio;
+  const value = homeMarketValue(homeId);               // 과세 기준 = 현재 시세 (v30 시세 연동)
+  const taxable = r100(value * fairRatio);             // 과세표준 = 현재 시세 × 공정시장가액비율
+  const base = propertyTaxBase(taxable);               // 재산세 본세 (4구간 누진)
+  const cityArea = r100(taxable * P.cityAreaRate);     // 도시지역분 0.14%
+  const edu = r100(base * P.eduTaxRate);               // 지방교육세 = 본세 × 20%
+  const total = base + cityArea + edu;                 // 총합 산식 1개 — 영수증·차감 동일 금액(이중 차감 0)
+  return {id:homeId, name:hm.name, ic:hm.ic, value:value, ownCount:ownCount, single:single, fairRatio:fairRatio,
+    taxable:taxable, base:base, cityArea:cityArea, edu:edu, total:total};
+}
+function propertyTaxPreview(){                    // 보유 자가 전체 합산 — 예상 연세액 · 다음 납부 D-N
+  const PT = propertyTaxOf(), P = D.propertyTax;
+  const ids = propertyTaxOwnedIds();
+  const items = ids.map(id => propertyTaxQuote(id)).filter(Boolean);
+  const sum = k => items.reduce((a, q) => a + (q[k] || 0), 0);
+  const single = ids.length <= 1;
+  return {items:items, count:items.length, single:single, fairRatio:(single ? P.fairRatioSingle : P.fairRatio),
+    value:sum('value'), taxable:sum('taxable'), base:sum('base'), cityArea:sum('cityArea'), edu:sum('edu'), total:sum('total'),
+    unpaid:Math.round((G.taxLife && G.taxLife.unpaidProp) || 0),
+    dueDay:PT.nextDueDay, dLeft:Math.max(0, (PT.nextDueDay || 0) - G.day), cycleDays:P.cycleDays,
+    lastPaid:PT.lastPaid || 0, totalPaid:PT.totalPaid || 0};
+}
+/* 🏠 재산세 정산 — settleLedgerDay ⑦ 순서(생활비 → 건보 → 카드 → 차 할부 → 종소세 → 주담대 → 재산세).
+   365게임일마다 1회 부과 · 자가 소유 시에만 과세(전세·월세 0원) · 현금 차감 · 부족 시 unpaidProp 이월(기존 unpaidTaxDebt에 합산 · 신용 −10) */
+function propertyTaxSettle(newDay){
+  const PT = propertyTaxOf(), P = D.propertyTax, TL = taxOf();
+  if(!(newDay >= PT.nextDueDay)) return null;
+  const pv = propertyTaxPreview();
+  const carryFrom = Math.round(TL.unpaidProp || 0);
+  const due = pv.total + carryFrom;
+  const out = {day:newDay, amount:pv.total, taxable:pv.taxable, base:pv.base, cityArea:pv.cityArea, edu:pv.edu,
+    carryFrom:carryFrom, due:due, paid:0, unpaid:0, missed:false, homes:pv.count, single:pv.single, nextDueDay:PT.nextDueDay};
+  if(due > 0){
+    const paid = Math.min(Math.max(0, Math.floor(G.cash)), due);
+    G.cash -= paid;
+    TL.unpaidProp = due - paid;
+    PT.lastPaid = paid; PT.totalPaid = Math.round((PT.totalPaid || 0) + paid);
+    out.paid = paid; out.unpaid = TL.unpaidProp; out.missed = TL.unpaidProp > 0;
+    if(G.started){
+      const brk = '과세표준 ' + U.won(pv.taxable) + ' (시세 ' + U.won(pv.value) + ' × ' + Math.round(pv.fairRatio * 100) + '%' + (pv.single ? ' 1주택 특례' : ' 다주택') + ') · 본세 ' + U.won(pv.base) + ' + 도시지역분 ' + U.won(pv.cityArea) + ' + 지방교육세 ' + U.won(pv.edu);
+      if(out.missed) toast('🏠 <b>재산세 ' + U.won(due) + '</b> 납부 · 현금 부족으로 ' + U.won(TL.unpaidProp) + ' 미납 이월 (신용 −' + P.penalty + ')<br><small>' + brk + '</small>', 'warn', 4400);
+      else { toast('🏠 <b>재산세 ' + U.won(paid) + ' 납부 완료</b><br><small>자동 출금 · ' + brk + '</small>', 'gold', 4400); SR.Audio.sfx('cash'); }
+    }
+  }
+  while(PT.nextDueDay <= newDay) PT.nextDueDay += P.cycleDays;   // 큰 날짜 점프에도 1회만 부과(소급 다회 없음)
+  out.nextDueDay = PT.nextDueDay;
+  return out;
+}
+/* 🏠 보유세 안내 & 예상액 — 예적금 탭 세금 섹션(세금·건강보험 현황 아래) */
+function propertyTaxHtml(){
+  const PT = propertyTaxOf(), P = D.propertyTax, won = U.won, pv = propertyTaxPreview();
+  const night = (G.day + 1 >= PT.nextDueDay);
+  let h = '<div class="tx-card pt-card' + (pv.unpaid > 0 ? ' warn' : '') + '">'
+    + '<div class="tx-top"><span class="tx-ic">🏠</span><b>보유세 안내 & 예상액 — 재산세</b></div>';
+  if(!pv.count){
+    h += '<div class="tx-row"><span>🏠 예상 연세액 (자가 없음)</span><b>₩0</b></div>'
+      + '<div class="tx-sub">보유 중인 자가 없어요 — <b>전세·월세는 보유세 0원</b>. 자가를 매수하면 매년 1회(365일) 재산세가 부과돼요.</div>'
+      + '<div class="tx-sub">공정시장가액비율 · 1주택 특례 ' + Math.round(P.fairRatioSingle * 100) + '% / 다주택 ' + Math.round(P.fairRatio * 100) + '% · 세율 0.10~0.40% 누진 · 다음 납부일 Day ' + PT.nextDueDay + ' (D-' + pv.dLeft + ')</div>';
+  } else {
+    h += '<div class="tx-row"><span>🏠 예상 연세액 (' + (pv.single ? '1주택 특례 ' + Math.round(P.fairRatioSingle * 100) + '%' : '다주택 ' + Math.round(P.fairRatio * 100) + '%') + ')</span><b>' + won(pv.total) + '</b></div>'
+      + '<div class="tx-sub">납부일 Day ' + PT.nextDueDay + ' (D-' + pv.dLeft + ') · ' + P.cycleDays + '일마다(연 1회) · 자가 ' + pv.count + '채' + (pv.unpaid > 0 ? ' · 미납 이월 ' + won(pv.unpaid) : '') + '</div>'
+      + '<div class="tx-rows">'
+        + '<div class="tx-row"><span>과세표준 (시세 ' + won(pv.value) + ' × ' + Math.round(pv.fairRatio * 100) + '%)</span><b>' + won(pv.taxable) + '</b></div>'
+        + '<div class="tx-row"><span>재산세 본세 (0.10~0.40% 누진)</span><b>' + won(pv.base) + '</b></div>'
+        + '<div class="tx-row"><span>도시지역분 0.14%</span><b>' + won(pv.cityArea) + '</b></div>'
+        + '<div class="tx-row"><span>지방교육세 (본세 20%)</span><b>' + won(pv.edu) + '</b></div>'
+      + '</div>';
+    for(const q of pv.items){
+      h += '<div class="pt-item"><span>' + q.ic + ' ' + q.name + ' <small>과표 ' + won(q.taxable) + '</small></span><b>' + won(q.total) + '</b></div>';
+    }
+    if(night) h += '<div class="tx-warn">⏰ 오늘 자정 정산 때 재산세 ' + won(pv.total + pv.unpaid) + '도 자동 출금돼요 (주담대 다음 ⑦ 순서)</div>';
+  }
+  h += '<div class="tx-note">자가 소유 주택에만 과세(<b>전세·월세 0원</b>). 과세표준 = 현재 시세 × <b>공정시장가액비율 0.60</b>(1주택 특례 0.45) · 세율 6천만↓ 0.10% / 1.5억↓ 0.15% / 3억↓ 0.25% / 초과 0.40% 누진 + <b>도시지역분 0.14%</b> + <b>지방교육세</b>(본세 20%)를 합친 총액 1회만 차감해요(이중 차감 0). 365게임일마다 1회 · 현금 부족 시 미납 이월 + 신용 −' + P.penalty + '.</div>'
     + '</div>';
   return h;
 }
@@ -4260,7 +4390,10 @@ function settleLedgerDay(newDay){
   const mortMiss = !!(mortRes && mortRes.missed);
   const mortAuction = !!(mortRes && mortRes.auction);
   const mortInt = mortRes ? (mortRes.interest || 0) : 0;   // 이 회차 이자 = 정산 당일 비용(rec.cost) · 원금은 빚 깊기(비용 아님 · rec.loan.p 감소)
-  // 💳 v24/v25/v26/v28 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 건강보험 미납 −10 · 종합소득세 미납 −15 · 무연체·무마통 정상 정산 +2 (상한 850)
+  // 🏠 v32 재산세 — ⑦ 순서(생활비 → 건보 → 카드 → 차 할부 → 종소세 → 주담대 다음 · 365게임일 주기 · 자가 소유 시에만 과세 · 부족 시 unpaidProp 이월 + 신용 −10)
+  const propRes = propertyTaxSettle(newDay);
+  const propMiss = !!(propRes && propRes.missed);
+  // 💳 v24/v25/v26/v28 신용점수 정산 — 현금 부족 연체 −15 · 카드 연체 −20(미납 이월) · 차 할부 연체 −25 · 건강보험 미납 −10 · 종합소득세 미납 −15 · 재산세 미납 −10 · 무연체·무마통 정상 정산 +2 (상한 850)
   let creditDelta = 0; const why = [];
   if(shortfall > 0){
     CR.delinquencies = (CR.delinquencies || 0) + 1;
@@ -4292,7 +4425,12 @@ function settleLedgerDay(newDay){
     creditDelta += creditAddScore(-D.mortgage.penalty);
     why.push('mortgageDelinq');
   }
-  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && !mortMiss && CR.overdraft === 0){
+  if(propMiss){
+    CR.delinquencies = (CR.delinquencies || 0) + 1;
+    creditDelta += creditAddScore(-D.propertyTax.penalty);
+    why.push('propDelinq');
+  }
+  if(shortfall === 0 && !cardDelinq && !autoMiss && !nhiMiss && !taxMiss && !mortMiss && !propMiss && CR.overdraft === 0){
     if(CR.score < D.credit.recoverCap){
       const d = creditAddScore(Math.min(D.credit.delta.cleanDay, D.credit.recoverCap - CR.score));
       creditDelta += d;
@@ -4301,7 +4439,7 @@ function settleLedgerDay(newDay){
   }
   // 💳 v25 무연체 신용 회복 루틴 — newDay에 연체가 없으면 cleanStreakDays++, 30일 달성 시 0으로 리셋 + 신용 +10 (상한 850 · 절대 클램프 1000)
   let cardCleanBonus = 0;
-  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss || mortMiss){
+  if(shortfall > 0 || cardDelinq || autoMiss || nhiMiss || taxMiss || mortMiss || propMiss){
     CD.cleanStreakDays = 0;
   } else {
     CD.cleanStreakDays = (CD.cleanStreakDays || 0) + 1;
@@ -4342,6 +4480,9 @@ function settleLedgerDay(newDay){
     mortgageAuction:mortAuction, mortgageAuctionAmt:(mortRes ? (mortRes.auctionAmt || 0) : 0), mortgageAuctionCash:(mortRes ? (mortRes.auctionCash || 0) : 0),
     mortgageAuctionHome:(mortRes ? (mortRes.auctionHome || '') : ''), mortgageAuctionShort:(mortRes ? (mortRes.auctionShort || 0) : 0),
     mortgageLeft:(mortRes ? (mortRes.left || 0) : 0), mortgageHome:(mortRes ? (mortRes.homeName || '') : ''), mortgageCompleted:!!(mortRes && mortRes.completed),
+    propertyTaxDue:(propRes ? propRes.due : 0), propertyTaxAmount:(propRes ? propRes.amount : 0), propertyTaxPaid:(propRes ? propRes.paid : 0),
+    propertyTaxUnpaid:(propRes ? propRes.unpaid : 0), propertyTaxMiss:propMiss, propertyTaxHomes:(propRes ? propRes.homes : 0),
+    propertyTaxTaxable:(propRes ? propRes.taxable : 0), propertyTaxBase:(propRes ? propRes.base : 0), propertyTaxCity:(propRes ? propRes.cityArea : 0), propertyTaxEdu:(propRes ? propRes.edu : 0),
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -4384,8 +4525,9 @@ function ledgerSettleToast(rec){
   if((rec.mortgageDue || 0) > 0) s += '<br><small>🏠 주담대 원리금 ' + U.won(rec.mortgageDue) + ' → 자동 출금 ' + U.won(rec.mortgagePaid || 0) + ' (원금 ' + U.won(rec.mortgagePrincipal || 0) + ' + 이자 ' + U.won(rec.mortgageInterest || 0) + ')' + (rec.mortgageMiss ? ' · 연체 ' + (rec.mortgageMissCount || 0) + '/' + D.mortgage.auctionMiss + ' (신용 −' + D.mortgage.penalty + ')' : ((rec.mortgageLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(rec.mortgageLeft) : ' 완납')) + '</small>';
   if(rec.mortgageAuction) s += '<br><small>🏠🔨 주담대 ' + D.mortgage.auctionMiss + '회 연체 — 경매 ' + U.won(rec.mortgageAuctionAmt || 0) + ' (시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 대출 상환 후 차액 ' + U.won(rec.mortgageAuctionCash || 0) + ' 지급 · ' + (rec.mortgageAuctionHome || '') + ' 상실</small>';
   if((rec.capTax || 0) > 0) s += '<br><small>🏠 양도소득세 ' + U.won(rec.capTax) + ' (매도 정산에서 차감 · 간이 22%)</small>';
+  if((rec.propertyTaxDue || 0) > 0) s += '<br><small>🏠 재산세 ' + U.won(rec.propertyTaxDue) + ' → 자동 출금 ' + U.won(rec.propertyTaxPaid || 0) + ((rec.propertyTaxUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.propertyTaxUnpaid) + ' 이월 · 신용 −' + D.propertyTax.penalty : ' 완납') + (rec.propertyTaxHomes ? ' · 자가 ' + rec.propertyTaxHomes + '채 과세표준 ' + U.won(rec.propertyTaxTaxable || 0) : '') + '</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
-    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체'}[k] || k)).join(' · ') : '') + '</small>';
+    + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납'}[k] || k)).join(' · ') : '') + '</small>';
   return s;
 }
 /* 배달 1건 완료 → 오늘 매출 항목별 누적 (total = 매출 합계) */
@@ -4614,7 +4756,17 @@ function openLedger(){
       + '<div class="lg-ct-sub">납부일 Day ' + TLl.nextTaxDay + ' (D-' + dT + ') · ' + D.taxLife.incomeTax.cycleDays + '일마다(연 1회) · 산출세액 ' + U.won(pvT.gross) + ' (과세표준 ' + U.won(pvT.taxable) + ' × 6%/15%) − 기납부 원천징수 3.3% ' + U.won(pvT.withheld) + '</div>'
       + (tTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 종합소득세 정산 (' + (pvT.settle < 0 ? '환급 +' + U.won(pvT.refund) : '추가 납부 ' + U.won(pvT.due)) + ') 들어와요</div>' : '')
       + '</div>';
-    if(unpaidTaxDebt() > 0) h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>⚠️ 미납 세금·건보</span><b>' + U.won(unpaidTaxDebt()) + '</b></div><div class="lg-ct-sub">미납 건강보험 ' + U.won(TLl.unpaidNhi || 0) + ' · 미납 종합소득세 ' + U.won(TLl.unpaidTax || 0) + ' — 예적금 탭 세금·건강보험 현황에서 납부</div></div>';
+    // 🏠 v32 재산세 (연 1회) — 다음 납부 D-N · 예상 연세액 · 공시비율/1주택 특례
+    {
+      const PTl = propertyTaxOf(), pvp = propertyTaxPreview(), dP = pvp.dLeft, pTonight = (G.day + 1 >= PTl.nextDueDay);
+      h += '<div class="lg-tx"><div class="lg-ct-top"><span>🏠 재산세 (연 1회)</span><b>' + U.won(pvp.total + pvp.unpaid) + '</b></div>'
+        + '<div class="lg-ct-sub">납부일 Day ' + PTl.nextDueDay + ' (D-' + dP + ') · ' + D.propertyTax.cycleDays + '일마다(연 1회) · '
+        + (pvp.count ? '자가 ' + pvp.count + '채 시세 ' + U.won(pvp.value) + ' × 공정시장가액비율 ' + Math.round(pvp.fairRatio * 100) + '%' + (pvp.single ? ' (1주택 특례)' : ' (다주택)') + ' = 과세표준 ' + U.won(pvp.taxable) + ' · 본세 ' + U.won(pvp.base) + ' + 도시지역분 ' + U.won(pvp.cityArea) + ' + 지방교육세 ' + U.won(pvp.edu) : '자가 없음 — 보유세 0원 (전세·월세는 0원)')
+        + (pvp.unpaid > 0 ? ' · 미납 이월 ' + U.won(pvp.unpaid) : '') + '</div>'
+        + (pTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 재산세 ' + U.won(pvp.total + pvp.unpaid) + '도 자동 출금' + (pvp.count ? ' (주담대 다음 ⑦ 순서)' : '') + '</div>' : '')
+        + '</div>';
+    }
+    if(unpaidTaxDebt() > 0) h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>⚠️ 미납 세금·건보</span><b>' + U.won(unpaidTaxDebt()) + '</b></div><div class="lg-ct-sub">미납 건강보험 ' + U.won(TLl.unpaidNhi || 0) + ' · 미납 종합소득세 ' + U.won(TLl.unpaidTax || 0) + ' · 미납 재산세 ' + U.won(TLl.unpaidProp || 0) + ' — 예적금 탭 세금·건강보험 현황에서 납부</div></div>';
   }
   h += '<div class="lg-cashdue"><span>정산 때 현금으로 나갈 돈</span><b>' + U.won(tot.cashDue) + '</b></div>';
   h += '<div class="lg-net' + (tot.net < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(tot.net) + '</b></div>';
@@ -4695,7 +4847,7 @@ function openLedger(){
       + ((last.cardBill || 0) > 0 ? row('💳 카드 청구서 (자동 출금)', U.won(last.cardPaid || 0) + ((last.cardUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.cardUnpaid) : ' 완납'), 'sub') : '')
       + ((last.autoLoanDue || 0) > 0 ? row('🚗 차 할부 (자동 출금)', U.won(last.autoLoanPaid || 0) + (last.autoLoanMiss ? ' · 연체 ' + (last.autoLoanMissCount || 0) + '/' + D.vehicleLoan.repoMiss : ((last.autoLoanLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.autoLoanLeft) : ' 완납')), 'sub') : '')
       + (last.autoLoanRepo ? row('🚗 차 할부 차량 압류·회수', '연체 ' + D.vehicleLoan.repoMiss + '회 · 스쿠터 복귀', 'minus sub') : '')
-      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
+      + ((last.creditDelta || last.creditWhy) ? row('💳 신용점수 변동', (last.creditDelta > 0 ? '+' : last.creditDelta < 0 ? '−' : '±') + Math.abs(last.creditDelta || 0) + ' → ' + (last.creditScore != null ? last.creditScore + '점' : '—') + (last.creditWhy ? ' (' + last.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납'}[k] || k)).join(' · ') + ')' : ''), 'sub') : '')
       + ((last.eventPay || 0) > 0 ? row('🎭 현실 이벤트 지출', U.won(last.eventPay), 'sub') : '')
       + ((last.insurance || 0) > 0 ? row('🛡️ 보험료', U.won(last.insurance), 'sub') : '')
       + ((last.carTax || 0) > 0 ? row('🚗 자동차세', U.won(last.carTax), 'sub') : '')
@@ -4706,13 +4858,15 @@ function openLedger(){
       + ((last.mortgageDue || 0) > 0 ? row('🏠 주담대 원리금 (자동 출금)', U.won(last.mortgagePaid || 0) + (last.mortgageMiss ? ' · 연체 ' + (last.mortgageMissCount || 0) + '/' + D.mortgage.auctionMiss : ((last.mortgageLeft || 0) > 0 ? '' : ' 완납')), 'sub') : '')
       + ((last.mortgageDue || 0) > 0 ? '<div class="lg-hnote">원금 ' + U.won(last.mortgagePrincipal || 0) + ' + 이자 ' + U.won(last.mortgageInterest || 0) + ' (이자만 그날 비용 · 원금은 대출 잔액 차감)' + ((last.mortgageLeft || 0) > 0 ? ' · 남은 잔액 ' + U.won(last.mortgageLeft) : ' · 대출 완납') + '</div>' : '')
       + (last.mortgageAuction ? row('🏠 주담대 경매 (강제 매각)', '경매 ' + U.won(last.mortgageAuctionAmt || 0) + ' · 차액 ' + U.won(last.mortgageAuctionCash || 0) + ' · ' + (last.mortgageAuctionHome || ''), 'minus sub') : '')
+      + ((last.propertyTaxDue || 0) > 0 ? row('🏠 재산세 (연 1회 자동 출금)', U.won(last.propertyTaxPaid || 0) + ((last.propertyTaxUnpaid || 0) > 0 ? ' · 미납 이월 ' + U.won(last.propertyTaxUnpaid) : ' 완납') + (last.propertyTaxHomes ? ' · 자가 ' + last.propertyTaxHomes + '채' : ''), 'sub') : '')
+      + ((last.propertyTaxDue || 0) > 0 && (last.propertyTaxAmount || 0) > 0 ? '<div class="lg-hnote">' + (last.propertyTaxHomes ? '자가 ' + last.propertyTaxHomes + '채 · ' : '') + '과세표준 ' + U.won(last.propertyTaxTaxable || 0) + ' · 본세 ' + U.won(last.propertyTaxBase || 0) + ' + 도시지역분 ' + U.won(last.propertyTaxCity || 0) + ' + 지방교육세 ' + U.won(last.propertyTaxEdu || 0) + ' = ' + U.won(last.propertyTaxAmount || 0) + ' (총액 1회 차감 · 이중 차감 0)</div>' : '')
       + ((last.prepaid || 0) > 0 ? row('이미 결제한 선불 (차감 제외)', '−' + U.won(last.prepaid), 'sub') : '')
       + '<div class="lg-net' + ((last.net || 0) < 0 ? ' neg' : '') + '"><span>진짜 순수익</span><b>' + wonS(last.net || 0) + '</b></div>'
       + ((last.shortfall || 0) > 0 ? row('현금 부족 미납', U.won(last.shortfall), 'minus sub') : '')
       + '<div class="lg-line">' + (last.line || '') + '</div>'
       + '</div>';
   }
-  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요.</div>';
+  h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요. 🏠 보유세(재산세)는 자가 소유 주택만 ' + D.propertyTax.cycleDays + '일마다(연 1회) 부과되고(전세·월세는 0원), 과세표준 = 현재 시세 × 공정시장가액비율 ' + Math.round(D.propertyTax.fairRatio * 100) + '%(1주택 특례 ' + Math.round(D.propertyTax.fairRatioSingle * 100) + '%) · 누진 0.10~0.40% + 도시지역분 0.14% + 지방교육세(본세 20%)를 합친 총액 1회만 차감돼요(부족 시 미납 이월 + 신용 −' + D.propertyTax.penalty + ').</div>';
   openSheet('🧾 현실 가계부', h, 'ledger');
 }
 
@@ -6953,6 +7107,7 @@ function boot(){
     autoLoanDefaults:autoLoanDefaults, autoLoanEligible:autoLoanEligible, autoLoanApr:autoLoanApr, autoLoanMonthly:autoLoanMonthly, autoLoanSchedule:autoLoanSchedule, autoLoanQuote:autoLoanQuote, autoLoanDueParts:autoLoanDueParts, autoLoanNextDue:autoLoanNextDue, autoLoanRemainingInterest:autoLoanRemainingInterest, autoLoanInfo:autoLoanInfo, buyVehicleLoan:buyVehicleLoan, autoLoanSettle:autoLoanSettle, autoLoanRepossess:autoLoanRepossess, autoLoanPrepayAll:autoLoanPrepayAll, autoLoanHtml:autoLoanHtml,
     carLifeDefaults:carLifeDefaults, carEligible:carEligible, carOwnedEligible:carOwnedEligible, carMonthsOwned:carMonthsOwned, carValueOn:carValueOn, carValue:carValue, carDepPct:carDepPct, vehicleValue:vehicleValue, carTaxDue:carTaxDue, vehicleInsTopId:vehicleInsTopId, vehicleInsDaily:vehicleInsDaily, carAcquire:carAcquire, carRelease:carRelease, resaleQuote:resaleQuote, resaleHtml:resaleHtml, sellVehicle:sellVehicle,
     taxLifeDefaults:taxLifeDefaults, taxOf:taxOf, taxWithhold:taxWithhold, taxNetAssets:taxNetAssets, nhiAmount:nhiAmount, nhiPreview:nhiPreview, incomeTaxGross:incomeTaxGross, incomeTaxPreview:incomeTaxPreview, unpaidTaxDebt:unpaidTaxDebt, taxWithholdDelivery:taxWithholdDelivery, nhiSettle:nhiSettle, incomeTaxSettle:incomeTaxSettle, payUnpaidTax:payUnpaidTax, taxLifeHtml:taxLifeHtml,
+    propertyTaxDefaults:propertyTaxDefaults, propertyTaxOf:propertyTaxOf, propertyTaxOwnedIds:propertyTaxOwnedIds, propertyTaxBase:propertyTaxBase, propertyTaxQuote:propertyTaxQuote, propertyTaxPreview:propertyTaxPreview, propertyTaxSettle:propertyTaxSettle, propertyTaxHtml:propertyTaxHtml,
     mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
     homeMarketDefaults:homeMarketDefaults, homeMarketEligible:homeMarketEligible, homeMarketIndex:homeMarketIndex, homeMarketValue:homeMarketValue, homeBoughtPrice:homeBoughtPrice, homeMarketDelta:homeMarketDelta, homeMarketBias:homeMarketBias, homeMarketTick:homeMarketTick, homeSaleQuote:homeSaleQuote, homeMarketHtml:homeMarketHtml, homeCardMarketHtml:homeCardMarketHtml, homeMarketChgText:homeMarketChgText,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
