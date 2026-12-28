@@ -201,6 +201,7 @@ const D = SR.DATA = {
       {id:'oil_calm',      icon:'⛽', tone:'up',   dur:10, head:'유가 안정 — 원유 공급 확대',             impact:{rider:0.04, myeongdong:0.015}, world:{fuelMul:0.90}},
       {id:'rate_hold',     icon:'🏦', tone:'up',   dur:12, head:'기준금리 동결',                         impact:{hanbit:0.02, seongsu:0.03, rudolph:0.03, hangang:0.02}, world:{loanRateAdd:0}},
       {id:'rate_hike',     icon:'🏦', tone:'down', dur:12, head:'기준금리 깜짝 인상',                     impact:{hanbit:0.03, seongsu:-0.04, rudolph:-0.05, hangang:-0.03}, world:{loanRateAdd:0.005}},
+      {id:'rate_cut',      icon:'🏦', tone:'up',   dur:12, head:'기준금리 전격 인하',                     impact:{hanbit:-0.02, seongsu:0.03, rudolph:0.03, hangang:0.03}, world:{loanRateAdd:-0.005}},
       {id:'tourist',       icon:'🧳', tone:'up',   dur:10, head:'명동 관광객 급증 — 주말 유동인구 역대급', impact:{sinsung:0.05, myeongdong:0.03}},
       {id:'seongsu_popup', icon:'🎪', tone:'up',   dur:10, head:'성수 팝업 대박 — MZ 성지 등극',          impact:{seongsu:0.06, sinsung:0.015}},
       {id:'bio_pass',      icon:'🧬', tone:'up',   dur:12, head:'신약 임상 3상 성공',                     impact:{rudolph:0.08}},
@@ -674,7 +675,17 @@ const D = SR.DATA = {
     badTier: 500, badApr: 0.055,     // 신용 500↓ → 연 5.5%
     cycleDays: 30,               // 30게임일(=1개월)마다 이자 자동 출금
     penalty: 10,                 // 이자 출금 현금 부족(연체) → 신용 −10 · delinquencies++
-    repayPreset: 1000000        // 중도 일부 상환 100만 프리셋
+    repayPreset: 1000000,       // 중도 일부 상환 100만 프리셋
+    /* ---- v36 전세자금대출 2단계 (변동금리 · 저금리 대환 · 월세 전환) ----
+       변동금리: 기준금리 속보(newsFx().loanRateAdd — 인상 +0.5%p / 인하 −0.5%p / 동결 0)를 계약 기준금리에 더해 납입일(30게임일)에 반영 · 하한/상한 클램프(하한 3.0% / 상한 6.5%).
+       저금리 대환: 신용 개선(700↑ 3.6% 등) 또는 금리 인하 속보 시 현재 적용 금리보다 낮으면 1회 수수료(잔액 × 0.5% · 100원 반올림 · 최소 0)를 내고 즉시 전환 · 30게임일 쿨다운 · 같거나 높으면 불가. */
+    varFloor: 0.030, varCap: 0.065,   // 변동금리 하한/상한 클램프
+    varAddMax: 0.005,                 // 속보 가산 반영 한도(%p)
+    refiFeeRate: 0.005,               // 대환 1회 수수료 = 잔액 × 0.5% (100원 반올림 · 최소 0)
+    refiCooldownDays: 30,             // 대환 후 재대환까지 30게임일 쿨다운
+    /* ---- v36 월세 전환: 월세 단계가 있는 집(원룸·오피스텔)은 그 월세 단계 조건 그대로, 없는 집(반포·트리마제)은 보증금 convKeepRate만 남기고 전환 차액을 전월세전환율 연 5%로 월세 산정 ---- */
+    convKeepRate: 0.20,               // 월세 단계 없는 집 — 보증금 20% 유지 · 80%를 월세로 전환
+    convAnnualRate: 0.05              // 전월세전환율 연 5% (월세 = round100(전환 보증금 × 5% ÷ 12))
   },
 
   /* ---- v19 현실 세태 랜덤 이벤트 · 멘탈/평판 ---- */
