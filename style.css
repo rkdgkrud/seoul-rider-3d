@@ -1476,6 +1476,12 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .jl-top .jl-badge{flex:0 0 auto;}
 .jl-btn.ghost.urgent, .jl-btn.urgent{color:#fff; background:rgba(255,90,110,.28); border-color:rgba(255,120,120,.75);}
 .jl-btn.urgent small{color:#ffd0c8;}
+/* 🏦 v46 전세대출 연체 — 배지·경고 블록·완납 버튼 (신규 HUD 버튼 0 · 카드 안 인라인 · 44px) */
+.jl-badge.delinq{color:#ffd0c8; background:rgba(255,90,110,.18); border:1px solid rgba(255,120,120,.6);}
+.jl-delinq{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(255,90,110,.12); border:1px solid rgba(255,120,120,.5); font-size:10px; line-height:1.45; color:#ffe0da; word-break:keep-all;}
+.jl-delinq b{color:#ff9d9d; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
+.jg-badge.delinq{color:#ffd0c8; background:rgba(255,90,110,.18); border:1px solid rgba(255,120,120,.6); margin-left:0;}
+.jl-inline.warn{border-color:rgba(255,120,120,.55); background:rgba(255,90,110,.09);}
 .jl-var{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(92,225,230,.08); border:1px solid rgba(92,225,230,.32); font-size:10px; line-height:1.45; color:#cfe0ff; word-break:keep-all;}
 .jl-var b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
 .jl-defer{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(255,209,102,.08); border:1px solid rgba(255,209,102,.34); font-size:10px; line-height:1.45; color:#ffe9b0; word-break:keep-all;}
