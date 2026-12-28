@@ -127,6 +127,38 @@ I.resolve = function(meta, x, z, r){
   x = U.clamp(x, b.x1, b.x2); z = U.clamp(z, b.z1, b.z2);
   return {x:x, z:z, hit:hit};
 };
+/* ===== v51 — 실내 카메라 시선 장애물(camObs) 검사 =====
+   · 높은 구조물(1F 분수대·트리·기둥, 7F 뒷벽 책장, 8F 대형 곰돌이)만 등록 — 낮은 테이블·진열대는 카메라가 위를 지나간다
+   · 캐릭터→카메라 선분이 camObs(원/회전박스 + 여유 0.24m)을 관통하면 막힌 것 → main.js updateInterior 가 가까운 각도부터 돌아(avoid)
+   · 드로우콜·메시 추가 0 (2D 해석 계산만) */
+const CAM_OBS_PAD = 0.24;
+I.CAM_OBS_PAD = CAM_OBS_PAD;
+I.camSegFree = function(meta, x1, z1, x2, z2){
+  const obs = meta.camObs; if(!obs || !obs.length) return true;
+  const vx = x2 - x1, vz = z2 - z1, L2 = vx*vx + vz*vz || 1e-9;
+  for(let i=0;i<obs.length;i++){
+    const o = obs[i];
+    if(o.t === 'b'){
+      const cs = o.cs == null ? Math.cos(o.ry||0) : o.cs, sn = o.sn == null ? Math.sin(o.ry||0) : o.sn;
+      const ax = (x1-o.x)*cs - (z1-o.z)*sn, az = (x1-o.x)*sn + (z1-o.z)*cs;
+      const bx = (x2-o.x)*cs - (z2-o.z)*sn, bz = (x2-o.x)*sn + (z2-o.z)*cs;
+      const hx = o.hx + CAM_OBS_PAD, hz = o.hz + CAM_OBS_PAD, dx = bx - ax, dz = bz - az;
+      let t0 = 0, t1 = 1;
+      for(let a=0; a<2; a++){
+        const p = a ? az : ax, dd = a ? dz : dx, hh = a ? hz : hx;
+        if(Math.abs(dd) < 1e-9){ if(p < -hh || p > hh){ t0 = 2; break; } continue; }
+        let ta = (-hh - p)/dd, tb = (hh - p)/dd; if(ta > tb){ const tt = ta; ta = tb; tb = tt; }
+        if(ta > t0) t0 = ta; if(tb < t1) t1 = tb; if(t0 > t1){ t0 = 2; break; }
+      }
+      if(t0 <= 1) return false;
+    } else {
+      let t = ((o.x-x1)*vx + (o.z-z1)*vz)/L2; t = t < 0 ? 0 : (t > 1 ? 1 : t);
+      const ex = x1 + vx*t - o.x, ez = z1 + vz*t - o.z, rr = o.r + CAM_OBS_PAD;
+      if(ex*ex + ez*ez < rr*rr) return false;
+    }
+  }
+  return true;
+};
 
 /* 공통 방: 바닥·벽·천장·네온 몰딩·조명 */
 function autoMul(c){ const l = (new THREE.Color(c).r + new THREE.Color(c).g + new THREE.Color(c).b) / 3; return l > 0.5 ? 1.04 : (l > 0.25 ? 1.45 : 1.95); }
@@ -165,7 +197,10 @@ function makeRoom(sc, cfg){
   const hemi = new THREE.HemisphereLight(0xffffff, cfg.floor, 0.32); sc.add(hemi);
   const p1 = new THREE.PointLight(cfg.light || 0xffe2b8, 0.85, Math.max(w, d)*1.3, 2); p1.position.set(0, h-0.5, 1.5); sc.add(p1);
   const p2 = new THREE.PointLight(cfg.light || 0xffe2b8, 0.6, Math.max(w, d)*1.2, 2); p2.position.set(-w*0.28, h-0.6, -d*0.28); sc.add(p2);
-  return {w:w, d:d, h:h, amb:amb, hemi:hemi, p1:p1, p2:p2, fm:fm};
+  // v51 — 오른쪽 뒤 구석 보조광(1F 로비·2~5F 의류층만 · cfg.fill3>0 일 때만 생성 → 다른 층 라이트 수 불변 · 드로우콜 0)
+  let p3 = null;
+  if(cfg.fill3){ p3 = new THREE.PointLight(cfg.light || 0xffe2b8, cfg.fill3, Math.max(w, d)*1.2, 2); p3.position.set(w*0.28, h-0.6, -d*0.28); sc.add(p3); }
+  return {w:w, d:d, h:h, amb:amb, hemi:hemi, p1:p1, p2:p2, p3:p3, fm:fm};
 }
 
 /* 엘리베이터 장식 (뒷벽) */
@@ -387,6 +422,8 @@ function glowP(parent, color, x,y,z, s, op){
 function addNpc(sc, meta, x, z, ry, opts){
   const p = SR.Actors.buildPerson(opts || {});
   p.position.set(x, 0, z); p.rotation.y = ry || 0; sc.add(p);
+  // v51 — NPC 배치 감사용 기록(충돌체 겹침·경계 밖 0 검증을 위해 좌표 보존 · 렌더 비용 0)
+  (meta.npcs || (meta.npcs = [])).push({x:x, z:z, ry:ry || 0});
   meta.tickers.push((dt, t)=>{ p.userData.animate(dt, t); });
   return p;
 }
@@ -590,7 +627,10 @@ function buildDeptFloor(fk){
   const sc = new THREE.Scene();
   const isCinema = kind==='cinema';
   const w = isCinema ? 16 : 22, d = isCinema ? 18 : 19, h = isCinema ? 6.0 : 4.4;
-  const R = makeRoom(sc, {w:w, d:d, h:h, floor:cfg.floor, wall:cfg.wall, accent:cfg.accent, bright:isCinema?0.32:(kind==='observatory'?0.34:0.74), light:(kind==='observatory'?0xbfd6ff:0xffe4c0), gloss:kind==='lobby'||kind==='observatory'?0.22:0.5, metal:kind==='lobby'||kind==='observatory'?0.55:0.15, ceilLight:(!isCinema && kind!=='observatory')});
+  const R = makeRoom(sc, {w:w, d:d, h:h, floor:cfg.floor, wall:cfg.wall, accent:cfg.accent, bright:isCinema?0.32:(kind==='observatory'?0.34:0.74), light:(kind==='observatory'?0xbfd6ff:0xffe4c0), gloss:kind==='lobby'||kind==='observatory'?0.22:0.5, metal:kind==='lobby'||kind==='observatory'?0.55:0.15, ceilLight:(!isCinema && kind!=='observatory'), fill3:(kind==='lobby'||kind==='clothes')?0.60:0});
+  // v51 — 1F 분수대·트리 & 2~5F 진열대 주변 최소 앰비언트 균형(어두운 구석 뭉침 완화 · 라이트 1기 추가뿐 · 드로우콜 0)
+  if(kind==='lobby'){ R.hemi.intensity = 0.50; R.amb.intensity *= 1.10; }
+  else if(kind==='clothes'){ R.hemi.intensity = 0.42; R.amb.intensity *= 1.05; }
   const meta = {key:'dept:'+fk, type:'dept', floor:fk, kind:kind, scene:sc, w:w, d:d, h:h,
     bounds:{x1:-w/2+0.7, x2:w/2-0.7, z1:-d/2+0.7, z2:d/2-0.6},
     spawn:{x:0, z:d/2-3.2, yaw:Math.PI}, exit:{x:20, z:2.2, yaw:0},
@@ -749,6 +789,9 @@ function buildDeptFloor(fk){
     for(const cx of [-7.4, 7.4]) for(const cz of [-2.5, -6.5]) colC(meta, cx, cz, 0.44);
     for(const cx of [-4.8, 4.8]) colB(meta, cx, -5.8, 1.6, 0.55);
     colB(meta, -6.9, 4.5, 1.5, 0.5);
+    // v51 — 카메라 시선 장애물: 분수대(물보라 콘)·트리 조형물·기둥 4 — 분수대에 등져도 카메라가 분수대 뒤로 넘어가 캐릭터가 하얗게 씻기지 않게
+    meta.camObs = [{x:0, z:-2.2, r:2.0}, {x:treeX, z:treeZ, r:1.05}];
+    for(const cx of [-7.4, 7.4]) for(const cz of [-2.5, -6.5]) meta.camObs.push({x:cx, z:cz, r:0.44});
     meta.dock = {kind:'lobby'};
   }
   else if(kind === 'tuning'){
@@ -905,7 +948,7 @@ function buildDeptFloor(fk){
     box(sc, m(0x1a1d26), 8.8, 1.16, -3.3, 0.36, 0.3, 0.4);
     pl(sc, mb(0x8fe9ff), 8.6, 1.17, -3.3, 0.24, 0.2, Math.PI/2);
     for(let i=0;i<4;i++) box(sc, m([0xe63946,0x457b9d,0xffb703,0x90be6d][i]), 8.8, 1.1, -2.2 + i*0.22, 0.3, 0.1, 0.18, i*0.3);
-    addNpc(sc, meta, 9.45, -2.6, -Math.PI/2, {kind:'woman', coat:0x4a3a2a, pants:0x1a1c26, shirt:0xffcf8a, hairStyle:'bob', hair:0x2a1c14});
+    addNpc(sc, meta, 9.90, -2.6, -Math.PI/2, {kind:'woman', coat:0x4a3a2a, pants:0x1a1c26, shirt:0xffcf8a, hairStyle:'bob', hair:0x2a1c14});   // v51 — 계산대(충돌체 x≤9.5) 안에 0.05m 파고들던 점원을 뒤쪽 통로(x 9.90 · 여유 0.40m)로 미세 이동
     // 잡지 진열대 + 바닥 책더미 + 지구본
     box(sc, m(0x3a281a), 6.6, 0.5, 4.6, 2.2, 1.0, 0.5);
     for(let i=0;i<6;i++) box(sc, m([0xe63946,0x457b9d,0xffb703,0x90be6d,0xb197fc,0xff8fab][i]), 5.8 + i*0.32, 1.08, 4.45, 0.26, 0.36, 0.06, -0.2 + i*0.08);
@@ -922,6 +965,8 @@ function buildDeptFloor(fk){
     colB(meta, 6.6, 4.6, 1.1, 0.25);
     colB(meta, 6.2, 2.4, 1.1, 0.45, -Math.PI/2);
     colB(meta, 0, -7.3, 9.4, 0.25);
+    // v51 — 카메라 시선 장애물: 뒷벽 책장 월(높이 3.0m) 뒤로 카메라가 숨지 않게
+    meta.camObs = [{t:'b', x:0, z:-7.3, hx:9.4, hz:0.25, ry:0}];
     meta.dock = {kind:'books'};
   }
   else if(kind === 'toys'){
@@ -1001,6 +1046,8 @@ function buildDeptFloor(fk){
     colB(meta, 2.2, -7.15, 0.78, 0.5);
     colB(meta, 4.4, -7.15, 0.78, 0.5);
     colB(meta, 6.6, -7.15, 0.78, 0.5);
+    // v51 — 카메라 시선 장애물:대형 곰돌이(높이 3.1m)
+    meta.camObs = [{x:0, z:-2.4, r:1.25}];
     meta.dock = {kind:'toys'};
   }
   else if(kind === 'cafe'){
@@ -1374,6 +1421,7 @@ function buildRestaurant(){
   // 종업원 NPC (앞치마 + 쟁반)
   const waiter = SR.Actors.buildPerson({kind:'woman', coat:0xf2ede4, pants:0x1c1e28, apron:0xb23a2e, shirt:0xf2ede4, hair:0x241a15, hairStyle:'bob', tray:true});
   waiter.position.set(0, 0, -3.4); waiter.rotation.y = 0; sc.add(waiter);
+  (meta.npcs || (meta.npcs = [])).push({x:0, z:-3.4, ry:0, role:'waiter'});   // v51 — 종업원도 NPC 감사 대상에 포함(대기 위치 여유 0.30m)
   const wr = waiter.userData.refs;
   const W = meta.waiter = {g:waiter, r:wr, state:'idle', path:[], pi:0, t:0, dish:null};
   // 테이블 6개 + 의자 + 서빙 그릇 세트 + 스팟

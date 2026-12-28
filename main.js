@@ -8282,12 +8282,47 @@ function updateInterior(dt, t){
   // GTA 3인칭 궤도 카메라 (방 크기에 맞춰 · 어깨 너머 살짝 치우침)
   // v38.1 — 실내 전신 프레이밍: 카메라를 높이고(천장 −0.3) 시선을 낮춰 머리~발끝이 하단 카드 위로 깔끔하게,
   //         벽에 막혀 카메라가 가까워지면 FOV를 넓혀 아바타가 화면을 덮지 않고 실내가 시원하게 보이게
+  // v51 — 실내 카메라 시야 보정(드로우콜 0 · 2D 계산만):
+  //   ① 카메라를 벽 여백 0.34m 안쪽 + 시선(캐릭터→카메라)이 높은 구조물(camObs)을 관통하지 않는 최대 거리로 뻗는다
+  //   ② 뒤가 막히면(벽에 등짐·분수대·기둥) 가까운 각도부터 살짝 돌아(최대 ±3.2rad · 직전 회피 방향 유지) 거리 2.6m 이상이 되는 첫 각도 채택,
+  //      없으면 가장 먼 각도 — 그래도 안 되면 벽 안쪽 클램프 폴백(벽 밖으로는 절대 나가지 않음)
+  //   ③ 남은 거리 배율 k 에 비례해 카메라 높이를 낮춘다(0.58+0.42k · 하한 1.55m) → 벽에 등져도 머리 위 탑뷰가 되지 않음
   const cdist = clamp(a.d*0.62 + 0.4, 3.4, 5.6);
   const cheight = Math.min(a.h - 0.30, clamp(a.h*0.70 + 0.30, 2.0, 3.0));
-  let tx = G.char.x + Math.sin(icam.yaw)*cdist + right.x*0.36, tz = G.char.z + Math.cos(icam.yaw)*cdist + right.z*0.36;
-  tx = clamp(tx, -a.w/2 + 0.22, a.w/2 - 0.22); tz = clamp(tz, -a.d/2 + 0.22, a.d/2 - 0.22);
-  if(!icam.init){ icam.x = tx; icam.y = cheight; icam.z = tz; icam.init = true; }
-  icam.x = U.damp(icam.x, tx, 6, dt); icam.y = U.damp(icam.y, cheight, 5, dt); icam.z = U.damp(icam.z, tz, 6, dt);
+  const cEdgeX = a.w/2 - 0.34, cEdgeZ = a.d/2 - 0.34;
+  let tx = G.char.x, tz = G.char.z + cdist, tk = 1;
+  {
+    const needK = Math.min(1, 2.6 / cdist);
+    const side = (icam.avS || 1) >= 0 ? 1 : -1;
+    let bestK = -1, bestX = 0, bestZ = 0, bestS = 0, done = false;
+    for(let si=0; si<=20 && !done; si++){
+      for(let sg=0; sg<2 && !done; sg++){
+        if(si === 0 && sg === 1) continue;
+        const sgn = si === 0 ? 0 : (sg === 0 ? side : -side);
+        const cy = icam.yaw + sgn * si * 0.16;
+        const ox = Math.sin(cy)*cdist + Math.cos(cy)*0.36, oz = Math.cos(cy)*cdist - Math.sin(cy)*0.36;
+        let k = 1;
+        for(; k > 0.10; k -= 0.04){
+          const px = G.char.x + ox*k, pz = G.char.z + oz*k;
+          if(px >= -cEdgeX && px <= cEdgeX && pz >= -cEdgeZ && pz <= cEdgeZ && (!I.camSegFree || I.camSegFree(a, G.char.x, G.char.z, px, pz))) break;
+        }
+        if(k <= 0.10) k = 0;
+        if(k > bestK + 1e-9){ bestK = k; bestX = G.char.x + ox*k; bestZ = G.char.z + oz*k; bestS = sgn; }
+        if(k >= needK){ bestK = k; bestX = G.char.x + ox*k; bestZ = G.char.z + oz*k; bestS = sgn; done = true; }
+      }
+    }
+    if(bestK > 0){
+      tx = bestX; tz = bestZ; tk = bestK;
+      if(bestS) icam.avS = bestS;
+    } else {
+      tx = clamp(G.char.x + Math.sin(icam.yaw)*cdist + Math.cos(icam.yaw)*0.36, -cEdgeX, cEdgeX);
+      tz = clamp(G.char.z + Math.cos(icam.yaw)*cdist - Math.sin(icam.yaw)*0.36, -cEdgeZ, cEdgeZ);
+      tk = clamp(Math.hypot(tx - G.char.x, tz - G.char.z) / cdist, 0.12, 1);
+    }
+  }
+  const ch = Math.min(a.h - 0.30, Math.max(1.55, cheight * (0.58 + 0.42 * tk)));
+  if(!icam.init){ icam.x = tx; icam.y = ch; icam.z = tz; icam.init = true; }
+  icam.x = U.damp(icam.x, tx, 6, dt); icam.y = U.damp(icam.y, ch, 5, dt); icam.z = U.damp(icam.z, tz, 6, dt);
   camInt.position.set(icam.x, icam.y, icam.z);
   camInt.lookAt(G.char.x, 1.15, G.char.z);
   const ird = Math.hypot(icam.x - G.char.x, icam.z - G.char.z);
