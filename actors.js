@@ -1327,4 +1327,140 @@ SR.Actors.buildFurniture = function(f, scale){
   return g;
 };
 
+/* ============================================================
+   v38 — 전 구역 공용 고퀄 2.5D 아바타 (거리 라이더 · 실내 도보 · 옷장/소개팅 공유)
+   · sr3d.avatar v1 상태의 단일 소스(SR.Avatar.state === dating.js AV)
+   · 텍스처 캐시 공유(sRGB · LinearFilter · 밉맵 off) — dating.js 라운지/1:1 빌보드와 동일
+   · 빌보드 스프라이트: 캔버스 종횡비 그대로(여 0.75 / 남 0.383 · 찌그러짐 0) · 발끝 y 정렬
+   ============================================================ */
+SR.Avatar = (function(){
+  const SHOP = (SR.DATA && SR.DATA.avatarShop) || { v:1, default:{ f:'female_base', m:'male_base' }, canvas:{}, items:[] };
+  const ITEMS = Array.isArray(SHOP.items) ? SHOP.items : [];
+  const state = { v:1, owned:[], equipped:{ f:'', m:'' }, updatedAt:0 };
+  function item(id){ for(let i=0;i<ITEMS.length;i++){ if(ITEMS[i].id === id) return ITEMS[i]; } return null; }
+  function defaultId(g){ g = g === 'f' ? 'f' : 'm'; return (SHOP['default'] && SHOP['default'][g]) || (g === 'f' ? 'female_base' : 'male_base'); }
+  function fileUrl(id){ const it = item(id); return it ? ('assets/avatars/' + it.file) : ''; }
+  function itemByUrl(url){ const s = String(url || ''); if(!s) return null; for(let i=0;i<ITEMS.length;i++){ if(s.slice(-ITEMS[i].file.length) === ITEMS[i].file) return ITEMS[i]; } return null; }
+  function owned(id){ return state.owned.indexOf(id) >= 0; }
+  function equippedId(g){
+    g = g === 'f' ? 'f' : 'm';
+    const it = item(state.equipped && state.equipped[g]);
+    if(it && it.g === g && owned(it.id)) return it.id;
+    return defaultId(g);
+  }
+  function norm(raw){
+    const o = { v:1, owned:[], equipped:{ f:'', m:'' }, updatedAt:0 };
+    const add = (id)=>{ const it = item(id); if(it && o.owned.indexOf(id) < 0) o.owned.push(id); };
+    add(defaultId('f')); add(defaultId('m'));
+    if(raw && typeof raw === 'object' && Number(raw.v) === 1){
+      if(Array.isArray(raw.owned)) for(const id of raw.owned) add(id);
+      const eq = raw.equipped || {};
+      for(const g of ['f', 'm']){
+        const it = item(eq[g]);
+        if(it && it.g === g && o.owned.indexOf(it.id) >= 0) o.equipped[g] = it.id;
+      }
+      o.updatedAt = Number(raw.updatedAt) || 0;
+    }
+    if(!o.equipped.f) o.equipped.f = defaultId('f');
+    if(!o.equipped.m) o.equipped.m = defaultId('m');
+    return o;
+  }
+  function load(){
+    let raw = null; try{ raw = SR.store.get('avatar', null); }catch(e){}
+    Object.assign(state, norm(raw));
+    return state;
+  }
+  function save(){
+    state.updatedAt = Date.now();
+    try{ SR.store.set('avatar', state); }catch(e){}
+    return state;
+  }
+  /* 종횡비 유지 스프라이트 치수 — 발끝이 부모 y=anchor, 보이는 키 targetH */
+  function dims(g, targetH){
+    g = g === 'm' ? 'm' : 'f';
+    const cv = (SHOP.canvas && SHOP.canvas[g]) || (g === 'm' ? { w:276, h:720, headTopY:6, feetY:712 } : { w:540, h:720, headTopY:66, feetY:692 });
+    const figH = Math.max(1, cv.feetY - cv.headTopY);
+    const th = Number(targetH) || 1.72;
+    const sh = th * cv.h / figH;
+    const sw = sh * cv.w / cv.h;
+    const bottom = -(cv.h - cv.feetY) / cv.h * sh;
+    return { w: sw, h: sh, cy: bottom + sh / 2, top: bottom + sh, bottom: bottom, aspect: cv.w / cv.h };
+  }
+  /* 공용 아바타 텍스처 캐시(같은 파일 1회 로드 · sRGB · 밉맵 off) */
+  const TEX = {};
+  function getTex(url, cb){
+    if(!url || !window.THREE) return;
+    let e = TEX[url];
+    if(!e){
+      e = TEX[url] = { tex:null, failed:false, cbs:[] };
+      try{
+        new THREE.TextureLoader().load(url, (tx)=>{
+          tx.encoding = THREE.sRGBEncoding; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false;
+          e.tex = tx; const cbs = e.cbs; e.cbs = [];
+          for(const f of cbs){ try{ f(tx); }catch(err){} }
+        }, undefined, ()=>{ e.failed = true; e.cbs = []; });
+      }catch(err){ e.failed = true; }
+    }
+    if(e.tex) cb(e.tex);
+    else if(!e.failed) e.cbs.push(cb);
+  }
+  /* 호스트(메인 게임) 연결 — G.gender ↔ 'f'/'m' · 변경 시 전 구역 반영 */
+  const host = { gender:null, setGender:null };
+  const listeners = [];
+  function bindHost(h){ if(!h) return; if(typeof h.gender === 'function') host.gender = h.gender; if(typeof h.setGender === 'function') host.setGender = h.setGender; }
+  function activeGender(){ try{ return (host.gender && host.gender() === 'f') ? 'f' : 'm'; }catch(e){ return 'm'; } }
+  function setHostGender(g){
+    g = g === 'f' ? 'f' : 'm';
+    if(host.setGender){ try{ host.setGender(g); }catch(e){} }
+    notify();
+  }
+  function myId(g){ return equippedId(g || activeGender()); }
+  function myUrl(g){ return fileUrl(equippedId(g || activeGender())); }
+  function onChange(fn){ if(typeof fn === 'function' && listeners.indexOf(fn) < 0) listeners.push(fn); }
+  function notify(){ for(let i=0;i<listeners.length;i++){ try{ listeners[i](); }catch(e){} } }
+  /* 빌보드 스프라이트 — 카메라 방향 자동 회전 · depthWrite off · 공용 텍스처 캐시 */
+  function makeSprite(){
+    const mat = new THREE.SpriteMaterial({ transparent:true, depthWrite:false, fog:false, toneMapped:false, alphaTest:0.01, opacity:0 });
+    const sp = new THREE.Sprite(mat);
+    sp.renderOrder = 3;
+    sp.userData.av = { init:false, g:'f', h:1.72, x:0, y:0, z:0, url:'', cy:0, w:0.5, hh:1.72, flip:1, baseScale:1 };
+    return sp;
+  }
+  /* opts: { g, h, x, y(발끝 높이), z, url } — 종횡비 유지 · 발끝 정렬 · 텍스처 교체(캐시 공유) */
+  function applySprite(sp, opts){
+    if(!sp || !sp.userData || !sp.userData.av) return null;
+    const ud = sp.userData.av;
+    const g = opts.g === 'f' ? 'f' : 'm';
+    const h = Number(opts.h) || ud.h || 1.72;
+    const dm = dims(g, h);
+    ud.init = true; ud.g = g; ud.h = h;
+    ud.x = Number(opts.x) || 0; ud.y = Number(opts.y) || 0; ud.z = Number(opts.z) || 0;
+    ud.cy = dm.cy; ud.w = dm.w; ud.hh = dm.h;
+    sp.scale.set(dm.w * (ud.flip || 1), dm.h, 1);
+    sp.position.set(ud.x, ud.y + ud.cy, ud.z);
+    const url = opts.url || fileUrl(equippedId(g));
+    if(url && url !== ud.url){
+      ud.url = url;
+      getTex(url, (tx)=>{
+        if(ud.url !== url) return;
+        sp.material.map = tx;
+        sp.material.opacity = 1;
+        sp.material.needsUpdate = true;
+      });
+    }
+    return dm;
+  }
+  /* 이미 붙은 anchor 유지 · 활성 성별/착용으로 갱신 */
+  function refreshSprite(sp){
+    if(!sp || !sp.userData || !sp.userData.av || !sp.userData.av.init) return;
+    const ud = sp.userData.av;
+    applySprite(sp, { g: activeGender(), h: ud.h, x: ud.x, y: ud.y, z: ud.z });
+  }
+  load();
+  return { SHOP:SHOP, items:ITEMS, state:state, item:item, defaultId:defaultId, fileUrl:fileUrl, itemByUrl:itemByUrl,
+    owned:owned, equippedId:equippedId, norm:norm, load:load, save:save, dims:dims, getTex:getTex,
+    bindHost:bindHost, activeGender:activeGender, setHostGender:setHostGender, myId:myId, myUrl:myUrl,
+    onChange:onChange, notify:notify, makeSprite:makeSprite, applySprite:applySprite, refreshSprite:refreshSprite };
+})();
+
 })();
