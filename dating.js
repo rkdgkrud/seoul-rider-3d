@@ -157,6 +157,13 @@ function avShopItem(id){ const a = avShopItems(); for(let i = 0; i < a.length; i
 function avDefaultId(g){ g = g === 'f' ? 'f' : 'm'; return (AVSHOP['default'] && AVSHOP['default'][g]) || (g === 'f' ? 'female_base' : 'male_base'); }
 function avFileUrl(id){ const it = avShopItem(id); return it ? ('assets/avatars/' + it.file) : ''; }
 function avItemByUrl(url){ const s = String(url || ''); if(!s) return null; const a = avShopItems(); for(let i = 0; i < a.length; i++){ if(s.slice(-a[i].file.length) === a[i].file) return a[i]; } return null; }
+/* v31 P5 — 고퀄 아바타 썸네일(비율 유지 · 얼굴 안 잘림: object-fit:cover + object-position:top center)
+   avatarId가 없거나 잘못되면 성별 기본(female_base/male_base)으로 폴백 */
+function avThumbUrl(id, g){ const it = avShopItem(id) || avShopItem(avDefaultId(g)); return it ? ('assets/avatars/' + it.file) : ''; }
+function avThumbHtml(id, g, cls, alt, imgId){
+  const it = avShopItem(id) || avShopItem(avDefaultId(g));
+  return '<span class="dt-avth' + (cls ? ' ' + cls : '') + '"><img' + (imgId ? ' id="' + esc(imgId) + '"' : '') + ' src="' + esc(it ? ('assets/avatars/' + it.file) : '') + '" alt="' + esc(alt || '') + '" draggable="false"></span>';
+}
 function avOwned(id){ return AV.owned.indexOf(id) >= 0; }
 function avEquippedId(g){
   g = g === 'f' ? 'f' : 'm';
@@ -688,7 +695,7 @@ function profileCardHtml(p, opt){
   const appeal = (p && p.appeal) || '말 걸어 주세요 😄';
   const kw = (p && Array.isArray(p.kw)) ? p.kw : [];
   let h = '<div class="dt-pcard' + (opt.cls ? ' ' + opt.cls : '') + '">';
-  h += '<div class="dt-pcard-top"><span class="dt-pcard-av">' + avatarBadge(g) + '</span>';
+  h += '<div class="dt-pcard-top">' + (opt.maskNick ? ('<span class="dt-pcard-av">' + avatarBadge(g) + '</span>') : avThumbHtml(p && p.avatarId, g, 'dt-pcard-av', nick, opt.avImgId));
   h += '<div class="dt-pcard-nm"><b>' + esc(nick) + '</b><i>' + esc([age, mbti, job].filter(Boolean).join(' · ') || '프로필') + '</i></div></div>';
   h += '<div class="dt-pcard-appeal">"' + esc(appeal) + '"</div>';
   if(kw.length) h += '<div class="dt-pcard-kw">' + kw.map(k=>'<span>#' + esc(k) + '</span>').join('') + '</div>';
@@ -782,7 +789,7 @@ function showProfile(){
 function publicProfile(){
   const p = st.profile;
   return {nick: myNick(), gender: p.gender || 'm', age: p.age, mbti: p.mbti, job: p.job, appeal: p.appeal, kw: p.kw,
-    showStats: !!p.showStats, stats: p.showStats ? myStats() : null};
+    showStats: !!p.showStats, stats: p.showStats ? myStats() : null, avatarId: myAvatarId()};
 }
 function myStats(){
   const G = SR.G || {};
@@ -815,11 +822,29 @@ function lobbyMembers(){
   out.sort((a, b)=> (a.joinTs - b.joinTs) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
   return out;
 }
+/* v31 P5 — 로비 내 현재 착용 아바타 썸네일 카드(탭 → 옷장) */
+function myAvatarCardHtml(){
+  const g = myGender(), id = myAvatarId();
+  const it = avShopItem(id) || avShopItem(avDefaultId(g));
+  return '<button class="dt-meav" type="button" data-dt="wardrobeOpen" id="dtLobbyMeAv" aria-label="내 아바타 · 꾸미기 옷장 열기">' +
+    avThumbHtml(id, g, 'dt-meav-th', '내 아바타', 'dtMeAvImg') +
+    '<span class="dt-meav-tx"><i>내 아바타 · ' + (g === 'f' ? '👩 여자' : '👨 남자') + '</i><b>' + esc(myNick()) + '</b><em>' + esc(it ? it.name : '기본 세트') + '</em></span>' +
+    '<span class="dt-meav-cta">👗 꾸미기 ›</span></button>';
+}
+function updateMyAvatarCard(){
+  const box = $('dtLobbyMeAv'); if(!box) return;
+  const g = myGender(), id = myAvatarId();
+  const it = avShopItem(id) || avShopItem(avDefaultId(g));
+  const img = $('dtMeAvImg'); const u = avThumbUrl(id, g);
+  if(img && img.getAttribute('src') !== u) img.setAttribute('src', u);
+  const em = box.querySelector('.dt-meav-tx em'); if(em) em.textContent = it ? it.name : '기본 세트';
+}
 function showLobby(){
   st.screen = 'lobby'; setWrapMode('dt-opaque'); st.inLobby = true;
   let h = '<div class="dt-screen dt-lobby" id="dtLobby">';
   h += '<header class="dt-lobby-head"><div class="dt-lobby-title">💘 로테이션 소개팅</div><div class="dt-lobby-hbtns"><button class="dt-x dt-wd-open" type="button" data-dt="wardrobeOpen" id="dtLobbyWardrobe" aria-label="꾸미기 옷장">👗 꾸미기</button>' + walletBadgeHtml() + '<button class="dt-x hidden" type="button" data-dt="openMatches" id="dtMyMatches">💬 내 매칭</button><button class="dt-x" type="button" data-dt="leaveLobby" aria-label="로비 나가기">✕ 나가기</button></div></header>';
   h += '<div class="dt-lobby-status"><span id="dtLobbyCount">🟢 실시간 연결 중…</span><span class="dt-age-badge">🔞 만 19세 이상</span></div>';
+  h += myAvatarCardHtml();
   h += '<div class="dt-board"><div id="dtLobbySlots" class="dt-slots"></div><div id="dtLobbyStart" class="dt-startmsg"></div></div>';
   h += '<div class="dt-rot" id="dtLobbyRot"></div>';
   h += '<div class="dt-wavesec"><div class="dt-sec-title">💬 로비 한마디 <i>(프리셋만 · 상세 프로필은 방에서)</i></div>' +
@@ -888,6 +913,7 @@ function updateLobbyDom(){
   if(sl) updateSlotBadge();
   const mine = $('dtLobbyMine');
   if(mine) mine.textContent = '내 오늘 매칭 ' + (matchingToday()) + '쌍 · 세션 ' + (P.stats.sessions || 0);
+  updateMyAvatarCard();
   const mm = $('dtMyMatches');
   if(mm){ const nm = activeMatches().length; mm.classList.toggle('hidden', !nm); mm.textContent = '💬 내 매칭 ' + nm; }
 }
@@ -1404,7 +1430,15 @@ function startRound(p){
 function refreshOppProfile(){
   if(!sess || !sess.oppUid) return;
   const pr = sess.profiles[sess.oppUid];
-  if(pr){ sess.oppProfile = pr; if(SC.oppProfile !== pr) applyOppLook(pr); }
+  if(pr){ sess.oppProfile = pr; if(SC.oppProfile !== pr) applyOppLook(pr); syncRoundOppThumb(pr); }
+}
+/* v31 P5 — 1:1 상단 상대 아바타 썸네일(avatarId 변경 시 즉시 반영 · 없으면 성별 기본) */
+function syncRoundOppThumb(pr){
+  const img = $('dtOppThImg'); if(!img) return;
+  const p = pr || (sess && sess.oppProfile) || {};
+  const u = avThumbUrl(p.avatarId, p.gender);
+  if(img.getAttribute('src') !== u) img.setAttribute('src', u);
+  img.alt = oppNick();
 }
 function oppNick(){ return isBlockedUid(sess && sess.oppUid) ? DT.copy.blockedUser : ((sess && sess.oppProfile && sess.oppProfile.nick) || (sess && sess.oppUid ? '상대' : '상대')); }
 function roundEl(){ return sess ? (Date.now() - sess.startTs) / 1000 : 0; }
@@ -1418,6 +1452,7 @@ function showRound(){
   let h = '<div class="dt-screen dt-round" id="dtRound">';
   h += '<div class="dt-topbar">' +
        '<button class="dt-more" type="button" data-dt="more" aria-label="더보기 · 신고·차단·중도 퇴장">···</button>' +
+       avThumbHtml(opp.avatarId, opp.gender, 'dt-head-av', oppNick(), 'dtOppThImg') +
        '<div class="dt-head"><b id="dtRoundTitle">💘 새로운 인연</b><i id="dtRoundSub">· ' + esc(oppNick()) + '</i></div>' +
        '<div class="dt-clock" id="dtClock">' + mmss(DT.roundSec) + '</div>' +
        '</div>';
@@ -1473,7 +1508,8 @@ function updateRoundDom(el){
       if(card && card.dataset.k !== String(sess.oppUid)){
         card.dataset.k = String(sess.oppUid);
         const p = sess.oppProfile || {};
-        card.innerHTML = '<div class="dt-intro-nick">' + avatarBadge(p.gender) + ' ' + esc(oppNick()) + '</div>' +
+        card.innerHTML = avThumbHtml(p.avatarId, p.gender, 'dt-intro-av', oppNick()) +
+          '<div class="dt-intro-nick">' + avatarBadge(p.gender) + ' ' + esc(oppNick()) + '</div>' +
           '<div class="dt-intro-meta">' + esc([p.age, p.mbti, p.job].filter(Boolean).join(' · ') || '프로필') + '</div>' +
           '<div class="dt-intro-appeal">"' + esc(p.appeal || '말 걸어 주세요 😄') + '"</div>';
       }
@@ -1628,8 +1664,10 @@ function endRoundLocal(){
 /* ---------- F. 비밀 메모 (12초 · 절대 전송 안 됨) ---------- */
 function showMemo(){
   st.screen = 'memo'; setWrapMode('dt-scene dt-memo');
+  const oppP = (sess && sess.oppProfile) || {};
   let h = '<div class="dt-screen dt-memo" id="dtMemo">';
-  h += '<div class="dt-memo-head">💭 방금 <b>' + esc(oppNick()) + '</b> 어땠나요?</div>';
+  h += '<div class="dt-memo-who">' + avThumbHtml(oppP.avatarId, oppP.gender, 'dt-memo-av', oppNick()) +
+       '<div class="dt-memo-head">💭 방금 <b>' + esc(oppNick()) + '</b> 어땠나요?</div></div>';
   h += '<div class="dt-memo-cd" id="dtMemoCd">' + DT.memoSec + '</div>';
   h += '<div class="dt-stars">' +
        '<button class="dt-star like" type="button" data-dt="memoStar" data-v="like">👀<span>관심</span></button>' +
@@ -1700,7 +1738,7 @@ function showFinal(){
     const memo = o.memo;
     const starIcon = memo ? ({like:'👀 관심', ok:'😐 보통', friend:'🤝 친구'}[memo.stars || 'ok']) : '';
     h += '<button type="button" class="dt-fcard' + (st.finalPick === o.uid ? ' on' : '') + '" data-dt="finalPick" data-uid="' + esc(o.uid) + '">' +
-         profileCardHtml({nick:oppNickOf(o.uid, p), gender: p.gender || (st.profile.gender === 'f' ? 'm' : 'f'), age:p.age, mbti:p.mbti, job:p.job, appeal:p.appeal, kw:p.kw, showStats:p.showStats, stats:p.stats}, {cls:'sm'}) +
+         profileCardHtml({nick:oppNickOf(o.uid, p), gender: p.gender || (st.profile.gender === 'f' ? 'm' : 'f'), age:p.age, mbti:p.mbti, job:p.job, appeal:p.appeal, kw:p.kw, showStats:p.showStats, stats:p.stats, avatarId:p.avatarId}, {cls:'sm'}) +
          '<div class="dt-fmemo">' + (memo ? ('<b>' + starIcon + '</b> ' + (memo.memo ? '"' + esc(memo.memo) + '"' : '<i>메모 없음</i>')) : '<i>메모 없음</i>') + '</div>' +
          '</button>';
   }
@@ -1791,10 +1829,16 @@ function showResult(kind, partnerUid, matchedCount, rw){
   if(kind === 'match'){
     const p = (partnerUid && sess.profiles[partnerUid]) || {};
     const memo = partnerUid ? sess.memos[partnerUid] : null;
-    h += '<div class="dt-res-emoji">💖</div>';
+    const pNick = oppNickOf(partnerUid, p);
+    /* v31 P5 — 매칭 결과: 내 아바타 ↔ 상대 아바타 썸네일 쌍(비율 유지 · 얼굴 안 잘림) */
+    h += '<div class="dt-res-pair" id="dtResPair">' +
+         '<div class="dt-res-pav me">' + avThumbHtml(myAvatarId(), myGender(), 'dt-res-th', '내 아바타', 'dtResMeImg') + '<i>나</i></div>' +
+         '<span class="dt-res-heart" aria-hidden="true">💖</span>' +
+         '<div class="dt-res-pav opp">' + avThumbHtml(p.avatarId, p.gender, 'dt-res-th', pNick, 'dtResOppImg') + '<i>' + esc(pNick) + '</i></div>' +
+         '</div>';
     h += '<div class="dt-res-title match">' + esc(DT.copy.match) + '</div>';
-    h += '<div class="dt-res-sub">' + esc(oppNickOf(partnerUid, p)) + '님과 서로를 선택했어요!</div>';
-    h += '<div class="dt-res-card">' + profileCardHtml({nick:oppNickOf(partnerUid, p), gender:p.gender || 'f', age:p.age, mbti:p.mbti, job:p.job, appeal:p.appeal, kw:p.kw, showStats:p.showStats, stats:p.stats}, {cls:'sm'}) +
+    h += '<div class="dt-res-sub">' + esc(pNick) + '님과 서로를 선택했어요!</div>';
+    h += '<div class="dt-res-card">' + profileCardHtml({nick:pNick, gender:p.gender || 'f', age:p.age, mbti:p.mbti, job:p.job, appeal:p.appeal, kw:p.kw, showStats:p.showStats, stats:p.stats, avatarId:p.avatarId}, {cls:'sm'}) +
          '<div class="dt-fmemo">' + (memo ? ('내 비밀 메모 · <b>' + ({like:'👀 관심', ok:'😐 보통', friend:'🤝 친구'}[memo.stars || 'ok']) + '</b> ' + (memo.memo ? '"' + esc(memo.memo) + '"' : '')) : '') + '</div></div>';
     h += '<div class="dt-res-anon">🎉 오늘 이 방에서 ' + matchedCount + '쌍이 성사됐어요! (누가 누구와 매칭됐는지는 비공개)</div>';
     h += '<div class="dt-res-reward">' + esc(rwTxt) + '</div>';
@@ -1901,6 +1945,7 @@ function rememberMatch(uid, p){
   let m = list.find(x=>x.uid === uid);
   const rec = {
     id: pid, uid: uid, nick: (p && p.nick) || (m && m.nick) || '라이더', gender: (p && p.gender) || (m && m.gender) || '',
+    avatarId: (p && p.avatarId && avShopItem(p.avatarId)) ? p.avatarId : ((m && m.avatarId) || ''),
     age: (p && p.age) || '', mbti: (p && p.mbti) || '', job: (p && p.job) || '', appeal: (p && p.appeal) || '', kw: ((p && p.kw) || []).slice(0, 3),
     ts: now, exp: now + DT.after.ttlMs
   };
@@ -1922,7 +1967,7 @@ function showMatches(){
     h += '<div class="dt-m-list">';
     for(const m of list){
       h += '<div class="dt-mcard" data-uid="' + esc(m.uid) + '">' +
-           '<div class="dt-mcard-top"><span class="dt-pcard-av">' + avatarBadge(m.gender) + '</span>' +
+           '<div class="dt-mcard-top"><span class="dt-mcard-pair">' + avThumbHtml(myAvatarId(), myGender(), 'dt-mcard-me', '내 아바타') + avThumbHtml(m.avatarId, m.gender, 'dt-mcard-av', m.nick) + '</span>' +
            '<div class="dt-mcard-nm"><b>' + esc(m.nick) + '</b><i>' + esc([m.age, m.mbti, m.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>' +
            '<span class="dt-mcard-left" data-exp="' + Number(m.exp) + '">⏳ ' + esc(fmtLeft(m.exp)) + '</span></div>' +
            (m.appeal ? '<div class="dt-mcard-appeal">"' + esc(m.appeal) + '"</div>' : '') +
@@ -2029,6 +2074,7 @@ function renderAfter(){
   let h = '<div class="dt-screen dt-after" id="dtAfter">';
   h += '<header class="dt-after-head">' +
        '<button class="dt-back" type="button" data-dt="afterBack" aria-label="내 매칭 목록으로">←</button>' +
+       '<span class="dt-after-avpair">' + avThumbHtml(myAvatarId(), myGender(), 'dt-ap-me', '내 아바타') + avThumbHtml(a.profile && a.profile.avatarId, a.profile && a.profile.gender, 'dt-ap-opp', a.nick) + '</span>' +
        '<div class="dt-after-title"><b id="dtAfterTitle">💬 ' + esc(a.nick) + '님과 애프터 톡</b><i id="dtAfterStatus">🟢 연결 중…</i></div>' +
        walletBadgeHtml() +
        '<button class="dt-more" type="button" data-dt="afterMore" aria-label="더보기 · 신고·차단·나가기">···</button>' +
