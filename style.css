@@ -1485,6 +1485,19 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 /* 🏦 v39 계약 갱신 · 보증금 인상분 추가 대출 견적 배너 (신규 HUD 버튼 0 · 카드 안 인라인) */
 .jl-raise{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(120,150,255,.09); border:1px solid rgba(140,165,255,.38); font-size:10px; line-height:1.45; color:#dbe4ff; word-break:keep-all;}
 .jl-raise b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
+/* 🏠 v40 집주인 실거주 통보 · 이사 D-N 카운트다운 · 이사 비용 패키지 (예적금 🛡️ 카드 · 한빛부동산 인라인 · 44px) */
+.jg-move{border-color:rgba(255,120,120,.55); background:rgba(255,90,110,.09);}
+.jg-move .jg-btop{color:#ffd9d0;}
+.jg-mpkg{display:flex; flex-direction:column; gap:5px; margin-top:2px; min-width:0;}
+.jg-pkg{width:100%; min-width:0; min-height:44px; padding:7px 9px; border-radius:11px; text-align:left; font-size:11.5px; font-weight:800; line-height:1.35; color:#e7edff; background:rgba(120,150,255,.12); border:1px solid rgba(140,165,255,.4); word-break:keep-all; transition:transform .07s;}
+.jg-pkg b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; color:#fff3d0; letter-spacing:.02em; white-space:nowrap;}
+.jg-pkg small{display:block; font-size:10px; font-weight:700; color:var(--muted);}
+.jg-pkg.on{color:#fff; background:rgba(255,209,102,.2); border-color:rgba(255,209,102,.75);}
+.jg-pkg.on b{color:#fff;}
+.jg-pkg:active{transform:scale(.98);}
+.jg-pkg[disabled]{opacity:.36; pointer-events:none;}
+.mv-banner{margin:6px 0 2px; padding:7px 9px; border-radius:11px; background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.5); font-size:10.5px; line-height:1.45; color:#fff3d0; word-break:keep-all;}
+.mv-banner b{color:#fff;}
 
 /* 🏠 v29 주택담보대출 현황 (예적금 탭·내 집 시트) + 가계부 주담대 D-N */
 .mt-term-row{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin:8px 0 2px;}
