@@ -235,7 +235,7 @@ function showAdminMenu(){
   h += '<header class="dt-lobby-head"><div class="dt-lobby-title">🛠️ 관리자 테스트</div><button class="dt-x" type="button" data-dt="adminExit" aria-label="미리보기 종료">✕ 닫기</button></header>';
   h += '<div class="dt-admin-badge">' + esc(DT.copy.adminBadge) + '</div>';
   h += '<div class="dt-admin-note">🛠️ 로컬 미리보기 — 혼자서도 화면과 흐름을 그대로 체험해요. 이 모드에서는 실제 로비·방·다른 기기로 <b>어떤 패킷도 보내지 않아요.</b> 일반 유저의 로테이션 소개팅은 실제 동시접속 남 3 · 여 3 · AI 봇 0 그대로예요.</div>';
-  h += '<button class="dt-mrow" type="button" data-dt="adminWait">☕ 로테이션 소개팅 대기실 미리보기 <i>준비 완료 후 따뜻한 카페 라운지</i></button>';
+  h += '<button class="dt-mrow" type="button" data-dt="adminWait">🍷 3D 와인바 라운지 자유 이동 미리보기 <i>조이스틱 · 리액션 4종 · 한마디 프리셋 · ··· → 1:1 이동</i></button>';
   h += '<button class="dt-mrow" type="button" data-dt="adminRound">💬 1:1 3D 카페 대화 미리보기 <i>조명·사복·밸런스·리액션 4종·🎁 선물 4종·마스킹</i></button>';
   h += '<button class="dt-mrow" type="button" data-dt="adminResult">💖 매칭 결과 · 애프터 톡 미리보기 <i>24h · ⏳ +24h 연장</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="adminExit">✕ 미리보기 종료 (로비로)</button>';
@@ -268,6 +268,7 @@ function adminDemoProfiles(){
   return out;
 }
 function adminStartRoundPreview(){
+  closeModal();
   cleanupRoom();
   st.admin = Object.assign({ on:true }, st.admin || {}, { on:true, mode:'round' });
   const me = myUid();
@@ -583,9 +584,14 @@ function ensureDom(){
   wrap.addEventListener('input', onInput);
   wrap.addEventListener('submit', onSubmit);
   window.addEventListener('resize', ()=>{ if(SC.built && SC.cam){ sizeCam(); } });
+  window.addEventListener('keydown', lbOnKeyDown);
+  window.addEventListener('keyup', lbOnKeyUp);
+  window.addEventListener('blur', ()=>{ LB.keys = {}; });
+  /* WebGL 컨텍스트 복구 후 캔버스 텍스처(바닥·야경·네온·러그·얼굴) 재업로드 */
+  window.addEventListener('webglcontextrestored', ()=>{ lbRefreshTextures(); });
 }
 function setWrapMode(cls){
-  wrap.classList.remove('dt-opaque', 'dt-scene', 'dt-neon', 'dt-memo', 'dt-final', 'dt-result', 'dt-wait');
+  wrap.classList.remove('dt-opaque', 'dt-scene', 'dt-neon', 'dt-memo', 'dt-final', 'dt-result', 'dt-wait', 'dt-lbwrap');
   if(cls){ for(const c of String(cls).split(/\s+/)) if(c) wrap.classList.add(c); }
 }
 function showGameInBg(on){ setWrapMode(on || null); }
@@ -876,85 +882,68 @@ function waitSlotHtml(list, g, me){
   return s;
 }
 function enterWaitroom(reenter){
-  if(isAdminPreview()){ st.screen = 'waitroom'; setWrapMode('dt-wait'); renderWaitroom(); updateWaitroomDom(); return; }
+  if(isAdminPreview()){ st.screen = 'waitroom'; setWrapMode('dt-scene dt-lbwrap'); lbResetPos(); renderWaitroom(); updateWaitroomDom(); return; }
   if(!st.inLobby) return;
   st.ready = true;
-  st.screen = 'waitroom'; setWrapMode('dt-wait');
+  st.screen = 'waitroom'; setWrapMode('dt-scene dt-lbwrap');
+  lbResetPos();
   renderWaitroom();
   lobbyTrack();
   updateWaitroomDom();
   if(!reenter){ sfx('ok'); }
 }
+/* v31 P3 — 대기실 = 🍷 3D 와인바 라운지 (자유 이동 · 리액션 4종 · 한마디 프리셋만 · 자유 텍스트 입력 0) */
 function renderWaitroom(){
   if(st.screen !== 'waitroom') return;
-  const me = myUid();
-  const my = st.profile;
   const adm = isAdminPreview();
-  let h = '<div class="dt-screen dt-waitroom" id="dtWait">';
-  h += '<header class="dt-lobby-head"><div class="dt-lobby-title">' + esc(DT.copy.waitTitle || '☕ 로테이션 소개팅 대기실') + '</div><div class="dt-lobby-hbtns">' + walletBadgeHtml() + (adm ? '' : '<button class="dt-x" type="button" data-dt="leaveLobby" aria-label="소개팅 나가기">✕</button>') + '</div></header>';
+  const reacts = (LBCFG.reacts || []);
+  let h = '<div class="dt-screen dt-lounge" id="dtLounge">';
+  h += '<header class="dt-lb-head"><div class="dt-lobby-title dt-lb-title">' + esc(DT.copy.loungeTitle || '🍷 와인바 라운지') + '</div><div class="dt-lobby-hbtns">';
+  if(adm) h += '<button class="dt-lb-more" type="button" data-dt="lbMore" id="dtLbMore" aria-label="관리자 테스트 더보기">···</button>';
+  if(adm) h += '<button class="dt-x dt-lb-exit" type="button" data-dt="adminExit" aria-label="미리보기 종료">✕ 나가기</button>';
+  else h += '<button class="dt-x dt-lb-exit" type="button" data-dt="waitLeave" id="dtWaitLeave" aria-label="준비 취소 · 로비로 돌아가기">← 나가기</button>';
+  h += '</div></header>';
   if(adm) h += '<div class="dt-admin-badge">' + esc(DT.copy.adminBadge) + '</div>';
-  h += '<div class="dt-wait-mood"><span class="dt-wait-lamp">🕯️</span><div><b>' + (adm ? '🛠️ 관리자 미리보기 · 대기실 화면 체험' : '따뜻한 카페 라운지에서 기다리는 중이에요') + '</b><i id="dtWaitCount">🟢 연결 중…</i></div></div>';
-  h += '<div class="dt-meseat ' + (my.gender === 'f' ? 'f' : 'm') + '"><span class="dt-meseat-av">' + avatarBadge(my.gender) + '</span><div class="dt-meseat-nm"><b>' + esc(myNick()) + ' <em>내 자리 · 착석 완료</em></b><i>' + esc([my.age, my.mbti, my.job].filter(Boolean).join(' · ') || '프로필') + '</i></div><span class="dt-meseat-ico">🛋️</span></div>';
-  h += '<div class="dt-wait-board"><div id="dtWaitSlots" class="dt-wait-slots"></div><div id="dtWaitStart" class="dt-startmsg"></div></div>';
-  h += '<div class="dt-wait-wavesec"><div class="dt-sec-title">💬 한마디 <i>(프리셋만 · 대기실 전원에게 보여요)</i></div><div id="dtWaitWaves" class="dt-wave-list"></div><div class="dt-wave-btns">';
-  for(let i = 0; i < DT.waves.length; i++) h += '<button class="dt-chip" type="button" data-dt="wave" data-i="' + i + '">' + esc(DT.waves[i]) + '</button>';
-  h += '</div></div>';
-  h += '<div class="dt-wait-bottom">';
-  if(adm){
-    h += '<button class="dt-btn pink big" type="button" data-dt="adminRound">💬 1:1 3D 카페 대화 미리보기 →</button>';
-    h += '<button class="dt-btn ghost" type="button" data-dt="adminResult">💖 매칭 결과 · 애프터 톡 미리보기</button>';
-    h += '<button class="dt-btn ghost" type="button" data-dt="adminExit">✕ 미리보기 종료 (로비로)</button>';
-  } else {
-    h += '<button class="dt-btn ghost" type="button" data-dt="waitLeave" id="dtWaitLeave">← 준비 취소 · 로비로 돌아가기</button>';
-    h += '<div class="dt-slot-badge" id="dtLobbySlot" aria-live="polite"><span class="dsb-ico" aria-hidden="true">⏰</span><span class="dsb-t">정각 타임 <b id="dtSlotLabel">21:00</b></span><b id="dtSlotCd" class="dsb-cd">--:--</b><span id="dtSlotNote" class="dsb-note">다 같이 모여요!</span></div>';
-    h += '<button class="dt-admin-link' + (ADMIN_URL ? ' on' : '') + '" type="button" data-dt="adminTestOpen" aria-label="관리자 테스트 · 로컬 미리보기">🛠️ 관리자 테스트</button>';
-  }
-  h += '<div class="dt-lobby-meta"><span id="dtWaitMine"></span></div></div>';
+  h += '<div class="dt-lb-top"><span class="dt-lb-cnt m" id="dtLbM">👨 남 <b>1 / 3</b></span><span class="dt-lb-cnt f" id="dtLbF">👩 여 <b>0 / 3</b></span><span class="dt-lb-live" id="dtLbLive">🟢 연결 중…</span></div>';
+  h += '<div class="dt-lb-start" id="dtLbStart"></div>';
+  h += '<div class="dt-lb-labels" id="dtLbLabels" aria-hidden="true"></div>';
+  h += '<div class="dt-lb-free"><div class="dt-lb-joy" id="dtLbJoy" role="application" aria-label="터치 조이스틱 · 돌아다니기"><i id="dtLbKnob"></i></div>';
+  h += '<div class="dt-lb-hint" id="dtLbHint">' + esc(DT.copy.loungeHint || '🕹️ 왼쪽 조이스틱 · WASD로 돌아다니기 — 자유 채팅은 1:1 테이블에서만!') + '</div></div>';
+  h += '<div class="dt-lb-bar"><div class="dt-lb-reacts">';
+  for(const r of reacts) h += '<button class="dt-lb-react" type="button" data-dt="lbReact" data-kind="' + esc(r.id) + '" aria-label="리액션 ' + esc(r.label) + '"><span>' + r.icon + '</span><b>' + esc(r.label) + '</b></button>';
+  h += '</div><div class="dt-lb-row2"><button class="dt-lb-say" type="button" data-dt="lbSayOpen" id="dtLbSayOpen" aria-label="한마디 프리셋 열기">💬 한마디</button></div></div>';
+  h += '<div class="dt-lb-sheet hidden" id="dtLbSheet" role="dialog" aria-label="한마디 프리셋"><div class="dt-lb-sheet-card"><div class="dt-lb-sheet-t">💬 한마디 <i>프리셋만 · 4초 동안 머리 위에 보여요</i></div><div class="dt-lb-sheet-list">';
+  for(let i = 0; i < DT.waves.length; i++) h += '<button class="dt-lb-preset" type="button" data-dt="wave" data-i="' + i + '">' + esc(DT.waves[i]) + '</button>';
+  h += '</div><button class="dt-btn ghost dt-lb-sheet-close" type="button" data-dt="lbSayClose">닫기</button></div></div>';
   h += '</div>';
   dtBody.innerHTML = h;
+  if(LB.me){ LB.me.labelEl = null; LB.me.bubEl = null; LB.me.bubIcoEl = null; LB.me.bubTxEl = null; }
+  for(const r of LB.remotes.values()){ r.labelEl = null; r.bubEl = null; r.bubIcoEl = null; r.bubTxEl = null; }
+  lbBindJoystick();
+  LB.active = ensureLounge();
+  lbSnapCam();
   updateWaitroomDom();
 }
 function updateWaitroomDom(){
-  const box = $('dtWait'); if(!box) return;
+  const box = $('dtLounge'); if(!box) return;
   const adm = isAdminPreview();
   const members = waitMembers();
   const ms = members.filter(m=>m.g === 'm'), fs = members.filter(m=>m.g === 'f');
   const mc = Math.min(3, ms.length), fc = Math.min(3, fs.length);
-  const me = myUid();
-  const cnt = $('dtWaitCount');
-  if(cnt) cnt.textContent = adm ? '🛠️ 로컬 미리보기 · 실시간 전송 0' : ('🟢 ' + (st.connected ? '실시간 ' : '연결 중 ') + members.length + '명 대기 중');
-  const slots = $('dtWaitSlots');
-  if(slots){
-    let lights = '<div class="dt-lights" aria-label="6칸 점등">';
-    for(let i = 0; i < 6; i++){
-      const on = i < 3 ? i < mc : i - 3 < fc;
-      if(i === 3) lights += '<i class="dt-ldiv">|</i>';
-      lights += '<span class="dt-lamp' + (on ? ' on' : '') + '">' + (on ? '●' : '○') + '</span>';
-    }
-    lights += '</div>';
-    slots.innerHTML = lights + waitSlotHtml(ms, 'm', me) + waitSlotHtml(fs, 'f', me);
-  }
-  const stm = $('dtWaitStart');
+  const mEl = $('dtLbM'), fEl = $('dtLbF'), liveEl = $('dtLbLive'), stm = $('dtLbStart');
+  if(mEl) mEl.innerHTML = '👨 남 <b>' + mc + ' / 3</b>';
+  if(fEl) fEl.innerHTML = '👩 여 <b>' + fc + ' / 3</b>';
+  if(liveEl) liveEl.textContent = adm ? '🛠️ 로컬 미리보기 · 실시간 전송 0' : ('🟢 ' + (st.connected ? '실시간 ' : '연결 중 ') + members.length + '명 라운지');
   if(stm){
     let txt;
-    if(adm) txt = '🛠️ 관리자 미리보기 — 실제 로비에는 남 3 · 여 3 이 모여야 시작돼요 (봇 없음 🚫🤖)';
-    else if(mc >= 3 && fc >= 3) txt = '💘 6명이 모였어요! 잠시 후 자동으로 시작됩니다…';
+    if(adm) txt = '🛠️ 관리자 미리보기 — 조이스틱 · 리액션 · 한마디를 자유롭게 체험해 보세요';
+    else if(mc >= 3 && fc >= 3) txt = '💘 6명이 모였어요! 잠시 후 1:1 촛불 테이블로 자동 이동합니다…';
     else if(mc >= 3 && fc < 3) txt = '👨 남성 자리는 다 찼어요 · 여성 라이더 ' + (3 - fc) + '명 더 오면 시작!';
     else if(fc >= 3 && mc < 3) txt = '👩 여성 자리는 다 찼어요 · 남성 라이더 ' + (3 - mc) + '명 더 오면 시작!';
-    else txt = (DT.copy.waitHint || '🕯️ 실제 라이더 6명이 모이면 자동 시작돼요 · 봇은 없어요 🚫🤖') + ' · 남 ' + mc + '/3 · 여 ' + fc + '/3';
-    stm.className = 'dt-startmsg' + (mc >= 3 && fc >= 3 && !adm ? ' hot' : '');
+    else txt = '🕯️ 실제 라이더 6명(남3 · 여3)이 모이면 자동 시작 · 봇 없음 🚫🤖';
+    stm.className = 'dt-lb-start' + (mc >= 3 && fc >= 3 && !adm ? ' hot' : '');
     stm.textContent = txt;
   }
-  const waves = $('dtWaitWaves');
-  if(waves){
-    const now = Date.now();
-    st.lobbyWaves = st.lobbyWaves.filter(w=> now - w.ts < 5000).slice(-6);
-    if(!st.lobbyWaves.length) waves.innerHTML = '<div class="dt-wave-empty">아직 한마디가 없어요 — 아래 프리셋으로 먼저 인사해 보세요 👋</div>';
-    else waves.innerHTML = st.lobbyWaves.map(w=>'<div class="dt-wave ' + (w.g === 'f' ? 'f' : 'm') + '"><b>' + avatarBadge(w.g) + ' ' + esc(w.nick) + '</b> ' + esc(DT.waves[w.phrase] || '') + '</div>').join('');
-  }
-  const mine = $('dtWaitMine');
-  if(mine) mine.textContent = '내 오늘 매칭 ' + matchingToday() + '쌍 · 세션 ' + (P.stats.sessions || 0) + ' · 🛋️ 착석 완료';
-  const sl = $('dtLobbySlot'); if(sl) updateSlotBadge();
 }
 
 function lobbyTrack(){
@@ -964,6 +953,7 @@ function lobbyTrack(){
 }
 function enterLobby(){
   if(isAdminPreview()) adminCleanup();
+  LB.active = false; lbStopInput();
   clearTimeout(st.openTimer); st.openTimer = null; st.openSeen = false; st.openKey = ''; st.lobbyCand = null;
   st.lobbyWaves = []; st.lobbyRaw = {}; st.lobbyNorm = {};
   st.ready = false;
@@ -983,6 +973,7 @@ function onLobbyPresence(evt, payload){
   onLobbyChange();
 }
 function onLobbyEvent(evt, payload){
+  if(evt === 'lounge_pos'){ onLoungeEvent(evt, payload); return; }
   if(evt === 'lobby_wave' && payload && payload.uid){
     st.lobbyWaves.push({uid:payload.uid, nick:payload.nick || '라이더', g:payload.g === 'f' ? 'f' : 'm', phrase:Math.max(0, Math.min(DT.waves.length - 1, Number(payload.phrase) || 0)), ts:Number(payload.ts) || Date.now()});
     st.lobbyWaves = st.lobbyWaves.slice(-6);
@@ -2381,6 +2372,780 @@ function openMatchDropConfirm(uid){
 }
 
 /* ====================================================================
+ *  v31 P3 — 🍷 3D 와인바 라운지 (자유 이동 · 터치 조이스틱 · 실시간 위치 동기화)
+ *  · 돌아다니기 O + 리액션 이모지(🥂·👋·😊·💓) / 한마디 프리셋만 — 자유 텍스트 입력 0 (자유 채팅은 1:1 테이블에서만)
+ *  · 별도 THREE.Scene(도시·1:1 씬과 격리 · 공유 WebGLRenderer 재사용 · 드로우콜 ≤ 80)
+ *  · Supabase Realtime: 대기실 토픽(LOBBY) 'lounge_pos' 120ms 스로틀 + 900ms 하트비트 → 다른 참여자 lerp 보간
+ *  · AI 봇 0 원칙 그대로 — 대기실(ready) 실제 동시접속만 표시 · 6명(남3·여3) 도달 시 기존 room_open 자동 시작
+ *  · 후속 v31 P4 아바타 교체 슬롯: SR.Dating.setAvatarImage(playerId, url) → 빌보드 스프라이트로 즉시 교체
+ * ==================================================================== */
+const LOUNGE_DEF = { w:6.0, d:7.2, speed:2.5, radius:0.27, broadcastMs:120, heartbeatMs:900, bubbleMs:4000, reactCdMs:450, sayCdMs:1500, fov:58,
+  bounds:{x0:-2.65, x1:2.65, z0:-3.2, z1:3.15},
+  spawn:[[-1.5,0.7],[-0.7,1.25],[0.1,0.95],[-1.35,1.75],[-0.5,2.05],[0.35,1.7]] };
+const LBCFG = Object.assign({}, LOUNGE_DEF, (DT && DT.lounge) || {});
+const LB = {
+  built:false, renderer:null, scene:null, cam:null, active:false,
+  me:null, meUid:'',
+  remotes:new Map(),       // uid -> {uid, nick, g, root, sig, x, z, rot, tx, tz, trot, moving, bob, labelEl, bubEl, ...}
+  pos:{x:-1.35, z:1.05, rot:0}, moving:0,
+  joy:{active:false, id:null, dx:0, dy:0}, keys:{},
+  colliders:[],
+  lastSend:0, lastHeart:0, forceSend:false, _sentX:null, _sentZ:null, _sentRot:null,
+  myReact:null, myPreset:null, _lastReactAt:0, _lastSayAt:0,
+  camPos:null, camLook:null, fov:58, hop:0,
+  avatars:{}, remotePos:{}, seen:{}, pendingBubs:{},
+  _floorTex:null, _cityTex:null, _neonTex:null, _blTex:null, _rugTex:null, _charMat:null
+};
+const LB_TABLES = [[-2.1,-0.9],[-0.7,-0.35],[0.75,-0.95],[1.95,0.35]];
+const LB_PENDANTS = [[-1.4,-2.2],[-2.1,-0.9],[0.75,-0.95],[1.95,0.35]];
+function myGender(){ return st.profile && st.profile.gender === 'f' ? 'f' : 'm'; }
+function lbBoxHit(x, z){
+  const r = LBCFG.radius || 0.27;
+  for(const c of LB.colliders){ if(x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true; }
+  return false;
+}
+function lbStopInput(){
+  LB.keys = {}; LB.joy.active = false; LB.joy.id = null; LB.joy.dx = 0; LB.joy.dy = 0;
+  if(LBCFG._joyReset){ try{ LBCFG._joyReset(); }catch(e){} }
+}
+
+/* ---------- 절차적 텍스처 (와인바 바닥·서울 야경·네온·백라이트·러그) ---------- */
+function lbWoodFloorTex(){
+  if(LB._floorTex) return LB._floorTex;
+  const cv = SR.Tex.cnv(256, 256), c = cv.c, x = cv.x;
+  x.fillStyle = '#3b2118'; x.fillRect(0, 0, 256, 256);
+  const rows = 8, rh = 256 / rows;
+  for(let r = 0; r < rows; r++){
+    const d = (r % 2 ? 7 : 0) + Math.floor(Math.random() * 7);
+    x.fillStyle = 'rgb(' + (46 + d) + ',' + (Math.floor(26 + d * 0.6)) + ',' + (Math.floor(19 + d * 0.5)) + ')';
+    x.fillRect(0, r * rh, 256, rh - 2);
+    x.fillStyle = 'rgba(12,6,4,0.85)'; x.fillRect(0, r * rh + rh - 2, 256, 2);
+    x.fillStyle = 'rgba(12,6,4,0.6)';
+    for(let k = 0; k < 3; k++){ const px = (r * 53 + k * 97) % 256; x.fillRect(px, r * rh, 2, rh - 2); }
+    for(let k = 0; k < 8; k++){
+      x.strokeStyle = 'rgba(20,10,6,' + (0.07 + Math.random() * 0.1) + ')'; x.lineWidth = 1;
+      const gy = r * rh + Math.random() * rh; x.beginPath(); x.moveTo(0, gy); x.bezierCurveTo(80, gy + 3, 170, gy - 3, 256, gy + 2); x.stroke();
+    }
+  }
+  const t = SR.Tex.tex(c, {repeat:[2.4, 2.9]}); LB._floorTex = t; return t;
+}
+function lbCityTex(){
+  if(LB._cityTex) return LB._cityTex;
+  const cv = SR.Tex.cnv(512, 512), c = cv.c, x = cv.x;
+  const g = x.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#070d24'); g.addColorStop(0.45, '#141a44'); g.addColorStop(0.72, '#3a2452'); g.addColorStop(1, '#1a1230');
+  x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+  for(let i = 0; i < 70; i++){ x.fillStyle = 'rgba(255,240,220,' + (0.2 + Math.random() * 0.6) + ')'; x.fillRect(Math.random() * 512, Math.random() * 190, 1.6, 1.6); }
+  /* N서울타워 실루엣 */
+  x.fillStyle = '#0b0a1c';
+  x.beginPath(); x.moveTo(292, 512); x.quadraticCurveTo(336, 390, 370, 302); x.lineTo(394, 302); x.quadraticCurveTo(424, 402, 464, 512); x.closePath(); x.fill();
+  x.fillRect(374, 238, 14, 66); x.fillRect(364, 214, 34, 24);
+  x.fillStyle = '#ff6b8a'; x.fillRect(364, 208, 34, 5);
+  x.fillStyle = 'rgba(255,107,138,0.32)'; x.beginPath(); x.arc(381, 218, 24, 0, 7); x.fill();
+  /* 도시 빌딩 + 불빛 창 */
+  let bx = 0, seed = 7;
+  const rnd = ()=> (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const pal = ['#0c1028', '#10142e', '#0a0e22', '#141a36'];
+  const lit = ['#ffd98a', '#ffe9b0', '#9fe8ff', '#ffb3c8', '#fff3d0'];
+  while(bx < 512){
+    const bw = 22 + Math.floor(rnd() * 36), bh = 80 + Math.floor(rnd() * 220), by = 442 - bh;
+    x.fillStyle = pal[Math.floor(rnd() * 4)]; x.fillRect(bx, by, bw, bh + 70);
+    const cols = Math.floor(bw / 8), rows2 = Math.floor(bh / 10);
+    for(let cc = 0; cc < cols; cc++) for(let rr = 0; rr < rows2; rr++){
+      if(rnd() < 0.4){ x.fillStyle = lit[Math.floor(rnd() * 5)]; x.globalAlpha = 0.5 + rnd() * 0.5; x.fillRect(bx + 3 + cc * 8, by + 4 + rr * 10, 4, 5); }
+    }
+    x.globalAlpha = 1; bx += bw + 2;
+  }
+  /* 한강 반짝임 */
+  x.fillStyle = 'rgba(10,12,40,0.86)'; x.fillRect(0, 442, 512, 70);
+  for(let i = 0; i < 60; i++){ x.fillStyle = ['rgba(255,217,138,0.5)', 'rgba(159,232,255,0.4)', 'rgba(255,179,200,0.45)'][i % 3]; x.fillRect(Math.random() * 512, 444 + Math.random() * 60, 8 + Math.random() * 26, 2); }
+  const t = SR.Tex.tex(c); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; LB._cityTex = t; return t;
+}
+function lbNeonTex(){
+  if(LB._neonTex) return LB._neonTex;
+  const cv = SR.Tex.cnv(512, 160), x = cv.x;
+  x.clearRect(0, 0, 512, 160); x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = '700 74px Georgia, "Times New Roman", serif';
+  x.shadowColor = '#ff7a45'; x.shadowBlur = 28; x.fillStyle = '#ffd9a0'; x.fillText('WINE BAR', 256, 68);
+  x.shadowBlur = 12; x.fillStyle = '#fff3d6'; x.fillText('WINE BAR', 256, 68);
+  x.font = '700 26px Pretendard, "Apple SD Gothic Neo", sans-serif'; x.shadowColor = '#ff4d8d'; x.shadowBlur = 16; x.fillStyle = '#ff9fc0';
+  x.fillText('서울 야경 한 잔 🍷', 256, 132);
+  const t = SR.Tex.tex(cv.c); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; LB._neonTex = t; return t;
+}
+function lbBacklightTex(){
+  if(LB._blTex) return LB._blTex;
+  const cv = SR.Tex.cnv(64, 128), x = cv.x;
+  const g = x.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, 'rgba(255,170,80,0)'); g.addColorStop(0.35, 'rgba(255,150,70,0.55)'); g.addColorStop(0.75, 'rgba(255,120,60,0.85)'); g.addColorStop(1, 'rgba(120,40,30,0.2)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 128);
+  LB._blTex = SR.Tex.tex(cv.c); return LB._blTex;
+}
+function lbRugTex(){
+  if(LB._rugTex) return LB._rugTex;
+  const cv = SR.Tex.cnv(256, 256), x = cv.x;
+  x.fillStyle = '#4a1626'; x.fillRect(0, 0, 256, 256);
+  x.strokeStyle = '#c9924a'; x.lineWidth = 6; x.strokeRect(10, 10, 236, 236);
+  x.strokeStyle = 'rgba(255,209,150,0.35)'; x.lineWidth = 2; x.strokeRect(22, 22, 212, 212);
+  x.save(); x.beginPath(); x.rect(22, 22, 212, 212); x.clip();
+  x.strokeStyle = 'rgba(201,146,74,0.34)'; x.lineWidth = 3;
+  for(let i = -1; i < 6; i++){ x.beginPath(); x.moveTo(128, 12 + i * 44); x.lineTo(188, 56 + i * 44); x.lineTo(128, 100 + i * 44); x.lineTo(68, 56 + i * 44); x.closePath(); x.stroke(); }
+  x.restore();
+  LB._rugTex = SR.Tex.tex(cv.c); return LB._rugTex;
+}
+
+/* ---------- 지오메트리 버킷 병합 (재질별 1 드로우콜) ---------- */
+function lbM4(x, y, z, sx, sy, sz, rx, ry, rz){
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx || 0, ry || 0, rz || 0));
+  return new THREE.Matrix4().compose(new THREE.Vector3(x || 0, y || 0, z || 0), q, new THREE.Vector3(sx == null ? 1 : sx, sy == null ? 1 : sy, sz == null ? 1 : sz));
+}
+function lbBucketAdd(buckets, key, geo, mat4, color){
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if(mat4) g.applyMatrix4(mat4);
+  let b = buckets[key];
+  if(!b) b = buckets[key] = { pos:[], nor:[], uv:[], col:[], uvAll:true, hasColor:!!color };
+  b.pos.push(g.attributes.position.array.slice());
+  b.nor.push(g.attributes.normal ? g.attributes.normal.array.slice() : null);
+  if(g.attributes.uv && b.uvAll) b.uv.push(g.attributes.uv.array.slice()); else { b.uvAll = false; b.uv.length = 0; }
+  if(color){
+    const n = g.attributes.position.count, arr = new Float32Array(n * 3), col = new THREE.Color(color).convertSRGBToLinear();
+    for(let i = 0; i < n; i++){ arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+    b.col.push(arr);
+  }
+  if(g.dispose) g.dispose();
+}
+function lbBucketMesh(buckets, key, material){
+  const b = buckets[key]; if(!b || !b.pos.length) return null;
+  const cat = (list)=>{ let n = 0; for(const a of list) n += a.length; const out = new Float32Array(n); let o = 0; for(const a of list){ out.set(a, o); o += a.length; } return out; };
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(cat(b.pos), 3));
+  if(b.nor.length === b.pos.length && b.nor.every(Boolean)) geo.setAttribute('normal', new THREE.BufferAttribute(cat(b.nor), 3));
+  if(material.map && b.uvAll && b.uv.length === b.pos.length) geo.setAttribute('uv', new THREE.BufferAttribute(cat(b.uv), 2));
+  if(b.hasColor && b.col.length === b.pos.length) geo.setAttribute('color', new THREE.BufferAttribute(cat(b.col), 3));
+  geo.computeBoundingSphere();
+  return new THREE.Mesh(geo, material);
+}
+
+function ensureLounge(){
+  if(LB.built) return true;
+  if(!window.THREE) return false;
+  const rnd = SR.debug && SR.debug.renderer; if(!rnd) return false;
+  LB.renderer = rnd;
+  const scene = new THREE.Scene(); LB.scene = scene;
+  scene.background = new THREE.Color(0x110912);
+  const w = window.innerWidth || 390, h = window.innerHeight || 844;
+  const cam = new THREE.PerspectiveCamera(LBCFG.fov || 58, w / h, 0.08, 60); LB.cam = cam;
+  LB.fov = cam.fov;
+  LB.camPos = new THREE.Vector3(0, 4.8, 5.2); LB.camLook = new THREE.Vector3(0, 0.55, 0.4);
+  LB.hemi = new THREE.HemisphereLight(0xffd0a0, 0x1e0d18, 0.36); scene.add(LB.hemi);
+  const amb = new THREE.AmbientLight(0xffbe84, 0.10); scene.add(amb);
+  const p1 = new THREE.PointLight(0xff9a48, 0.85, 9, 1.5); p1.position.set(-1.4, 2.25, -1.5); scene.add(p1);
+  const p2 = new THREE.PointLight(0xffb56a, 0.62, 9, 1.5); p2.position.set(0.5, 2.4, 1.2); scene.add(p2);
+  const p3 = new THREE.PointLight(0x8d5cff, 0.40, 9, 1.5); p3.position.set(1.9, 1.9, -2.6); scene.add(p3);
+  LB.colliders = [
+    {x0:-3.05, x1:0.2, z0:-2.95, z1:-1.98},     // 와인바 카운터
+    {x0:-2.48, x1:-1.72, z0:-1.28, z1:-0.52},   // 하이테이블 1
+    {x0:-1.08, x1:-0.32, z0:-0.73, z1:0.03},    // 하이테이블 2
+    {x0:0.37, x1:1.13, z0:-1.33, z1:-0.57},     // 하이테이블 3
+    {x0:1.57, x1:2.33, z0:-0.03, z1:0.73},      // 하이테이블 4
+    {x0:2.30, x1:3.05, z0:1.00, z1:3.15},       // 벨벳 소파
+    {x0:1.25, x1:1.85, z0:1.70, z1:2.30},       // 라운지 커피 테이블
+    {x0:-2.66, x1:-1.96, z0:2.22, z1:2.92}      // 벨벳 암체어
+  ];
+  const B = {}, M = lbM4;
+  const BOX = SR.GEO.box, PLANE = SR.GEO.plane, CYL = SR.GEO.cyl, SPH = SR.GEO.sphere, SPHL = SR.GEO.sphereLo, CONE = SR.GEO.cone;
+  const RX = -Math.PI / 2;
+  /* 바닥 */
+  lbBucketAdd(B, 'floor', PLANE, M(0, 0, 0, 6.0, 7.2, 1, RX, 0, 0));
+  /* 벽 (뒤쪽 창문 개구부 포함 · 앞벽 없음 — 3인칭 카메라가 밖에서 내려다봄) */
+  lbBucketAdd(B, 'wall', BOX, M(-3.05, 1.45, 0, 0.1, 2.9, 7.2));
+  lbBucketAdd(B, 'wall', BOX, M(3.05, 1.45, 0, 0.1, 2.9, 7.2));
+  lbBucketAdd(B, 'wall', BOX, M(-1.25, 1.45, -3.65, 3.6, 2.9, 0.1));
+  lbBucketAdd(B, 'wall', BOX, M(1.7, 0.175, -3.65, 2.3, 0.35, 0.1));
+  lbBucketAdd(B, 'wall', BOX, M(1.7, 2.625, -3.65, 2.3, 0.55, 0.1));
+  lbBucketAdd(B, 'wall', BOX, M(2.95, 1.45, -3.65, 0.2, 2.9, 0.1));
+  /* 다크 우드: 웨인스코팅 · 바 카운터 · 진열 선반 · 창틀 · 테이블 기둥 · 가구 다리 */
+  lbBucketAdd(B, 'wood', BOX, M(-2.99, 0.45, 0, 0.04, 0.9, 7.0));
+  lbBucketAdd(B, 'wood', BOX, M(2.99, 0.45, 0, 0.04, 0.9, 7.0));
+  lbBucketAdd(B, 'wood', BOX, M(-1.25, 0.45, -3.59, 3.55, 0.9, 0.04));
+  lbBucketAdd(B, 'wood', BOX, M(-1.4, 0.5, -2.4, 3.10, 1.0, 0.66));          // 바 카운터 몸체
+  lbBucketAdd(B, 'wood', BOX, M(-1.4, 0.5, -3.35, 3.10, 1.0, 0.42));         // 진열장 하부
+  lbBucketAdd(B, 'wood', BOX, M(-1.4, 1.18, -3.34, 3.0, 0.05, 0.30));
+  lbBucketAdd(B, 'wood', BOX, M(-1.4, 1.58, -3.34, 3.0, 0.05, 0.30));
+  lbBucketAdd(B, 'wood', BOX, M(-1.4, 1.98, -3.34, 3.0, 0.05, 0.30));
+  lbBucketAdd(B, 'wood', BOX, M(-2.86, 1.66, -3.34, 0.08, 1.10, 0.30));
+  lbBucketAdd(B, 'wood', BOX, M(0.06, 1.66, -3.34, 0.08, 1.10, 0.30));
+  lbBucketAdd(B, 'wood', BOX, M(-1.4, 2.24, -3.34, 3.08, 0.10, 0.34));
+  /* 통유리 서울 야경 창틀 (뒤 오른쪽) */
+  lbBucketAdd(B, 'wood', BOX, M(0.55, 1.35, -3.585, 0.07, 2.0, 0.07));
+  lbBucketAdd(B, 'wood', BOX, M(2.85, 1.35, -3.585, 0.07, 2.0, 0.07));
+  lbBucketAdd(B, 'wood', BOX, M(1.7, 2.35, -3.585, 2.30, 0.07, 0.07));
+  lbBucketAdd(B, 'wood', BOX, M(1.7, 0.35, -3.585, 2.30, 0.07, 0.07));
+  lbBucketAdd(B, 'wood', BOX, M(1.7, 1.35, -3.585, 0.05, 1.95, 0.06));
+  lbBucketAdd(B, 'wood', BOX, M(1.7, 1.35, -3.585, 2.25, 0.05, 0.06));
+  /* 하이테이블 4개 기둥·받침 */
+  for(const t of LB_TABLES){
+    lbBucketAdd(B, 'wood', CYL, M(t[0], 0.48, t[1], 0.055, 0.96, 0.055));
+    lbBucketAdd(B, 'wood', CYL, M(t[0], 0.02, t[1], 0.20, 0.035, 0.20));
+  }
+  /* 커피 테이블 기둥 */
+  lbBucketAdd(B, 'wood', CYL, M(1.55, 0.21, 2.0, 0.05, 0.42, 0.05));
+  lbBucketAdd(B, 'wood', CYL, M(1.55, 0.02, 2.0, 0.16, 0.035, 0.16));
+  /* 소파·암체어 다리 */
+  for(const lx of [2.40, 2.86]) for(const lz of [1.20, 3.00]) lbBucketAdd(B, 'wood', BOX, M(lx, 0.025, lz, 0.06, 0.05, 0.06));
+  for(const lx of [-2.58, -2.04]) for(const lz of [2.32, 2.82]) lbBucketAdd(B, 'wood', BOX, M(lx, 0.025, lz, 0.06, 0.05, 0.06));
+  /* 대리석: 바 상판 · 테이블 상판 · 커피 테이블 상판 */
+  lbBucketAdd(B, 'marble', BOX, M(-1.4, 1.035, -2.38, 3.22, 0.07, 0.84));
+  for(const t of LB_TABLES) lbBucketAdd(B, 'marble', CYL, M(t[0], 0.99, t[1], 0.34, 0.05, 0.34));
+  lbBucketAdd(B, 'marble', CYL, M(1.55, 0.43, 2.0, 0.30, 0.04, 0.30));
+  /* 황동: 풋레일 · 펜던트 줄 · 소켓 · 촛대 받침 */
+  lbBucketAdd(B, 'brass', CYL, M(-1.4, 0.18, -1.99, 0.03, 3.0, 0.03, 0, 0, Math.PI / 2));
+  for(const bx of [-2.6, -1.4, -0.2]) lbBucketAdd(B, 'brass', BOX, M(bx, 0.18, -2.02, 0.05, 0.36, 0.05));
+  for(const p of LB_PENDANTS){
+    lbBucketAdd(B, 'brass', CYL, M(p[0], 2.58, p[1], 0.012, 0.64, 0.012));
+    lbBucketAdd(B, 'brass', CYL, M(p[0], 2.30, p[1], 0.045, 0.06, 0.045));
+  }
+  for(const t of LB_TABLES) lbBucketAdd(B, 'brass', CYL, M(t[0], 1.02, t[1], 0.075, 0.012, 0.075));
+  lbBucketAdd(B, 'brass', CYL, M(1.55, 0.455, 2.0, 0.075, 0.012, 0.075));
+  /* 펜던트 갓 · 전구 */
+  for(const p of LB_PENDANTS){
+    lbBucketAdd(B, 'shade', CONE, M(p[0], 2.20, p[1], 0.21, 0.17, 0.21));
+    lbBucketAdd(B, 'bulb', SPH, M(p[0], 2.11, p[1], 0.05, 0.05, 0.05));
+  }
+  /* 촛불 (하이테이블 4 + 커피 테이블 1) */
+  for(const t of LB_TABLES){
+    lbBucketAdd(B, 'wax', CYL, M(t[0], 1.045, t[1], 0.045, 0.08, 0.045));
+    lbBucketAdd(B, 'flame', SPH, M(t[0], 1.11, t[1], 0.022, 0.038, 0.022));
+  }
+  lbBucketAdd(B, 'wax', CYL, M(1.55, 0.48, 2.0, 0.045, 0.08, 0.045));
+  lbBucketAdd(B, 'flame', SPH, M(1.55, 0.545, 2.0, 0.022, 0.038, 0.022));
+  /* 와인잔 (테이블 2잔씩 + 바 1잔 + 커피 테이블 1잔) */
+  for(const t of LB_TABLES){
+    for(const s of [-0.15, 0.15]){
+      lbBucketAdd(B, 'glass', CYL, M(t[0] + s, 1.06, t[1] + 0.06, 0.007, 0.09, 0.007));
+      lbBucketAdd(B, 'glass', CYL, M(t[0] + s, 1.135, t[1] + 0.06, 0.033, 0.08, 0.033));
+    }
+  }
+  lbBucketAdd(B, 'glass', CYL, M(-0.55, 1.11, -2.28, 0.007, 0.09, 0.007)); lbBucketAdd(B, 'glass', CYL, M(-0.55, 1.185, -2.28, 0.033, 0.08, 0.033));
+  lbBucketAdd(B, 'glass', CYL, M(1.42, 0.50, 2.0, 0.007, 0.09, 0.007)); lbBucketAdd(B, 'glass', CYL, M(1.42, 0.575, 2.0, 0.033, 0.08, 0.033));
+  /* 벨벳 소파 (오른쪽 벽) + 암체어 (왼쪽 아래) */
+  lbBucketAdd(B, 'velvet', BOX, M(2.63, 0.21, 2.1, 0.64, 0.42, 2.06));
+  lbBucketAdd(B, 'velvet', BOX, M(2.86, 0.74, 2.1, 0.18, 0.66, 2.06));
+  lbBucketAdd(B, 'velvet', BOX, M(2.63, 0.45, 1.13, 0.64, 0.56, 0.16));
+  lbBucketAdd(B, 'velvet', BOX, M(2.63, 0.45, 3.07, 0.64, 0.56, 0.16));
+  lbBucketAdd(B, 'velvet', BOX, M(-2.31, 0.21, 2.57, 0.68, 0.42, 0.66));
+  lbBucketAdd(B, 'velvet', BOX, M(-2.31, 0.74, 2.86, 0.68, 0.64, 0.16));
+  lbBucketAdd(B, 'velvet', BOX, M(-2.62, 0.45, 2.55, 0.14, 0.55, 0.66));
+  lbBucketAdd(B, 'velvet', BOX, M(-2.0, 0.45, 2.55, 0.14, 0.55, 0.66));
+  lbBucketAdd(B, 'cushion', BOX, M(2.55, 0.48, 1.62, 0.52, 0.14, 0.86));
+  lbBucketAdd(B, 'cushion', BOX, M(2.55, 0.48, 2.56, 0.52, 0.14, 0.86));
+  lbBucketAdd(B, 'cushion', BOX, M(2.70, 0.76, 1.62, 0.14, 0.38, 0.80));
+  lbBucketAdd(B, 'cushion', BOX, M(2.70, 0.76, 2.56, 0.14, 0.38, 0.80));
+  lbBucketAdd(B, 'cushion', BOX, M(-2.31, 0.48, 2.52, 0.54, 0.14, 0.52));
+  lbBucketAdd(B, 'cushion', BOX, M(-2.31, 0.76, 2.80, 0.54, 0.38, 0.13));
+  /* 러그 */
+  lbBucketAdd(B, 'rug', PLANE, M(1.45, 0.012, 2.05, 2.3, 2.5, 1, RX, 0, 0));
+  /* 따뜻한 글로우 (촛불 풀 · 펜던트 빛 번짐 · 벽 스콘) — 가산 혼합 1콜 */
+  for(const t of LB_TABLES) lbBucketAdd(B, 'glow', PLANE, M(t[0], 1.022, t[1], 0.72, 0.72, 1, RX, 0, 0));
+  lbBucketAdd(B, 'glow', PLANE, M(1.55, 0.458, 2.0, 0.66, 0.66, 1, RX, 0, 0));
+  for(const p of LB_PENDANTS){
+    lbBucketAdd(B, 'glow', PLANE, M(p[0], 2.12, p[1] + 0.04, 1.05, 1.05, 1));
+    lbBucketAdd(B, 'glow', PLANE, M(p[0], 1.08, p[1], 1.7, 1.7, 1, RX, 0, 0));
+  }
+  lbBucketAdd(B, 'glow', PLANE, M(-2.965, 1.9, -0.3, 0.85, 0.85, 1, 0, Math.PI / 2, 0));
+  lbBucketAdd(B, 'glow', PLANE, M(-2.965, 1.9, 1.4, 0.85, 0.85, 1, 0, Math.PI / 2, 0));
+  lbBucketAdd(B, 'glow', PLANE, M(2.965, 1.9, 2.1, 0.85, 0.85, 1, 0, -Math.PI / 2, 0));
+  /* 창밖 서울 야경 · 바 백라이트 · 네온 사인 (야경은 비스듬한 시야에서도 빈틈 0 — 넓게) */
+  lbBucketAdd(B, 'city', PLANE, M(1.7, 1.35, -3.76, 3.4, 2.6, 1));
+  lbBucketAdd(B, 'backlight', PLANE, M(-1.4, 1.55, -3.56, 2.95, 1.5, 1));
+  lbBucketAdd(B, 'neon', PLANE, M(-1.4, 2.62, -3.5, 1.75, 0.52, 1));
+
+  /* 재질 → 메시 */
+  const MW = new THREE.MeshStandardMaterial({color:0x261624, roughness:0.9, metalness:0.02, emissive:0x0c060c, emissiveIntensity:0.5});
+  const MWd = new THREE.MeshStandardMaterial({color:0x4e2c1a, roughness:0.7, metalness:0.05, emissive:0x120804, emissiveIntensity:0.45});
+  const MM = new THREE.MeshStandardMaterial({color:0xc4b6a2, roughness:0.34, metalness:0.05, emissive:0x0e0905, emissiveIntensity:0.28});
+  const MB = new THREE.MeshStandardMaterial({color:0xa8783c, roughness:0.32, metalness:0.75, emissive:0x1e1206, emissiveIntensity:0.3});
+  const MS = new THREE.MeshStandardMaterial({color:0xd08a42, roughness:0.55, metalness:0.1, emissive:0x7a3f0e, emissiveIntensity:0.6, side:THREE.DoubleSide});
+  const MV = new THREE.MeshStandardMaterial({color:0x5a1632, roughness:0.92, metalness:0.02, emissive:0x14060b, emissiveIntensity:0.55});
+  const MC = new THREE.MeshStandardMaterial({color:0x9a3a55, roughness:0.9, metalness:0.02, emissive:0x1a0710, emissiveIntensity:0.5});
+  const MG = new THREE.MeshStandardMaterial({color:0xdce8ff, roughness:0.08, metalness:0.1, transparent:true, opacity:0.34, depthWrite:false});
+  const MF = new THREE.MeshBasicMaterial({color:0xffd27a, toneMapped:false});
+  const MBu = new THREE.MeshBasicMaterial({color:0xffd9a0, toneMapped:false});
+  const MGlow = new THREE.MeshBasicMaterial({map:SR.Tex.glow('#ffbf6e'), transparent:true, opacity:0.34, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false});
+  const MFloor = new THREE.MeshStandardMaterial({map:lbWoodFloorTex(), roughness:0.78, metalness:0.04, emissive:0x0e0705, emissiveIntensity:0.4});
+  const MCity = new THREE.MeshBasicMaterial({map:lbCityTex(), toneMapped:false});
+  const MNeon = new THREE.MeshBasicMaterial({map:lbNeonTex(), transparent:true, toneMapped:false, depthWrite:false});
+  const MBack = new THREE.MeshBasicMaterial({map:lbBacklightTex(), transparent:true, toneMapped:false, depthWrite:false});
+  const MRug = new THREE.MeshBasicMaterial({map:lbRugTex(), toneMapped:false});
+  const env = new THREE.Group(); env.name = 'lbEnv';
+  const put = (key, mat)=>{ const m = lbBucketMesh(B, key, mat); if(m){ m.name = 'lb-' + key; m.frustumCulled = false; env.add(m); } };
+  put('floor', MFloor); put('wall', MW); put('wood', MWd); put('marble', MM); put('brass', MB); put('shade', MS);
+  put('bulb', MBu); put('wax', MM); put('flame', MF); put('glass', MG); put('velvet', MV); put('cushion', MC);
+  put('rug', MRug); put('glow', MGlow); put('city', MCity); put('backlight', MBack); put('neon', MNeon);
+  scene.add(env);
+  /* 와인병 36개 — InstancedMesh 1콜 */
+  try{
+    const parts = [
+      {g: CYL, m: M(0, 0.11, 0, 0.052, 0.22, 0.052)},
+      {g: CYL, m: M(0, 0.27, 0, 0.018, 0.11, 0.018)},
+      {g: CYL, m: M(0, 0.335, 0, 0.02, 0.025, 0.02)}
+    ];
+    const bArr = {pos:[], nor:[]};
+    for(const p of parts){ const g = p.g.index ? p.g.toNonIndexed() : p.g.clone(); g.applyMatrix4(p.m); bArr.pos.push(g.attributes.position.array.slice()); bArr.nor.push(g.attributes.normal.array.slice()); g.dispose(); }
+    const cat = list=>{ let n = 0; for(const a of list) n += a.length; const out = new Float32Array(n); let o = 0; for(const a of list){ out.set(a, o); o += a.length; } return out; };
+    const bgeo = new THREE.BufferGeometry();
+    bgeo.setAttribute('position', new THREE.BufferAttribute(cat(bArr.pos), 3)); bgeo.setAttribute('normal', new THREE.BufferAttribute(cat(bArr.nor), 3));
+    const bmat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.25, metalness:0.15, emissive:0x140a06, emissiveIntensity:0.8});
+    const rows3 = [1.0, 1.205, 1.605];
+    const inst = new THREE.InstancedMesh(bgeo, bmat, 12 * rows3.length);
+    const dummy = new THREE.Object3D(); const cols = [0x0c2414, 0x2e1209, 0x141c0e, 0x3a2410, 0x1e0d16, 0x0f2016, 0x4a3412, 0x141a2e];
+    const tmpC = new THREE.Color(); let bi = 0;
+    for(let ri = 0; ri < rows3.length; ri++){
+      for(let ci = 0; ci < 12; ci++){
+        const bx = -2.72 + ci * 0.235 + (ri % 2 ? 0.04 : 0);
+        const s = 0.92 + ((ci * 7 + ri * 13) % 10) / 60;
+        dummy.position.set(bx, rows3[ri], -3.34 + ((ci % 3) - 1) * 0.045);
+        dummy.rotation.set(0, (ci * 1.3) % 1.2, 0);
+        dummy.scale.set(s, 0.9 + ((ci + ri) % 5) / 14, s);
+        dummy.updateMatrix(); inst.setMatrixAt(bi, dummy.matrix);
+        tmpC.setHex(cols[(ci + ri * 3) % cols.length]); inst.setColorAt(bi, tmpC); bi++;
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true; if(inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.frustumCulled = false; inst.name = 'lb-bottles'; env.add(inst);
+  }catch(e){ /* 인스턴스 실패 시 병만 생략 */ }
+  LB.built = true;
+  return true;
+}
+
+/* ---------- 와인바 캐릭터: buildChar → 재질별 구운 리지드(2콜) ---------- */
+function lbDispose(root){
+  if(!root) return;
+  root.traverse && root.traverse(c=>{ if(c.geometry && !c.userData.__sharedGeo) c.geometry.dispose && c.geometry.dispose(); });
+}
+function lbLookFor(uid, g){
+  if(uid === myUid()){
+    const w = myWire();
+    return {coat:w.coat, pants:w.pants, jacketStyle:w.jacketStyle, hair:w.hair, hairColor:w.hairColor, cosmetic:w.cosmetic};
+  }
+  const dout = dateOutfitFor(uid, g === 'f' ? 'f' : 'm') || {};
+  const gd = (A.GENDER && A.GENDER[g === 'f' ? 'female' : 'male']) || {};
+  return { coat: dout.coat || '#ecd9b6', pants: dout.pants || '#3f4c66', jacketStyle: dout.jacketStyle || 'jacket',
+    hair: gd.hair || (g === 'f' ? 'long' : 'short'), hairColor: gd.hairColor == null ? 0x241a15 : gd.hairColor };
+}
+function lbBakeChar(look, gender){
+  const g = gender === 'f' ? 'female' : 'male';
+  const built = A.buildChar();
+  const r = built.userData.refs;
+  if(r.helmG) r.helmG.visible = false;
+  if(r.shadow) r.shadow.visible = false;
+  try{ A.applyCharOutfit(built, outfitOfLook(look, g)); }catch(e){}
+  try{ A.applyGender(built, g); }catch(e){}
+  const hg = r && r.headG;
+  if(hg){
+    const style = (look && look.hair) || (g === 'female' ? 'long' : 'short');
+    const col = (look && look.hairColor != null) ? look.hairColor : ((A.GENDER && A.GENDER[g]) ? A.GENDER[g].hairColor : 0x241a15);
+    if(A.setHeadHair) A.setHeadHair(hg, style, col);
+    if(A.applyCosmeticHead) A.applyCosmeticHead(hg, (look && look.cosmetic) || null);
+  }
+  built.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(built.matrixWorld).invert();
+  const lam = { pos:[], nor:[], col:[] }, tex = new Map();
+  const walk = (o)=>{
+    if(o.visible === false) return;
+    if(o.isMesh && o.geometry && o.material && !Array.isArray(o.material)){
+      const m = o.material;
+      const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+      if(m.map && geo.attributes.uv){
+        let b = tex.get(m.uuid); if(!b){ b = {mat:m, pos:[], nor:[], uv:[]}; tex.set(m.uuid, b); }
+        b.pos.push(geo.attributes.position.array.slice());
+        b.nor.push(geo.attributes.normal ? geo.attributes.normal.array.slice() : null);
+        b.uv.push(geo.attributes.uv.array.slice());
+      } else {
+        const c = m.color || new THREE.Color(0xffffff);
+        const n = geo.attributes.position.count, arr = new Float32Array(n * 3);
+        for(let i = 0; i < n; i++){ arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+        lam.pos.push(geo.attributes.position.array.slice());
+        lam.nor.push(geo.attributes.normal ? geo.attributes.normal.array.slice() : null);
+        lam.col.push(arr);
+      }
+      if(geo.dispose) geo.dispose();
+    }
+    if(o.children) for(const c of o.children) walk(c);
+  };
+  walk(built);
+  const cat = list=>{ let n = 0; for(const a of list) n += a.length; const out = new Float32Array(n); let o2 = 0; for(const a of list){ out.set(a, o2); o2 += a.length; } return out; };
+  const root = new THREE.Group();
+  if(lam.pos.length){
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(cat(lam.pos), 3));
+    if(lam.nor.length === lam.pos.length && lam.nor.every(Boolean)) geo.setAttribute('normal', new THREE.BufferAttribute(cat(lam.nor), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(cat(lam.col), 3));
+    geo.computeBoundingSphere();
+    if(!LB._charMat) LB._charMat = new THREE.MeshLambertMaterial({vertexColors:true});
+    root.add(new THREE.Mesh(geo, LB._charMat));
+  }
+  for(const b of tex.values()){
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(cat(b.pos), 3));
+    if(b.nor.length === b.pos.length && b.nor.every(Boolean)) geo.setAttribute('normal', new THREE.BufferAttribute(cat(b.nor), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(cat(b.uv), 2));
+    geo.computeBoundingSphere();
+    root.add(new THREE.Mesh(geo, b.mat));
+  }
+  root.userData.__lb = true;
+  return root;
+}
+function lbApplyAvatar(ent){
+  if(!ent || !ent.root) return;
+  const url = LB.avatars[ent.uid];
+  if(ent.avatarSprite){
+    try{ ent.root.remove(ent.avatarSprite); const m = ent.avatarSprite.material; if(m){ if(m.map && m.map.__lbAv) m.map.dispose(); m.dispose(); } }catch(e){}
+    ent.avatarSprite = null;
+  }
+  const meshes = ent.root.children.filter(c=> c.isMesh);
+  if(!url){ meshes.forEach(c=>{ c.visible = true; }); return; }
+  meshes.forEach(c=>{ c.visible = false; });
+  const mat = new THREE.SpriteMaterial({ transparent:true, depthWrite:false, fog:false, toneMapped:false });
+  const sp = new THREE.Sprite(mat); sp.scale.set(0.82, 1.44, 1); sp.position.set(0, 0.74, 0); sp.renderOrder = 2;
+  ent.root.add(sp); ent.avatarSprite = sp;
+  try{ new THREE.TextureLoader().load(url, (tx)=>{ tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.__lbAv = true; mat.map = tx; mat.needsUpdate = true; }, undefined, ()=>{}); }catch(e){}
+}
+/* v31 P4 후속 아바타 교체 슬롯: playerId(uid)의 빌보드 일러스트 URL을 설정/해제 ('' 또는 null = 3D 캐릭터로 복귀) */
+function setAvatarImage(playerId, url){
+  const id = String(playerId || ''); if(!id) return false;
+  if(url) LB.avatars[id] = String(url); else delete LB.avatars[id];
+  if(LB.me && LB.me.uid === id) lbApplyAvatar(LB.me);
+  const r = LB.remotes.get(id); if(r) lbApplyAvatar(r);
+  return true;
+}
+function lbSetChar(ent, look, gender){
+  if(!ent) return;
+  const sig = 'lb|' + charSig(look, gender);
+  if(ent.root && ent.sig === sig){ if(!ent.avatarSprite && LB.avatars[ent.uid]) lbApplyAvatar(ent); return; }
+  if(ent.root){ try{ LB.scene.remove(ent.root); }catch(e){} lbDispose(ent.root); }
+  ent.root = lbBakeChar(look, gender);
+  ent.sig = sig;
+  ent.root.position.set(ent.x || 0, 0, ent.z || 0);
+  ent.root.rotation.y = ent.rot || 0;
+  LB.scene.add(ent.root);
+  lbApplyAvatar(ent);
+}
+function lbRoster(){
+  try{ return waitMembers().map(m=>({uid:m.uid, nick:m.nick || '라이더', g:m.g === 'f' ? 'f' : 'm'})); }catch(e){ return []; }
+}
+/* 대기실 ready 멤버 + 나를 uid 사전순 정렬한 deterministic 스폰 인덱스 — 모든 기기가 같은 자리 배정 */
+function lbSpawnFor(uid){
+  const ids = [], seen = {};
+  try{ for(const m of waitMembers()){ if(m && m.uid && !seen[m.uid]){ seen[m.uid] = 1; ids.push(m.uid); } } }catch(e){}
+  if(!seen[uid]) ids.push(uid);
+  if(!seen[myUid()] && myUid() !== uid) ids.push(myUid());
+  ids.sort();
+  const idx = Math.max(0, ids.indexOf(uid));
+  return (LBCFG.spawn && LBCFG.spawn[idx % LBCFG.spawn.length]) || [0, 1.2];
+}
+/* 스폰 겹침 방지 — 이미 다른 참여자가 차지한 자리(0.55m 이내)면 다음 빈 스폰으로 */
+function lbKnownOthers(exceptUid){
+  const out = [];
+  if(myUid() !== exceptUid) out.push([LB.pos.x, LB.pos.z]);
+  for(const [uid, r] of LB.remotes){ if(uid !== exceptUid) out.push([r.tx, r.tz]); }
+  for(const uid in LB.remotePos){ if(uid !== exceptUid) out.push([LB.remotePos[uid].x, LB.remotePos[uid].z]); }
+  return out;
+}
+function lbPickSpawn(uid, avoid){
+  const sp = LBCFG.spawn || [[0, 1.2]];
+  const pref = lbSpawnFor(uid);
+  let start = 0;
+  for(let i = 0; i < sp.length; i++){ if(sp[i][0] === pref[0] && sp[i][1] === pref[1]){ start = i; break; } }
+  const free = (p)=>{ if(!avoid || !avoid.length) return true; for(const a of avoid){ if(Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.55) return false; } return true; };
+  for(let k = 0; k < sp.length; k++){ const p = sp[(start + k) % sp.length]; if(free(p)) return p; }
+  return pref;
+}
+function lbResetPos(){
+  const sp = lbPickSpawn(myUid(), lbKnownOthers(myUid()));
+  LB.pos.x = sp[0]; LB.pos.z = sp[1]; LB.pos.rot = 0; LB.moving = 0;
+  LB._sentX = LB._sentZ = LB._sentRot = null; LB.lastSend = 0; LB.lastHeart = 0; LB.forceSend = true;
+  LB.myReact = null; LB.myPreset = null; LB.hop = 0;
+  lbStopInput();
+  lbSnapCam();
+}
+function lbSnapCam(){
+  if(!LB.camPos || !LB.camLook) return;
+  LB.camPos.set(clamp(LB.pos.x * 0.5, -1.15, 1.15), 4.8, clamp(LB.pos.z + 4.15, 2.2, 6.8));
+  LB.camLook.set(clamp(LB.pos.x * 0.55, -1.0, 1.0), 0.55, clamp(LB.pos.z - 1.05, -2.6, 2.4));
+}
+function lbEnsureMe(){
+  const uid = myUid(), g = myGender();
+  if(!LB.me || LB.me.uid !== uid){
+    LB.me = { uid:uid, isMe:true, root:null, sig:'', x:LB.pos.x, z:LB.pos.z, rot:LB.pos.rot, g:g, nick:myNick(),
+      labelEl:null, bubEl:null, bubIcoEl:null, bubTxEl:null, bubUntil:0, avatarSprite:null };
+    LB.meUid = uid;
+  }
+  LB.me.g = g; LB.me.nick = myNick();
+  lbSetChar(LB.me, lbLookFor(uid, g), g);
+  return LB.me;
+}
+function lbEnsureRemote(m, idx){
+  let r = LB.remotes.get(m.uid);
+  if(!r){
+    const sp = lbPickSpawn(m.uid, lbKnownOthers(m.uid));
+    const saved = LB.remotePos[m.uid];
+    const x = saved ? clamp(saved.x, -2.65, 2.65) : sp[0], z = saved ? clamp(saved.z, -3.2, 3.15) : sp[1];
+    r = { uid:m.uid, isMe:false, root:null, sig:'', nick:m.nick || '라이더', g:m.g === 'f' ? 'f' : 'm',
+      x:x, z:z, rot: saved ? saved.rot : 0, tx:x, tz:z, trot: saved ? saved.rot : 0, moving:0, bob:Math.random() * 6,
+      labelEl:null, bubEl:null, bubIcoEl:null, bubTxEl:null, bubUntil:0, avatarSprite:null };
+    LB.remotes.set(m.uid, r);
+  } else { r.nick = m.nick || r.nick; r.g = m.g === 'f' ? 'f' : 'm'; }
+  lbSetChar(r, lbLookFor(m.uid, r.g), r.g);
+  const pb = LB.pendingBubs[m.uid];
+  if(pb){ delete LB.pendingBubs[m.uid]; if(pb.until > Date.now()) lbBubble(r, pb.ico, pb.tx, pb.until - Date.now()); }
+  return r;
+}
+function lbSyncRoster(){
+  if(!LB.built) return;
+  const list = lbRoster(), meId = myUid(), ids = new Set(list.map(m=>m.uid));
+  for(const [uid, r] of Array.from(LB.remotes.entries())){
+    if(uid === meId || !ids.has(uid)){
+      if(r.root){ try{ LB.scene.remove(r.root); }catch(e){} lbDispose(r.root); }
+      if(r.labelEl && r.labelEl.parentNode) r.labelEl.parentNode.removeChild(r.labelEl);
+      LB.remotes.delete(uid);
+    }
+  }
+  list.forEach((m, idx)=>{ if(m.uid !== meId) lbEnsureRemote(m, idx); });
+}
+function lbEnsureLabel(ent){
+  const wrapEl = $('dtLbLabels'); if(!wrapEl || !ent) return null;
+  if(ent.labelEl && ent.labelEl.parentNode === wrapEl) return ent.labelEl;
+  const el = document.createElement('div');
+  el.className = 'dt-lb-p ' + (ent.g === 'f' ? 'f' : 'm') + (ent.isMe ? ' me' : '');
+  el.innerHTML = '<div class="dt-lb-bub"><span class="dt-lb-bub-ico"></span><em class="dt-lb-bub-tx"></em></div>' +
+    '<div class="dt-lb-nm"><i>' + avatarBadge(ent.g) + '</i><b>' + esc(ent.nick) + '</b>' + (ent.isMe ? '<u>나</u>' : '') + '</div>';
+  wrapEl.appendChild(el);
+  ent.labelEl = el; ent.bubEl = el.querySelector('.dt-lb-bub'); ent.bubIcoEl = el.querySelector('.dt-lb-bub-ico'); ent.bubTxEl = el.querySelector('.dt-lb-bub-tx');
+  return el;
+}
+function lbBubble(ent, ico, text, ms){
+  if(!ent) return;
+  lbEnsureLabel(ent);
+  ent.bubUntil = Date.now() + Math.max(400, ms || LBCFG.bubbleMs || 4000);
+  if(ent.bubIcoEl) ent.bubIcoEl.textContent = ico || '💬';
+  if(ent.bubTxEl) ent.bubTxEl.textContent = text || '';
+  if(ent.bubEl) ent.bubEl.classList.add('on');
+}
+function lbQueueBubble(uid, ico, tx, until){
+  const r = LB.remotes.get(uid);
+  if(r){ lbBubble(r, ico, tx, until - Date.now()); return; }
+  LB.pendingBubs[uid] = {ico:ico, tx:tx, until:until};
+}
+const _lbV = { v:null };
+function lbUpdateLabels(now){
+  if(!_lbV.v && window.THREE) _lbV.v = new THREE.Vector3();
+  if(!_lbV.v) return;
+  const w = window.innerWidth || 390, h = window.innerHeight || 844, cam = LB.cam; if(!cam) return;
+  const all = []; if(LB.me) all.push(LB.me); for(const r of LB.remotes.values()) all.push(r);
+  for(const ent of all){
+    if(!ent || !ent.root) continue;
+    if(ent.bubUntil && now > ent.bubUntil){ ent.bubUntil = 0; if(ent.bubEl) ent.bubEl.classList.remove('on'); }
+    const el = lbEnsureLabel(ent); if(!el) continue;
+    _lbV.v.set(ent.root.position.x, 2.02, ent.root.position.z).project(cam);
+    const sx = (_lbV.v.x * 0.5 + 0.5) * w, sy = (-_lbV.v.y * 0.5 + 0.5) * h;
+    if(_lbV.v.z < -1 || _lbV.v.z > 1 || sx < -70 || sx > w + 70 || sy < 62 || sy > h - 150){ el.style.display = 'none'; continue; }
+    if(el.style.display === 'none') el.style.display = '';
+    el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-100%)';
+  }
+}
+function lbShowShake(){
+  const box = $('dtLounge'); if(!box) return;
+  box.classList.remove('dt-lb-shake'); void box.offsetWidth; box.classList.add('dt-lb-shake');
+}
+function lbDoReact(kind){
+  const def = (LBCFG.reacts || []).find(x=>x.id === kind); if(!def) return false;
+  if(st.screen !== 'waitroom' || !st.open) return false;
+  const now = Date.now();
+  if(now - (LB._lastReactAt || 0) < (LBCFG.reactCdMs || 450)) return false;
+  LB._lastReactAt = now;
+  LB.myReact = {kind:kind, ts:now}; LB.forceSend = true;
+  if(LB.me) lbBubble(LB.me, def.icon, def.label, LBCFG.bubbleMs || 4000);
+  LB.hop = 1;
+  sfx('chime'); haptic(8);
+  return true;
+}
+function lbSplitPreset(txt){
+  const s = String(txt || '💬 한마디');
+  const m = s.match(/^(\S+)\s+(.*)$/);
+  return m ? {ico:m[1], tx:m[2]} : {ico:'💬', tx:s};
+}
+function lbDoSay(phrase){
+  if(st.screen !== 'waitroom' || !st.open) return false;
+  const now = Date.now();
+  if(now - (LB._lastSayAt || 0) < (LBCFG.sayCdMs || 1500)){ toast('한마디는 잠시 뒤에 다시 보낼 수 있어요', '', 1500); return false; }
+  const i = Math.max(0, Math.min(DT.waves.length - 1, Number(phrase) || 0));
+  LB._lastSayAt = now;
+  LB.myPreset = {phrase:i, ts:now}; LB.forceSend = true;
+  const sp = lbSplitPreset(DT.waves[i]);
+  if(LB.me) lbBubble(LB.me, sp.ico, sp.tx, LBCFG.bubbleMs || 4000);
+  sfx('tap');
+  return true;
+}
+function lbPosPayload(now){
+  const ms = LBCFG.bubbleMs || 4000;
+  return { uid: myUid(), x: Math.round(LB.pos.x * 100) / 100, z: Math.round(LB.pos.z * 100) / 100, rot: Math.round(LB.pos.rot * 100) / 100,
+    gender: myGender(), nick: myNick(),
+    reaction: (LB.myReact && now - LB.myReact.ts < ms) ? {kind:LB.myReact.kind, ts:LB.myReact.ts} : null,
+    preset: (LB.myPreset && now - LB.myPreset.ts < ms) ? {phrase:LB.myPreset.phrase, ts:LB.myPreset.ts} : null,
+    ts: now };
+}
+function onLoungeEvent(evt, payload){
+  if(evt !== 'lounge_pos' || !payload || !payload.uid) return;
+  if(isAdminPreview()) return;
+  const uid = String(payload.uid); if(uid === myUid()) return;
+  const x = Number(payload.x), z = Number(payload.z), rot = Number(payload.rot) || 0;
+  if(isFinite(x) && isFinite(z)){
+    const cx = clamp(x, -2.9, 2.9), cz = clamp(z, -3.4, 3.2);
+    LB.remotePos[uid] = {x:cx, z:cz, rot:rot};
+    const r = LB.remotes.get(uid);
+    if(r){ r.tx = cx; r.tz = cz; r.trot = rot; if(payload.nick) r.nick = payload.nick; }
+  }
+  const seen = LB.seen[uid] || (LB.seen[uid] = {reactTs:0, presetTs:0});
+  const inLounge = st.screen === 'waitroom' && LB.built;
+  if(payload.reaction && Number(payload.reaction.ts) > seen.reactTs){
+    seen.reactTs = Number(payload.reaction.ts);
+    if(inLounge){
+      const def = (LBCFG.reacts || []).find(x2=>x2.id === payload.reaction.kind) || {icon:'🥂', label:'건배'};
+      lbQueueBubble(uid, def.icon, def.label, Date.now() + (LBCFG.bubbleMs || 4000));
+    }
+  }
+  if(payload.preset && Number(payload.preset.ts) > seen.presetTs){
+    seen.presetTs = Number(payload.preset.ts);
+    if(inLounge){
+      const i = Math.max(0, Math.min(DT.waves.length - 1, Number(payload.preset.phrase) || 0));
+      const sp = lbSplitPreset(DT.waves[i]);
+      lbQueueBubble(uid, sp.ico, sp.tx, Date.now() + (LBCFG.bubbleMs || 4000));
+    }
+  }
+}
+function lbUpdateCamera(dt, t){
+  const cam = LB.cam; if(!cam) return;
+  const px = LB.pos.x, pz = LB.pos.z;
+  const tx = clamp(px * 0.5, -1.15, 1.15), ty = 4.8, tz = clamp(pz + 4.15, 2.2, 6.8);
+  const lx = clamp(px * 0.55, -1.0, 1.0), ly = 0.55, lz = clamp(pz - 1.05, -2.6, 2.4);
+  const k = 1 - Math.exp(-4.5 * dt);
+  LB.camPos.x += (tx - LB.camPos.x) * k; LB.camPos.y += (ty - LB.camPos.y) * k; LB.camPos.z += (tz - LB.camPos.z) * k;
+  LB.camLook.x += (lx - LB.camLook.x) * k; LB.camLook.y += (ly - LB.camLook.y) * k; LB.camLook.z += (lz - LB.camLook.z) * k;
+  cam.position.set(LB.camPos.x + Math.sin(t * 0.4) * 0.02, LB.camPos.y + Math.sin(t * 0.6) * 0.015, LB.camPos.z);
+  cam.lookAt(LB.camLook.x, LB.camLook.y, LB.camLook.z);
+}
+function loungeTick(dt, t, now){
+  if(!LB.built || !LB.cam) return;
+  if(st.screen !== 'waitroom'){ lbStopInput(); return; }
+  const adm = isAdminPreview();
+  /* 1) 입력 → 이동 (조이스틱 + WASD/방향키) · AABB 충돌 */
+  let ix = 0, iz = 0;
+  if(LB.joy.active){ ix += LB.joy.dx; iz += LB.joy.dy; }
+  const K = LB.keys;
+  if(K['KeyA'] || K['ArrowLeft']) ix -= 1;
+  if(K['KeyD'] || K['ArrowRight']) ix += 1;
+  if(K['KeyW'] || K['ArrowUp']) iz -= 1;
+  if(K['KeyS'] || K['ArrowDown']) iz += 1;
+  const mag = Math.hypot(ix, iz);
+  if(mag > 0.12){
+    const strength = Math.min(1, mag), dx = ix / mag, dz = iz / mag;
+    const sp = (LBCFG.speed || 2.5) * strength;
+    const b = LBCFG.bounds;
+    /* 저프레임에서도 가구 앞에 딱 붙어 멈추도록 4cm 서브스텝(AABB 관통 방지) */
+    const nSub = Math.max(1, Math.min(8, Math.ceil(sp * dt / 0.04)));
+    const sdt = dt / nSub;
+    for(let si = 0; si < nSub; si++){
+      const nx = clamp(LB.pos.x + dx * sp * sdt, b.x0, b.x1);
+      const nz = clamp(LB.pos.z + dz * sp * sdt, b.z0, b.z1);
+      if(!lbBoxHit(nx, LB.pos.z)) LB.pos.x = nx;
+      if(!lbBoxHit(LB.pos.x, nz)) LB.pos.z = nz;
+    }
+    const targetRot = Math.atan2(dx, dz);
+    LB.pos.rot = SR.U && SR.U.dampAngle ? SR.U.dampAngle(LB.pos.rot, targetRot, 14, dt) : targetRot;
+    LB.moving = strength;
+  } else LB.moving = 0;
+  /* 2) 참여자 동기화 + 내 캐릭터 */
+  lbSyncRoster();
+  const me = lbEnsureMe();
+  me.x = LB.pos.x; me.z = LB.pos.z; me.rot = LB.pos.rot;
+  if(LB.hop > 0) LB.hop = Math.max(0, LB.hop - dt * 3.2);
+  if(me.root){
+    const bobY = LB.moving > 0 ? Math.abs(Math.sin(t * 11)) * 0.055 * Math.min(1, LB.moving) : Math.sin(t * 1.6 + 0.3) * 0.008;
+    me.root.position.set(LB.pos.x, bobY + LB.hop * LB.hop * 0.16, LB.pos.z);
+    me.root.rotation.y = LB.pos.rot;
+    me.root.rotation.z = LB.moving > 0 ? Math.sin(t * 11) * 0.04 * LB.moving : 0;
+    me.root.rotation.x = LB.moving > 0 ? 0.06 * LB.moving : 0;
+  }
+  /* 3) 다른 참여자 부드러운 lerp 보간 + 걷기 바운스 */
+  for(const r of LB.remotes.values()){
+    if(!r.root) continue;
+    const ddx = r.tx - r.x, ddz = r.tz - r.z, d = Math.hypot(ddx, ddz);
+    const k = 1 - Math.exp(-9 * dt);
+    if(d > 0.003){ r.x += ddx * Math.min(1, k); r.z += ddz * Math.min(1, k); r.moving = Math.min(1, d * 4 + 0.25); }
+    else { r.x = r.tx; r.z = r.tz; r.moving = 0; }
+    const ad = SR.U && SR.U.angDiff ? SR.U.angDiff(r.rot, r.trot) : (r.trot - r.rot);
+    r.rot += ad * Math.min(1, 1 - Math.exp(-10 * dt));
+    r.bob = (r.bob || 0) + dt * (r.moving > 0 ? 10 : 1.6);
+    r.root.position.set(r.x, r.moving > 0 ? Math.abs(Math.sin(r.bob)) * 0.05 * r.moving : Math.sin(r.bob) * 0.008, r.z);
+    r.root.rotation.y = r.rot;
+    r.root.rotation.z = r.moving > 0 ? Math.sin(r.bob) * 0.035 * r.moving : 0;
+  }
+  /* 4) 실시간 위치/방향 브로드캐스트 (120ms 스로틀 + 900ms 하트비트 · 관리자 미리보기는 0건) */
+  if(!adm && sock.topics[LOBBY] && sock.topics[LOBBY].state === 'joined'){
+    const payload = lbPosPayload(now);
+    const moved = LB._sentX == null || Math.abs(payload.x - LB._sentX) > 0.008 || Math.abs(payload.z - LB._sentZ) > 0.008 || Math.abs(payload.rot - LB._sentRot) > 0.03;
+    const due = now - LB.lastSend >= (LBCFG.broadcastMs || 120);
+    const heart = now - LB.lastHeart >= (LBCFG.heartbeatMs || 900);
+    if(LB.forceSend || (moved && due) || heart){
+      LB.forceSend = false; LB.lastSend = now; LB.lastHeart = now;
+      LB._sentX = payload.x; LB._sentZ = payload.z; LB._sentRot = payload.rot;
+      sock.send(LOBBY, 'lounge_pos', payload);
+    }
+  }
+  /* 5) 카메라 추적 + 라벨 투영 */
+  lbUpdateCamera(dt, t);
+  lbUpdateLabels(now);
+}
+function lbRefreshTextures(){
+  const fix = (sc)=>{ if(!sc) return; sc.traverse(o=>{ if(!o.material) return; const ms = Array.isArray(o.material) ? o.material : [o.material]; for(const m of ms){ if(m && m.map) m.map.needsUpdate = true; if(m) m.needsUpdate = true; } }); };
+  try{ fix(LB.scene); fix(SC && SC.scene ? SC.scene : null); }catch(e){}
+  try{ for(const k of ['_floorTex', '_cityTex', '_neonTex', '_blTex', '_rugTex']) if(LB[k]) LB[k].needsUpdate = true; }catch(e){}
+}
+function lbOpenSaySheet(){ const s = $('dtLbSheet'); if(s) s.classList.remove('hidden'); }
+function lbCloseSaySheet(){ const s = $('dtLbSheet'); if(s) s.classList.add('hidden'); }
+function lbBindJoystick(){
+  const joy = $('dtLbJoy'), knob = $('dtLbKnob'); if(!joy) return;
+  const R = 40;
+  const setKnob = (dx, dy)=>{ if(knob) knob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'; };
+  const reset = ()=>{ LB.joy.active = false; LB.joy.id = null; LB.joy.dx = 0; LB.joy.dy = 0; setKnob(0, 0); joy.classList.remove('on'); };
+  LBCFG._joyReset = reset;
+  const move = (ev)=>{ if(!LB.joy.active || (LB.joy.id != null && ev.pointerId !== LB.joy.id)) return; const r = joy.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; let dx = ev.clientX - cx, dy = ev.clientY - cy; const d = Math.hypot(dx, dy); if(d > R){ dx = dx / d * R; dy = dy / d * R; } setKnob(dx, dy); LB.joy.dx = dx / R; LB.joy.dy = dy / R; };
+  joy.addEventListener('pointerdown', (ev)=>{ if(st.screen !== 'waitroom' || !st.open) return; ev.preventDefault(); LB.joy.active = true; LB.joy.id = ev.pointerId; try{ joy.setPointerCapture(ev.pointerId); }catch(e){} joy.classList.add('on'); move(ev); });
+  joy.addEventListener('pointermove', move);
+  joy.addEventListener('pointerup', (ev)=>{ if(LB.joy.id == null || ev.pointerId === LB.joy.id) reset(); });
+  joy.addEventListener('pointercancel', (ev)=>{ if(LB.joy.id == null || ev.pointerId === LB.joy.id) reset(); });
+  joy.addEventListener('lostpointercapture', ()=>{ reset(); });
+}
+function lbIsKey(code){ return code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' || code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'; }
+function lbOnKeyDown(e){
+  if(!st.open || st.screen !== 'waitroom' || !lbIsKey(e.code)) return;
+  if(st.modal) return;
+  if(e.target && e.target.tagName && /INPUT|TEXTAREA/i.test(e.target.tagName)) return;
+  LB.keys[e.code] = true;
+  try{ e.preventDefault(); }catch(e2){}
+}
+function lbOnKeyUp(e){ if(lbIsKey(e.code)) LB.keys[e.code] = false; }
+function openLoungeMore(){
+  if(!isAdminPreview()) return;
+  openModal('<div class="dt-modal-t">🛠️ 관리자 테스트 · 와인바 라운지</div>' +
+    '<div class="dt-modal-body">로컬 미리보기 — 실제 로비·다른 기기로 패킷 0건</div>' +
+    '<button class="dt-mrow" type="button" data-dt="adminRound">💬 1:1 촛불 테이블로 이동 <i>3D 카페 · 밸런스 · 리액션 · 🎁 선물</i></button>' +
+    '<button class="dt-mrow" type="button" data-dt="adminResult">💖 매칭 결과 · 애프터 톡 미리보기 <i>24h · ⏳ +24h 연장</i></button>' +
+    '<button class="dt-mrow ghost" type="button" data-dt="adminExit">✕ 미리보기 종료 (로비로)</button>');
+}
+
+/* ====================================================================
  *  3D 1:1 카페 씬 (별도 THREE.Scene · 도시 씬 드로우콜 영향 0)
  * ==================================================================== */
 const SC = {
@@ -2653,9 +3418,8 @@ function ensureScene(){
   return true;
 }
 function sizeCam(){
-  if(!SC.cam) return;
-  const w = window.innerWidth || 390, h = window.innerHeight || 844;
-  SC.cam.aspect = w / h; SC.cam.updateProjectionMatrix();
+  if(SC.cam){ const w = window.innerWidth || 390, h = window.innerHeight || 844; SC.cam.aspect = w / h; SC.cam.updateProjectionMatrix(); }
+  if(LB.cam){ const w2 = window.innerWidth || 390, h2 = window.innerHeight || 844; LB.cam.aspect = w2 / h2; LB.cam.updateProjectionMatrix(); }
 }
 function sitPose(root){
   const r = root.userData.refs;
@@ -2710,7 +3474,7 @@ function applyOppLook(pr){
   ensureCharRoot(SC.opp, {coat:pr.coat || dout.coat, pants:pr.pants || dout.pants, jacketStyle:pr.jacketStyle || dout.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, pr.gender === 'f' ? 'f' : 'm', 0.44, -0.86);
   if(SC.opp.root) SC.opp.root.visible = !(sess && sess.emptyChair);
 }
-function hideScene(){ SC.active = false; SC.oppProfile = null; if(SC.opp && SC.opp.root) SC.opp.root.visible = false; }
+function hideScene(){ SC.active = false; SC.oppProfile = null; if(SC.opp && SC.opp.root) SC.opp.root.visible = false; lbStopInput(); }
 
 function applyReactVisual(kind, sender){
   // 보내는 쪽 → 받는 쪽 대상
@@ -2976,6 +3740,13 @@ function onClick(e){
       closeDating(); return;
     }
     case 'wave': {
+      if(st.screen === 'waitroom'){
+        if(!st.inLobby && !isAdminPreview()) return;
+        const i = Number(el.dataset.i) || 0;
+        lbCloseSaySheet();
+        lbDoSay(i);
+        return;
+      }
       if(!st.inLobby && !isAdminPreview()) return;
       const now = Date.now(); const i = Number(el.dataset.i) || 0;
       if(now - (st.lastWaveAt || 0) < DT.waveCdMs){ toast('한마디는 3초에 한 번만 보낼 수 있어요', '', 1800); return; }
@@ -2987,10 +3758,15 @@ function onClick(e){
     }
     case 'toggleReady': { enterWaitroom(); return; }
     case 'waitLeave': {
-      st.ready = false; st.readyOffUntil = 0; lobbyTrack();
+      st.ready = false; st.readyOffUntil = 0; lbStopInput(); LB.active = false; lbCloseSaySheet();
+      if(!isAdminPreview()) lobbyTrack();
       st.screen = 'lobby'; setWrapMode('dt-opaque'); showLobby();
       return;
     }
+    case 'lbReact': { lbDoReact(el.dataset.kind); return; }
+    case 'lbSayOpen': { lbOpenSaySheet(); return; }
+    case 'lbSayClose': { lbCloseSaySheet(); return; }
+    case 'lbMore': { openLoungeMore(); return; }
     case 'walletOpen': openWalletSheet(); return;
     case 'walletDaily': walletClaimDaily(); return;
     case 'walletAd': openAdTestModal('wallet'); return;
@@ -3009,7 +3785,7 @@ function onClick(e){
     case 'extendAd': openAdTestModal('extend'); return;
     case 'extendGems': doExtend('gems'); return;
     case 'adminTestOpen': adminOpenMenu(); return;
-    case 'adminWait': st.admin = Object.assign({ on:true }, st.admin || {}, { on:true, mode:'wait' }); st.admin.waitPreview = true; st.screen = 'waitroom'; setWrapMode('dt-wait'); renderWaitroom(); updateWaitroomDom(); return;
+    case 'adminWait': st.admin = Object.assign({ on:true }, st.admin || {}, { on:true, mode:'wait' }); st.admin.waitPreview = true; closeModal(); st.screen = 'waitroom'; setWrapMode('dt-scene dt-lbwrap'); lbResetPos(); renderWaitroom(); updateWaitroomDom(); return;
     case 'adminRound': adminStartRoundPreview(); return;
     case 'adminResult': adminToResult(); return;
     case 'adminSkip': adminSkipNext(); return;
@@ -3128,13 +3904,14 @@ function update(dt, t){
     if(st.lobbyCand && st.lobbyCand.members.some(m=>m.uid === myUid())) onLobbyChange();
     return;
   }
-  /* v31 P2 — 로테이션 소개팅 대기실 (준비 완료 후 착석) */
+  /* v31 P3 — 🍷 3D 와인바 라운지 (준비 완료 후 자유 이동 · 리액션/프리셋만 · 6명 도달 시 자동 room_open) */
   if(st.screen === 'waitroom'){
     if(!isAdminPreview()){
       if(now - (st.lastTrackAt || 0) > 5000 && sock.topics[LOBBY] && sock.topics[LOBBY].state === 'joined'){ st.lastTrackAt = now; lobbyTrack(); }
       if(st.lobbyCand && st.lobbyCand.members.some(m=>m.uid === myUid())) onLobbyChange();
     }
-    if(now - (update._waitT || 0) > 600){ update._waitT = now; updateWaitroomDom(); }
+    loungeTick(dt, t, now);
+    if(now - (update._waitT || 0) > 450){ update._waitT = now; updateWaitroomDom(); }
     return;
   }
   if(st.screen === 'admin'){ return; }
@@ -3265,6 +4042,14 @@ function doTakeover(){
 }
 function render(dt, t){
   if(!st.open) return;
+  /* v31 P3 — 🍷 3D 와인바 라운지 (대기실) */
+  if(st.screen === 'waitroom'){
+    if(LB.active && LB.built && LB.renderer){
+      LB.renderer.toneMappingExposure = 1.02;
+      LB.renderer.render(LB.scene, LB.cam);
+    }
+    return;
+  }
   if(!SC.built) return;
   if(st.screen === 'round' || st.screen === 'memo' || st.screen === 'final' || st.screen === 'result' || st.screen === 'waiting'){
     if(!SC.renderer) return;
@@ -3306,6 +4091,7 @@ function closeDating(){
   sock.leave(LOBBY);
   sock.disconnect();
   st.inLobby = false; st.open = false; st.screen = 'idle';
+  LB.active = false; lbStopInput();
   wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('dt-open');
   closeModal();
@@ -3338,7 +4124,20 @@ SR.Dating = {
   myStats: myStats,
   myWire: myWire,
   applyReward: applyReward,
+  /* v31 P3 — 🍷 3D 와인바 라운지 · v31 P4 아바타 교체 슬롯 */
+  setAvatarImage: setAvatarImage,
+  lounge: { state: LB, setAvatarImage: setAvatarImage, config: LBCFG, reacts: LBCFG.reacts },
   debug: {
+    lounge: ()=>LB,
+    lbPos: ()=>({x:LB.pos.x, z:LB.pos.z, rot:LB.pos.rot, moving:LB.moving, active:LB.active, built:LB.built}),
+    lbRemotes: ()=>Array.from(LB.remotes.values()).map(r=>({uid:r.uid, nick:r.nick, g:r.g, x:+r.x.toFixed(2), z:+r.z.toFixed(2), tx:r.tx, tz:r.tz, rot:+r.rot.toFixed(2), hasRoot:!!r.root, hasAvatar:!!r.avatarSprite})),
+    lbBubbles: ()=>Array.from(document.querySelectorAll('#dtLbLabels .dt-lb-bub.on')).map(e=>e.textContent.trim()),
+    lbReact: lbDoReact,
+    lbSay: lbDoSay,
+    lbResetPos: lbResetPos,
+    lbSetPos: (x, z, rot)=>{ LB.pos.x = Number(x) || 0; LB.pos.z = Number(z) || 0; if(rot != null) LB.pos.rot = Number(rot) || 0; LB._sentX = null; LB._sentZ = null; LB._sentRot = null; LB.forceSend = true; lbSnapCam(); },
+    lbCalls: ()=>{ try{ return SR.debug.renderer.info.render.calls; }catch(e){ return -1; } },
+    lbSetKey: (code, down)=>{ if(down) LB.keys[code] = true; else delete LB.keys[code]; },
     storage: ()=>P,
     saveP: saveP,
     reloadP: ()=>{ loadP(); st.profile = P.profile; },
@@ -3369,7 +4168,8 @@ SR.Dating = {
     adminStartRoundPreview: adminStartRoundPreview,
     adminToResult: adminToResult,
     adminExit: adminExit,
-    enterWaitroom: ()=>{ enterWaitroom(); }
+    enterWaitroom: ()=>{ enterWaitroom(); },
+    openLoungeMore: openLoungeMore
   }
 };
 if(SR.debug) SR.debug.dating = SR.Dating;
