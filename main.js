@@ -774,6 +774,7 @@ function onResize(){
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   for(const c of [cam, titleCam, camInt]){ c.aspect = w/h; c.updateProjectionMatrix(); }
+  try{ if(G.mode === 'interior') layoutModePill(); }catch(e){}
 }
 window.addEventListener('resize', onResize);
 
@@ -881,6 +882,7 @@ function updateHUD(){
   if(hudEls.gems) hudEls.gems.textContent = U.fmt(G.gems);
   const rating = Math.max(3.5, 5 - G.stats.violations*0.1).toFixed(1);
   hudEls.sub.textContent = (G.welcomeBadge ? '🎖 ' : '') + '배달 ' + G.stats.deliveries + '건 · ★' + rating;
+  if(G.mode === 'interior') layoutModePill();   // v38.1 — 현금/다이아 표기 폭이 바뀌면 배너 폭도 따라 갱신
   hudEls.hunger.style.width = clamp(G.hunger,0,100) + '%';
   hudEls.energy.style.width = clamp(G.energy,0,100) + '%';
   // buffs
@@ -4106,6 +4108,15 @@ function tickStocks(){
 
 /* ============ 모드 전환 ============ */
 function showHUD(on){ $('hud').classList.toggle('hidden', !on); $('controls').classList.toggle('hidden', !on); }
+/* v38.1 — 실내 상단 배너가 우측 현금/다이아 박스와 겹치지 않도록 가용 폭을 실측 (겹침 0px) */
+function layoutModePill(){
+  const pill = hudEls.modePill, cashEl = document.querySelector('.hud-cash');
+  if(!pill || !cashEl) return;
+  const cr = cashEl.getBoundingClientRect(), pr = pill.getBoundingClientRect();
+  const avail = Math.floor(cr.left - pr.left - 8);
+  const px = Math.max(90, avail) + 'px';
+  if(pill.style.maxWidth !== px) pill.style.maxWidth = px;
+}
 function enterInteriorCommon(meta){
   resetDining();
   clearTryOn(true); // 실내로 들어가면 진행 중인 미구매 피팅은 원래 옷으로 복원
@@ -4125,6 +4136,7 @@ function enterInteriorCommon(meta){
   hudEls.modePill.classList.remove('hidden');
   closeHudSheets();
   hudEls.modeLabel.textContent = meta.title;
+  layoutModePill();   // v38.1 — 배너 최대 폭 실측 (우측 현금/다이아 박스와 0px 겹침)
   $('bAccel').classList.add('hidden'); $('bBrake').classList.add('hidden');
   $('bAction').classList.add('hidden');
   $('bShop').classList.toggle('hidden', !meta.shop);
@@ -4318,6 +4330,7 @@ function finishFilm(){
   $('filmBar').classList.add('hidden');
   $('controls').classList.remove('hidden');
   hudEls.modePill.classList.remove('hidden');
+  layoutModePill();   // v38.1 — 영화 종료 후 배너 폭 재실측
   $('bShop').classList.toggle('hidden', !(I.active && I.active.shop));
   if(I.active && I.active.dock) showDock();
   charG.visible = true;
@@ -7012,14 +7025,19 @@ function updateInterior(dt, t){
   // 이동 중 & 최근 드래그 없었으면 카메라가 천천히 등 뒤로
   if(moving && (nowT - icam.lastDrag) > 1.2) icam.yaw = U.dampAngle(icam.yaw, G.char.yaw + Math.PI, 2.2, dt);
   // GTA 3인칭 궤도 카메라 (방 크기에 맞춰 · 어깨 너머 살짝 치우침)
-  const cdist = clamp(a.d*0.58, 3.0, 5.2), cheight = clamp(a.h*0.64 + 0.35, 1.85, 2.6);
+  // v38.1 — 실내 전신 프레이밍: 카메라를 높이고(천장 −0.3) 시선을 낮춰 머리~발끝이 하단 카드 위로 깔끔하게,
+  //         벽에 막혀 카메라가 가까워지면 FOV를 넓혀 아바타가 화면을 덮지 않고 실내가 시원하게 보이게
+  const cdist = clamp(a.d*0.62 + 0.4, 3.4, 5.6);
+  const cheight = Math.min(a.h - 0.30, clamp(a.h*0.70 + 0.30, 2.0, 3.0));
   let tx = G.char.x + Math.sin(icam.yaw)*cdist + right.x*0.36, tz = G.char.z + Math.cos(icam.yaw)*cdist + right.z*0.36;
   tx = clamp(tx, -a.w/2 + 0.22, a.w/2 - 0.22); tz = clamp(tz, -a.d/2 + 0.22, a.d/2 - 0.22);
   if(!icam.init){ icam.x = tx; icam.y = cheight; icam.z = tz; icam.init = true; }
   icam.x = U.damp(icam.x, tx, 6, dt); icam.y = U.damp(icam.y, cheight, 5, dt); icam.z = U.damp(icam.z, tz, 6, dt);
   camInt.position.set(icam.x, icam.y, icam.z);
-  camInt.lookAt(G.char.x, 1.42, G.char.z);
-  camInt.fov = U.damp(camInt.fov, 64, 4, dt); camInt.updateProjectionMatrix();
+  camInt.lookAt(G.char.x, 1.15, G.char.z);
+  const ird = Math.hypot(icam.x - G.char.x, icam.z - G.char.z);
+  const fovT = clamp(2 * Math.atan(Math.tan(31 * Math.PI/180) * 3.1 / Math.max(1.4, ird)) * 180 / Math.PI, 58, 84);
+  camInt.fov = U.damp(camInt.fov, fovT, 4, dt); camInt.updateProjectionMatrix();
   I.update(dt, t);
   updateInteriorPrompt(false);
 }
@@ -8250,7 +8268,7 @@ function boot(){
         charDump:dump(sp, charG), charBodyVisible: !!(cr.body && cr.body.visible), vehVisible: vg ? !!vg.visible : null, vehDump:dump(vsp, vg), boxes:boxes,
         activeUrl: SR.Avatar.fileUrl(SR.Avatar.equippedId(SR.Avatar.activeGender())), myId: SR.Avatar.myId() };
     },
-    openMinigame(id){ if(SR.MG) SR.MG.open(id); }};
+    openMinigame(id){ if(SR.MG) SR.MG.open(id); }, layoutModePill };
 }
 window.addEventListener('error', e=>{
   const l = $('loading'); if(l && l.style.display !== 'none'){ l.style.display = 'flex'; l.textContent = '오류: ' + e.message; }

@@ -1205,7 +1205,7 @@ function buildRestaurant(){
   const R = makeRoom(sc, {w:w, d:d, h:h, floor:0x4f3320, wall:0xbfa982, accent:'#ffb454', bright:0.74, light:0xffd29a, gloss:0.65, metal:0.05, ceil:0x2a1e16, ceilLight:true});
   const meta = {key:'restaurant', type:'restaurant', kind:'restaurant', scene:sc, w:w, d:d, h:h,
     bounds:{x1:-w/2+0.7, x2:w/2-0.7, z1:-d/2+0.9, z2:d/2-0.6},
-    spawn:{x:0, z:3.9, yaw:Math.PI}, spots:[{x:0, z:-3.05, r:1.5, label:'🍜 카운터 주문', action:'dock'}],
+    spawn:{x:0, z:2.2, yaw:Math.PI}, spots:[{x:0, z:-3.05, r:1.5, label:'🍜 카운터 주문', action:'dock'}],
     dock:{kind:'restaurant'}, shop:{label:'🍜 메뉴 보기', action:'dock'}, exit:{x:-24, z:-10.6, yaw:0},
     title:'🍜 명동칼국수', update:null, tickers:[], tables:[], waiter:null};
 
@@ -1341,7 +1341,7 @@ function buildRealty(){
   makeRoom(sc, {w:w, d:d, h:h, floor:0x5a4632, wall:0xd6ceb8, accent:'#5ce1e6', bright:0.76, light:0xffe6c4, gloss:0.55, ceilLight:true});
   const meta = {key:'realty', type:'realty', kind:'realty', scene:sc, w:w, d:d, h:h,
     bounds:{x1:-w/2+0.7, x2:w/2-0.7, z1:-d/2+0.8, z2:d/2-0.6},
-    spawn:{x:-0.5, z:3.4, yaw:Math.PI}, spots:[{x:2, z:-0.6, r:2.1, label:'🏠 매물 목록', action:'homes'}],
+    spawn:{x:0, z:1.6, yaw:Math.PI}, spots:[{x:2, z:-0.6, r:2.1, label:'🏠 매물 목록', action:'homes'}],
     dock:null, shop:{label:'🏠 매물 목록', action:'homes'}, exit:{x:15, z:3.4, yaw:0}, autoSheet:'homes',
     title:'🏢 한빛부동산', update:null};
   // 뒷벽 매물 지도
