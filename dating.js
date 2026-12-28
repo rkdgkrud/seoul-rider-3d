@@ -337,28 +337,44 @@ function adminExit(){
   toast('🛠️ 미리보기 종료 — 로비로 돌아왔어요', '', 2200);
   if(st.open) enterLobby();
 }
+/* v44 — 관리자 미리보기 상대는 항상 "내 성별과 반대 성별" 3인 (일반 매칭·노봇 원칙 100% 불변 · 로컬 전용)
+   · 내가 남자 → 상대 여자 3인(가람·나래·다온) / 내가 여자 → 상대 남자 3인(태호·지민·도윤) · 같은 성별 2명은 룸메이트 */
 function adminDemoProfiles(){
-  const names = ['가람', '나래', '다온'];
+  const oppG = (myGender() === 'f') ? 'm' : 'f';
+  const names = oppG === 'm' ? ['태호', '지민', '도윤'] : ['가람', '나래', '다온'];
   const ages = ['20대 후반', '20대 초반', '30대 초반'];
   const mbtis = ['ENFP', 'ISTJ', 'ESFJ'];
-  const jobs = ['IT·개발', '디자인·크리에이티브', '마케팅·광고'];
-  const appeals = ['배달 끝나고 한강 라면 먹을 사람 찾아요', '성수 카페 좋아해요 ☕', '주말엔 집에서 넷플릭스 ㅎㅎ'];
+  const jobs = oppG === 'm' ? ['IT·개발', '물류·운송', '금융·회계'] : ['IT·개발', '디자인·크리에이티브', '마케팅·광고'];
+  const appeals = oppG === 'm'
+    ? ['배달 끝나고 한강 라면 먹을 사람 찾아요', '주말엔 한강 러닝 🏃', '성수 카페 같이 가실 분 ☕']
+    : ['배달 끝나고 한강 라면 먹을 사람 찾아요', '성수 카페 좋아해요 ☕', '주말엔 집에서 넷플릭스 ㅎㅎ'];
   const kws = [['유머 감각'], ['대화 잘 통하는'], ['다정한']];
-  /* v31 P4 — 관리자 미리보기 상대 3인 각기 다른 예쁜 코디(와인바 스페셜 · 파스텔 핑크 · 화이트 리본 블라우스) */
-  const avs = ['female_outfit_winebar', 'female_outfit_pink', 'female_outfit_blouse'];
+  /* v31 P4 — 미리보기 상대 3인 각기 다른 코디 (여: 와인바 스페셜·파스텔 핑크·화이트 리본 블라우스 / 남: 와인바 셔츠·그레이 카고·화이트 후드) */
+  const avs = oppG === 'm'
+    ? ['male_outfit_winebar_shirt', 'male_outfit_gray_cargo', 'male_outfit_white_hoodie']
+    : ['female_outfit_winebar', 'female_outfit_pink', 'female_outfit_blouse'];
   const out = [];
-  for(let i = 0; i < 3; i++) out.push({ uid:'preview-f-' + i, nick:names[i], gender:'f', age:ages[i], mbti:mbtis[i], job:jobs[i], appeal:appeals[i], kw:kws[i].slice(), showStats:false, pv:1, preview:true, avatarId: avs[i] });
+  for(let i = 0; i < 3; i++) out.push({ uid:'preview-' + oppG + '-' + i, nick:names[i], gender:oppG, age:ages[i], mbti:mbtis[i], job:jobs[i], appeal:appeals[i], kw:kws[i].slice(), showStats:false, pv:1, preview:true, avatarId: avs[i] });
   return out;
+}
+function adminTeamProfiles(){
+  const myG = myGender();
+  const names = myG === 'f' ? ['나래', '다온'] : ['태호', '지민'];
+  const avs = myG === 'f' ? ['female_outfit_pink', 'female_outfit_blouse'] : ['male_outfit_gray_cargo', 'male_outfit_white_hoodie'];
+  const jobs = myG === 'f' ? ['디자인·크리에이티브', '마케팅·광고'] : ['물류·운송', 'IT·개발'];
+  return [0, 1].map(i=>({ uid:'preview-team-' + (i + 1), nick:names[i], gender:myG, age:'20대 후반', mbti:'ISTJ', job:jobs[i], appeal:'', kw:[], showStats:false, pv:1, preview:true, avatarId:avs[i] }));
 }
 function adminStartRoundPreview(){
   closeModal();
   cleanupRoom();
   st.admin = Object.assign({ on:true }, st.admin || {}, { on:true, mode:'round' });
   const me = myUid();
-  const demos = adminDemoProfiles();
-  const mems = [{ uid:me, g:'m', idx:0, nick:myNick() },
-    { uid:'preview-m-1', g:'m', idx:1, nick:'태호' }, { uid:'preview-m-2', g:'m', idx:2, nick:'지민' }]
-    .concat(demos.map((d, i)=>({ uid:d.uid, g:'f', idx:i, nick:d.nick })));
+  const myG = myGender(), oppG = myG === 'f' ? 'm' : 'f';
+  const demos = adminDemoProfiles();     // 3명 = 내 반대 성별 상대 후보
+  const team = adminTeamProfiles();      // 2명 = 내 성별 룸메이트
+  const mems = [{ uid:me, g:myG, idx:0, nick:myNick() },
+    { uid:team[0].uid, g:myG, idx:1, nick:team[0].nick }, { uid:team[1].uid, g:myG, idx:2, nick:team[1].nick }]
+    .concat(demos.map((d, i)=>({ uid:d.uid, g:oppG, idx:i, nick:d.nick })));
   sess = st.sess = {
     admin:true, roomId:'preview', host:me, epoch:1, members:mems, profiles:{}, acks:{}, gone:{}, present:{}, roomRaw:{},
     phase:'round', rosterSent:true, roster:null, rounds:null, joinedAt:Date.now(), joined:true,
@@ -370,8 +386,8 @@ function adminStartRoundPreview(){
   };
   sess.roomTopic = roomTopic('preview');
   sess.profiles[me] = myWire();
-  for(const m of mems){ if(m.uid !== me) sess.profiles[m.uid] = (m.g === 'f') ? demos[m.idx] : { nick:m.nick, gender:'m', age:'20대 후반', mbti:'ISTJ', job:'물류·운송', appeal:'', kw:[], showStats:false, pv:1, avatarId: m.uid === 'preview-m-1' ? 'male_outfit_winebar_shirt' : 'male_outfit_gray_cargo' };
-  }
+  for(const d of demos) sess.profiles[d.uid] = d;
+  for(const t of team) sess.profiles[t.uid] = t;
   const roster = buildRoster();
   sess.roster = roster; sess.rounds = roster.rounds;
   const startTs = Date.now() + 1200;
@@ -382,7 +398,7 @@ function adminToResult(){
   if(!isAdminPreview()) return;
   closeModal();
   if(!sess) adminStartRoundPreview();
-  const oppUid = sess.oppUid || (sess.members.filter(m=>m.g === 'f')[0] || {}).uid;
+  const oppUid = sess.oppUid || (sess.members.filter(m=> m.uid !== myUid() && m.g !== myGender())[0] || {}).uid;
   if(!oppUid) return;
   sess.votes = {}; sess.votes[myUid()] = oppUid; sess.votes[oppUid] = myUid();
   for(const m of sess.members){ if(m && m.uid !== myUid() && m.uid !== oppUid) sess.votes[m.uid] = null; }
@@ -3580,14 +3596,20 @@ function ensureScene(){
   scene.background = new THREE.Color(0x1c1218);
   scene.fog = new THREE.Fog(0x1c1218, 4.8, 10.5);
   const cam = new THREE.PerspectiveCamera(54, 390 / 844, 0.08, 40); SC.cam = cam;
-  SC.camPos = new THREE.Vector3(0, 1.27, 3.25); SC.camLook = new THREE.Vector3(0, 0.98, 0);
+  SC.camPos = new THREE.Vector3(0, 1.30, 3.58); SC.camLook = new THREE.Vector3(0, 0.97, 0);
   /* v31 P1 — 따뜻한 카페 펜던트 조명 밸런스 (헤미스피어 + 키 + 필 + 림) → 상의가 검게 뭉개지지 않음 */
-  SC.hemi = new THREE.HemisphereLight(0xfff0dc, 0x4a2e38, 0.58); scene.add(SC.hemi);
-  SC.amb = new THREE.AmbientLight(0xffe4cc, 0.24); scene.add(SC.amb);
+  /* v44 — 1:1 테이블 얼굴 조명 업그레이드: 웜 필/바운스 + 필 라이트 강화 → 그림자 뭉침·창백함 해소 (드로우콜 0 · 라이트만 추가) */
+  SC.hemi = new THREE.HemisphereLight(0xfff0dc, 0x4a2e38, 0.68); scene.add(SC.hemi);
+  SC.amb = new THREE.AmbientLight(0xffe4cc, 0.32); scene.add(SC.amb);
   const key = new THREE.PointLight(0xffbf78, 2.1, 12, 1.3); key.position.set(0, 2.3, 0.9); scene.add(key); SC.mood = key;
   const rim = new THREE.PointLight(0x9fb4ff, 0.95, 10, 1.4); rim.position.set(0, 2.0, -1.9); scene.add(rim); SC.rim = rim;
-  const fill = new THREE.DirectionalLight(0xffe2cc, 0.46); fill.position.set(-1.2, 1.8, 2.6); scene.add(fill); SC.fill = fill;
-  const fill2 = new THREE.DirectionalLight(0xffcfb0, 0.2); fill2.position.set(1.6, 1.7, 2.2); scene.add(fill2);
+  const fill = new THREE.DirectionalLight(0xffe2cc, 0.62); fill.position.set(-1.2, 1.8, 2.6); scene.add(fill); SC.fill = fill;
+  const fill2 = new THREE.DirectionalLight(0xffcfb0, 0.42); fill2.position.set(1.6, 1.7, 2.2); scene.add(fill2); SC.fill2 = fill2;
+  /* v44 — 양쪽 얼굴 앞·아래 웜 바운스(테이블 캔들 반사 느낌) + 정면 웜 필 */
+  SC.faceWarm = new THREE.DirectionalLight(0xffd9b8, 0.50); SC.faceWarm.position.set(0, 1.5, 3.4); scene.add(SC.faceWarm);
+  SC.faceL = new THREE.PointLight(0xffd6ac, 0.62, 2.8, 1.6); SC.faceL.position.set(-0.50, 1.16, 1.05); scene.add(SC.faceL);
+  SC.faceR = new THREE.PointLight(0xffd6ac, 0.62, 2.8, 1.6); SC.faceR.position.set(0.50, 1.16, 1.05); scene.add(SC.faceR);
+  SC.candleBounce = new THREE.PointLight(0xffb469, 0.40, 1.7, 1.7); SC.candleBounce.position.set(0, 0.94, 0.26); scene.add(SC.candleBounce);
 
   const floorMat = new THREE.MeshStandardMaterial({color:0x3a2733, roughness:0.92});
   const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 40), floorMat);
@@ -3600,8 +3622,9 @@ function ensureScene(){
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.03, 20), floorMat); base.position.set(0, 0.015, 0); lb.add(base);
     lb.add(floor); mergeByMaterial(lb); scene.add(lb); }
 
-  const chairMe = mkChair(); chairMe.position.set(-0.44, 0, 0); chairMe.rotation.y = 0.86; scene.add(chairMe); SC.chairMe = chairMe;
-  const chairOpp = mkChair(); chairOpp.position.set(0.44, 0, 0); chairOpp.rotation.y = -0.86; scene.add(chairOpp); SC.chairOpp = chairOpp;
+  /* v44 — 두 사람 신발이 테이블 아래서 겹치지 않도록 살짝 벌림 (0.44 → 0.52 · 안쪽 각도 0.86 → 0.76rad) */
+  const chairMe = mkChair(); chairMe.position.set(-0.52, 0, 0); chairMe.rotation.y = 0.76; scene.add(chairMe); SC.chairMe = chairMe;
+  const chairOpp = mkChair(); chairOpp.position.set(0.52, 0, 0); chairOpp.rotation.y = -0.76; scene.add(chairOpp); SC.chairOpp = chairOpp;
 
   // 배경 네온 글로우 (무드등)
   if(SR.Tex && SR.Tex.glow){
@@ -3617,7 +3640,7 @@ function ensureScene(){
 
   SC.me = {root:null, ph:0.3, anim:null, avId:'', avatarSprite:null, avSpriteY:0.71};
   SC.opp = {root:null, ph:1.7, anim:null, avId:'', avatarSprite:null, avSpriteY:0.71};
-  ensureCharRoot(SC.me, myWire(), myWire().gender, -0.44, 0.86);
+  ensureCharRoot(SC.me, myWire(), myWire().gender, -0.52, 0.76);
   SC.opp.root = null;
 
   // 하트 파티클 풀 6
@@ -3685,7 +3708,7 @@ function buildOrUpdateScene(){
   SC.active = true;
   const meLook = myWire();
   SC.me.avId = myAvatarId();
-  ensureCharRoot(SC.me, meLook, meLook.gender, -0.44, 0.86);
+  ensureCharRoot(SC.me, meLook, meLook.gender, -0.52, 0.76);
   scApplyAvatar(SC.me, SC.me.avId);
   SC.oppProfile = null;
   applyOppLook(sess && sess.oppProfile);
@@ -3703,7 +3726,7 @@ function applyOppLook(pr){
   const g = pr.gender === 'f' ? 'f' : 'm';
   const dout = dateOutfitFor((sess && sess.oppUid) || pr.nick || '', g) || {};
   SC.opp.avId = (pr.avatarId && avShopItem(pr.avatarId)) ? pr.avatarId : avDefaultId(g);
-  ensureCharRoot(SC.opp, {coat:pr.coat || dout.coat, pants:pr.pants || dout.pants, jacketStyle:pr.jacketStyle || dout.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, g, 0.44, -0.86);
+  ensureCharRoot(SC.opp, {coat:pr.coat || dout.coat, pants:pr.pants || dout.pants, jacketStyle:pr.jacketStyle || dout.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, g, 0.52, -0.76);
   scApplyAvatar(SC.opp, SC.opp.avId);
   if(SC.opp.root) SC.opp.root.visible = !(sess && sess.emptyChair);
 }
@@ -3735,14 +3758,14 @@ function applyReactVisual(kind, sender){
 function updateCamera(dt, t){
   const cam = SC.cam; if(!cam) return;
   const el = st.screen === 'round' ? roundEl() : 0;
-  let tx = 0, ty = 1.27, tz = 3.25, lx = 0, ly = 0.98, lz = 0, fov = 50;
+  let tx = 0, ty = 1.30, tz = 3.58, lx = 0, ly = 0.97, lz = 0, fov = 50;   // v44 — 좌석 간격 0.52m 확보에 맞춰 카메라 한 발 뒤로
   if(st.screen === 'result' || st.screen === 'final'){
-    tx = 0; ty = 1.34; tz = 2.9; ly = 1.03; fov = 47;
+    tx = 0; ty = 1.34; tz = 3.15; ly = 1.03; fov = 47;
   } else if(st.closeCam && SC.opp && SC.opp.root && SC.opp.root.visible){
     const ox = SC.opp.root.position.x;
     tx = ox * 0.55; ty = 1.30; tz = 1.5; lx = ox; ly = 1.15; lz = 0; fov = 40;
   } else if(el >= 45 && el < DT.roundSec){
-    tz = 3.15; fov = 47;   // 마지막 10초 살짝 당김
+    tz = 3.45; fov = 47;   // 마지막 10초 살짝 당김
   }
   const k = 1 - Math.exp(-6 * dt);
   SC.camPos.x += (tx - SC.camPos.x) * k; SC.camPos.y += (ty - SC.camPos.y) * k; SC.camPos.z += (tz - SC.camPos.z) * k;
