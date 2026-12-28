@@ -215,6 +215,15 @@ SR.Actors.setHeadGender = function(headG, gender){
   const nh = mkHair(hairMaterial(gd.hairColor), gd.hair);
   headG.add(nh); ud.hair = nh;
 };
+/* v31 — 소개팅 로맨스 모드: 헬멧을 벗은 헤어 스타일/색 교체(기존 mkHair 4스타일 재사용) */
+SR.Actors.setHeadHair = function(headG, style, color){
+  if(!headG || !headG.userData) return;
+  const ud = headG.userData;
+  if(ud.hair){ headG.remove(ud.hair); ud.hair = null; }
+  const st = (style === 'long' || style === 'bob' || style === 'fringe' || style === 'short') ? style : 'short';
+  const nh = mkHair(hairMaterial(color == null ? 0x241a15 : color), st);
+  headG.add(nh); ud.hair = nh;
+};
 SR.Actors.applyGender = function(g, gender){
   if(!g || !g.userData || !g.userData.refs) return;
   const gd = SR.Actors.GENDER[gender] || SR.Actors.GENDER.male;

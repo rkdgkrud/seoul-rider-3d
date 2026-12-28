@@ -32,7 +32,7 @@ fi
 
 # 필수 런타임 파일 누락 검사 (네이티브 브리지·개인정보처리방침·광고·멀티플레이 등)
 missing=0
-for req in index.html privacy.html main.js native.js ads.js multiplayer.js audio.js chat.js minigames.js \
+for req in index.html privacy.html main.js native.js ads.js multiplayer.js audio.js chat.js minigames.js dating.js \
            chat-config.js data.js actors.js world.js interiors.js util.js three.min.js style.css \
            icon_512.png bgm.mp3 bgm_arcade.mp3; do
   if [ ! -f "$OUT/$req" ]; then
