@@ -33,11 +33,11 @@ if [ -d assets ]; then
   cp -r assets "$OUT/"
 fi
 
-# 필수 런타임 파일 누락 검사 (네이티브 브리지·개인정보처리방침·광고·멀티플레이 등)
+# 필수 런타임 파일 누락 검사 (네이티브 브리지·개인정보처리방침·광고·멀티플레이 등 + v41 GLTFLoader · 3D GLB)
 missing=0
 for req in index.html privacy.html main.js native.js ads.js multiplayer.js audio.js chat.js minigames.js dating.js \
-           chat-config.js data.js actors.js world.js interiors.js util.js three.min.js style.css \
-           icon_512.png bgm.mp3 bgm_arcade.mp3; do
+           chat-config.js data.js actors.js world.js interiors.js util.js three.min.js GLTFLoader.js style.css \
+           icon_512.png bgm.mp3 bgm_arcade.mp3 assets/models/female_opt.glb assets/models/male_opt.glb; do
   if [ ! -f "$OUT/$req" ]; then
     echo "오류: $OUT/$req 가 누락되었습니다." >&2
     missing=1
@@ -64,5 +64,5 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 av_have=$(ls -1 "$OUT/assets/avatars" 2>/dev/null | wc -l | tr -d ' ')
-echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장 포함 · 필수 파일 검사 통과)"
+echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장 · 3D GLB 2종 + GLTFLoader 포함 · 필수 파일 검사 통과)"
 ls -1 "$OUT" | head -40
