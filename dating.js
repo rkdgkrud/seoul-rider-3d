@@ -151,7 +151,8 @@ function walletClaimDaily(){
  *  · 착용 시 equipped[gender] 저장 + 와인바 라운지 lounge_pos.avatarId 브로드캐스트
  * ==================================================================== */
 const AVSHOP = (D && D.avatarShop) || { items: [], default: { f:'female_base', m:'male_base' } };
-const AV = { v:1, owned:[], equipped:{ f:'', m:'' }, updatedAt:0 };
+/* v38 — SR.Avatar(actors.js)와 같은 sr3d.avatar 상태 객체 공유 (거리 라이더·실내 도보·옷장 즉시 반영) */
+const AV = (window.SR && SR.Avatar && SR.Avatar.state) ? SR.Avatar.state : { v:1, owned:[], equipped:{ f:'', m:'' }, updatedAt:0 };
 function avShopItems(){ return Array.isArray(AVSHOP.items) ? AVSHOP.items : []; }
 function avShopItem(id){ const a = avShopItems(); for(let i = 0; i < a.length; i++){ if(a[i].id === id) return a[i]; } return null; }
 function avDefaultId(g){ g = g === 'f' ? 'f' : 'm'; return (AVSHOP['default'] && AVSHOP['default'][g]) || (g === 'f' ? 'female_base' : 'male_base'); }
@@ -189,10 +190,14 @@ function avNorm(raw){
   if(!o.equipped.m) o.equipped.m = avDefaultId('m');
   return o;
 }
-function loadAV(){ let raw = null; try{ raw = SR.store.get('avatar', null); }catch(e){} Object.assign(AV, avNorm(raw)); }
+function loadAV(){
+  if(window.SR && SR.Avatar && SR.Avatar.load){ SR.Avatar.load(); return; }
+  let raw = null; try{ raw = SR.store.get('avatar', null); }catch(e){} Object.assign(AV, avNorm(raw));
+}
 function saveAV(){ AV.updatedAt = Date.now(); try{ SR.store.set('avatar', AV); }catch(e){} }
 /* 아바타 스프라이트 배치 — 캔버스 종횡비 그대로 유지(찌그러짐 0) · 발끝 y=0 정렬 · 보이는 키 targetH 통일 */
 function avSpriteDims(g, targetH){
+  if(window.SR && SR.Avatar && SR.Avatar.dims) return SR.Avatar.dims(g === 'f' ? 'f' : 'm', targetH);   // v38 공용 SR.Avatar 치수
   const cv = (AVSHOP.canvas && AVSHOP.canvas[g === 'm' ? 'm' : 'f']) || (g === 'm' ? { w:276, h:720, headTopY:6, feetY:712 } : { w:540, h:720, headTopY:66, feetY:692 });
   const figH = Math.max(1, cv.feetY - cv.headTopY);
   const sh = targetH * cv.h / figH;
@@ -200,9 +205,10 @@ function avSpriteDims(g, targetH){
   const bottom = -(cv.h - cv.feetY) / cv.h * sh;
   return { w: sw, h: sh, cy: bottom + sh / 2, top: bottom + sh, bottom: bottom };
 }
-/* 공용 아바타 텍스처 캐시(같은 파일 1회 로드 · sRGB · 밉맵 off) */
+/* 공용 아바타 텍스처 캐시(같은 파일 1회 로드 · sRGB · 밉맵 off) — v38 SR.Avatar 캐시와 공유 */
 const AVTEX = {};
 function avGetTex(url, cb){
+  if(window.SR && SR.Avatar && SR.Avatar.getTex){ SR.Avatar.getTex(url, cb); return; }
   if(!url || !window.THREE) return;
   let e = AVTEX[url];
   if(!e){
@@ -3937,7 +3943,17 @@ function updateWardrobeDom(){
 function showWardrobe(from){
   ensureDom();
   const w = wdState();
-  if(from === 'lobby' || from === 'waitroom'){
+  if(from === 'game'){
+    /* v38 — ☰ 메뉴 → 👗 아바타 옷장: 평소 플레이 중에도 바로 열기 (게임은 일시정지) */
+    w.from = 'game';
+    w.gender = (window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : myGender();
+    w.tab = 'all'; w.sel = avEquippedId(w.gender);
+    if(!st.open){
+      st.open = true;
+      wrap.classList.remove('hidden'); wrap.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('dt-open');
+    }
+  } else if(from === 'lobby' || from === 'waitroom'){
     w.from = from; w.gender = myGender(); w.tab = 'all'; w.sel = avEquippedId(w.gender);
   }
   st.screen = 'wardrobe';
@@ -3949,6 +3965,11 @@ function closeWardrobe(){
   const w = wdState();
   closeModal();
   lbStopInput();
+  if(w.from === 'game'){
+    w.from = '';
+    closeDating();
+    return;
+  }
   if(w.from === 'waitroom' && (isAdminPreview() || st.inLobby)){
     st.screen = 'waitroom'; setWrapMode('dt-scene dt-lbwrap');
     renderWaitroom(); updateWaitroomDom(); LB.forceSend = true;
@@ -3973,6 +3994,7 @@ function wdSetGender(g){
   g = g === 'f' ? 'f' : 'm';
   const w = wdState(); if(w.gender === g) return;
   w.gender = g; w.sel = avEquippedId(g);
+  if(w.from === 'game' && window.SR && SR.Avatar && SR.Avatar.setHostGender) SR.Avatar.setHostGender(g);   // v38 — 게임 속 성별까지 즉시 전환
   renderWardrobe();
 }
 /* 착용 변경을 라운지 빌보드 · 1:1 테이블 · presence/lounge_pos 브로드캐스트에 즉시 반영 */
@@ -3981,6 +4003,7 @@ function applyMyAvatar(){
     const id = myAvatarId(), url = avFileUrl(id);
     if(url) setAvatarImage(myUid(), url);
     if(typeof SC !== 'undefined' && SC.built && SC.me){ SC.me.avId = id; scApplyAvatar(SC.me, id); }
+    if(window.SR && SR.Avatar && SR.Avatar.notify) SR.Avatar.notify();   // v38 — 거리 라이더·실내 도보 스프라이트 즉시 갱신
     LB.forceSend = true;
     if(st.inLobby && !isAdminPreview() && sock.topics[LOBBY] && sock.topics[LOBBY].state === 'joined') lobbyTrack();
   }catch(e){}
@@ -3989,7 +4012,11 @@ function wdEquip(id, announce){
   const it = avShopItem(id); if(!it || !avOwned(id)) return false;
   const g = it.g === 'f' ? 'f' : 'm';
   const changed = avEquippedId(g) !== id;
-  if(changed){ AV.equipped[g] = id; saveAV(); applyMyAvatar(); }
+  if(changed){
+    AV.equipped[g] = id; saveAV();
+    if(st.wd && st.wd.from === 'game' && window.SR && SR.Avatar && SR.Avatar.setHostGender) SR.Avatar.setHostGender(g);
+    applyMyAvatar();
+  }
   updateWardrobeDom(); updateWalletBadges();
   if(announce && changed){ sfx('ok'); haptic(10); toast((g === 'f' ? '👩 ' : '👨 ') + '👗 ' + it.name + ' 착용 완료!', 'gold', 2200); }
   return true;
@@ -4037,6 +4064,7 @@ function doWdBuy(id){
   wPushLog('avatar_buy', -it.price, it.id); saveW();
   AV.owned.push(it.id);
   AV.equipped[it.g === 'f' ? 'f' : 'm'] = it.id; saveAV();
+  if(st.wd && st.wd.from === 'game' && window.SR && SR.Avatar && SR.Avatar.setHostGender) SR.Avatar.setHostGender(it.g === 'f' ? 'f' : 'm');
   closeModal();
   applyMyAvatar(); updateWalletBadges();
   if(st.screen === 'wardrobe') updateWardrobeDom();
@@ -4494,6 +4522,7 @@ function closeDating(){
   sock.leave(LOBBY);
   sock.disconnect();
   st.inLobby = false; st.open = false; st.screen = 'idle';
+  if(st.wd) st.wd.from = '';
   LB.active = false; lbStopInput();
   wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('dt-open');

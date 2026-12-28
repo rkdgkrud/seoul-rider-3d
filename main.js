@@ -657,6 +657,60 @@ const heli = A.buildHeli(); worldScene.add(heli); heli.visible = false;
 const VROOT = {scooter:scooter, bike:bike, super:supercar, heli:heli};
 const charG = A.buildChar(); worldScene.add(charG); charG.visible = false;
 
+/* ===== v38 — 전 구역 고퀄 2.5D 아바타 빌보드 (거리 라이더 · 실내 도보 · 탈것) =====
+   sr3d.avatar 착용 상태·텍스처 캐시를 dating.js 옷장/라운지와 공유(SR.Avatar) · 3D 박스 캐릭터는 숨김 */
+const AVA = SR.Avatar;
+const AVCHAR_H = 1.78;
+const AV_VEH = {
+  scooter: { h:1.34, x:0,     y:0.76, z:-0.24 },
+  bike:    { h:1.20, x:0,     y:0.96, z:-0.34 },
+  super:   { h:1.08, x:-0.36, y:0.56, z:-0.02 },
+  heli:    { h:1.04, x:0,     y:0.70, z:0.15 }
+};
+(function bindGlobalAvatars(){
+  try{ charG.userData.refs.body.visible = false; }catch(e){}   // 3D 박스 도보 캐릭터 숨김 (refs·포즈 구조 유지)
+  const cr = charG.userData.refs;
+  if(!cr.avatarSprite){ cr.avatarSprite = AVA.makeSprite(); charG.add(cr.avatarSprite); }
+  for(const k in VROOT){
+    const r = VROOT[k].userData.refs; if(!r) continue;
+    const rg = r.riderGroup || (r.rider && r.rider.g);
+    if(rg) rg.visible = false;                                 // 3D 박스 라이더 숨김
+    if(!r.avatarSprite){ r.avatarSprite = AVA.makeSprite(); VROOT[k].add(r.avatarSprite); }
+  }
+})();
+function refreshGlobalAvatars(){
+  const g = (G.gender === 'female') ? 'f' : 'm';
+  const cr = charG.userData.refs;
+  if(cr.avatarSprite) AVA.applySprite(cr.avatarSprite, { g:g, h:AVCHAR_H, x:0, y:0, z:0 });
+  for(const k in VROOT){
+    const r = VROOT[k].userData.refs, an = AV_VEH[k];
+    if(r && r.avatarSprite && an) AVA.applySprite(r.avatarSprite, { g:g, h:an.h, x:an.x, y:an.y, z:an.z });
+  }
+}
+AVA.bindHost({
+  gender: ()=> (G.gender === 'female' ? 'f' : 'm'),
+  setGender: (g)=>{ const ng = (g === 'f') ? 'female' : 'male'; if(G.gender === ng) return; G.gender = ng; refreshLooks(); try{ S.set('gender', G.gender); }catch(e){} }
+});
+AVA.onChange(()=>{ try{ refreshGlobalAvatars(); }catch(e){} });
+let avWalkPh = 0, avFlipCur = 1;
+function updateCharAvatar(dt, t, moving, sit){
+  const sp = charG.userData.refs.avatarSprite; if(!sp || !sp.userData.av || !sp.userData.av.init) return;
+  const ud = sp.userData.av;
+  avWalkPh += dt * (moving ? 9.4 : 1.7);
+  const bob = moving ? Math.abs(Math.sin(avWalkPh)) * 0.05 : Math.sin(avWalkPh) * 0.007;
+  sp.position.y = ud.y + ud.cy + bob + (sit ? -0.40 : 0);
+  // 이동 방향이 카메라 오른쪽/왼쪽인지에 따라 좌우 반전(flipX) — 자연스러운 방향 대응
+  let want = 1;
+  if(moving){
+    const c3 = (G.mode === 'interior') ? camInt : cam;
+    const e = c3.matrixWorld.elements;
+    const dot = Math.sin(G.char.yaw) * e[0] + Math.cos(G.char.yaw) * e[2];
+    if(Math.abs(dot) > 0.30) want = dot > 0 ? -1 : 1;
+  }
+  if(want !== avFlipCur){ avFlipCur = want; ud.flip = want; sp.scale.x = Math.abs(ud.w) * want; }
+  sp.material.rotation = moving ? Math.sin(avWalkPh) * 0.035 : Math.sin(avWalkPh * 0.5) * 0.007;
+}
+
 function vehById(id){ return D.vehicles.find(v=>v.id===id); }
 function activeVehId(){ return G.trial ? G.trial.id : G.vehicle; }
 function vehKind(id){ const v = vehById(id); return v ? v.kind : 'scooter'; }
@@ -691,11 +745,16 @@ function refreshLooks(){
   for(const k in VROOT) A.applyGender(VROOT[k], G.gender || 'male');
   A.applyGender(charG, G.gender || 'male');
   applyCosmeticAll();
+  refreshGlobalAvatars();   // v38 — 거리 라이더·실내 도보 고퀄 2.5D 빌보드 스프라이트 갱신
 }
 /* 현재 탑승 중인(또는 세워 둔) 탈것만 보이게 */
 function syncVehicleVisual(){
   const id = vehKind(activeVehId()), cur = VROOT[id] || scooter;
-  for(const k in VROOT) VROOT[k].visible = (k === id) && G.mode !== 'interior';
+  for(const k in VROOT){
+    VROOT[k].visible = (k === id) && G.mode !== 'interior';
+    const vr = VROOT[k].userData.refs;   // v38 — 탑승(주행) 중에만 탈것 위 고퀄 아바타 표시 (하차 시 도보 아바타로 이동)
+    if(vr && vr.avatarSprite) vr.avatarSprite.visible = (G.mode === 'drive' && k === id);
+  }
   const scRefs = VROOT.scooter.userData.refs;
   if(scRefs.rMirrorParts) for(const rm of scRefs.rMirrorParts) rm.visible = !(G.handleView && G.mode === 'drive' && id === 'scooter');
   if(G.mode === 'interior') return;
@@ -5074,6 +5133,7 @@ function updateDining(dt, t, a){
   // 의자에 앉은 자세 + 카메라 (테이블 건너편 3/4 정면)
   charG.position.set(G.char.x, 0, G.char.z); charG.rotation.y = G.char.yaw; charG.visible = true;
   poseSit(t, d.stage === 'eating');
+  updateCharAvatar(dt, t, false, true);   // v38 — 착석 시 아바타 스프라이트 낮춤
   const fx = Math.sin(G.char.yaw), fz = Math.cos(G.char.yaw);
   const rx = Math.cos(G.char.yaw), rz = -Math.sin(G.char.yaw);
   let tx = G.char.x + fx*3.35 + rx*0.95, tz = G.char.z + fz*3.35 + rz*0.95;
@@ -6665,7 +6725,8 @@ function updateDrive(dt, t){
   // 📱 핸들 거치대: 3인칭은 라이더 표시, 핸들 뷰(1인칭)는 라이더 몸 숨김 + 폰 발광 숨쉬기
   const twoWheel = (kind === 'scooter' || kind === 'bike');
   const refs2 = vg.userData.refs;
-  if(refs2.riderGroup) refs2.riderGroup.visible = !(twoWheel && G.handleView);
+  if(refs2.riderGroup) refs2.riderGroup.visible = false;   // v38 — 3D 박스 라이더 대신 고퀄 2.5D 아바타 빌보드
+  if(refs2.avatarSprite) refs2.avatarSprite.visible = !(twoWheel && G.handleView);
   if(refs2.rMirrorParts) for(const rm of refs2.rMirrorParts) rm.visible = !(kind === 'scooter' && G.handleView);
   if(refs.phoneMount && refs.phoneMount.userData.phone){
     refs.phoneMount.userData.phone.halo.material.opacity = 0.26 + 0.12 * Math.sin(t*3.1);
@@ -6848,6 +6909,7 @@ function updateFoot(dt, t){
   charG.rotation.y = G.char.yaw;
   charG.visible = true;
   A.animateChar(charG, dt, moving ? speed*mag : 0, t);
+  updateCharAvatar(dt, t, moving, false);   // v38 — 고퀄 2.5D 아바타 걷기 바운스 · 좌우 반전
 
   // GTA 3인칭 카메라 (어깨 너머 · 가깝게 · 드래그로 360° 궤도)
   const camAng = chase.yaw + orbit.yaw + Math.PI;
@@ -6917,8 +6979,9 @@ function updateInterior(dt, t){
       charG.position.set(G.char.x, 0, G.char.z);
       charG.rotation.y = G.char.yaw; charG.visible = true;
       A.animateChar(charG, dt, 0, t);
+      updateCharAvatar(dt, t, false, false);
       camInt.position.set(icam.x, icam.y, icam.z);
-      camInt.lookAt(G.char.x, 1.76, G.char.z);
+      camInt.lookAt(G.char.x, 1.58, G.char.z);
       // 벽에 막혀 카메라가 가까워지면 FOV를 넓혀 구도를 일정하게 유지
       const rd = Math.max(0.9, Math.hypot(tx2 - G.char.x, tz2 - G.char.z));
       const fovT = clamp(2 * Math.atan(Math.tan(19 * Math.PI/180) * 2.32 / rd) * 180 / Math.PI, 22, 74);
@@ -6945,6 +7008,7 @@ function updateInterior(dt, t){
   charG.rotation.y = G.char.yaw;
   charG.visible = true;
   A.animateChar(charG, dt, moving ? speed*mag : 0, t);
+  updateCharAvatar(dt, t, moving, false);   // v38 — 실내 전 공간(백화점·식당·집·카페 등) 고퀄 2.5D 아바타
   // 이동 중 & 최근 드래그 없었으면 카메라가 천천히 등 뒤로
   if(moving && (nowT - icam.lastDrag) > 1.2) icam.yaw = U.dampAngle(icam.yaw, G.char.yaw + Math.PI, 2.2, dt);
   // GTA 3인칭 궤도 카메라 (방 크기에 맞춰 · 어깨 너머 살짝 치우침)
@@ -7001,6 +7065,12 @@ function setupUI(){
   if($('moodChip')) $('moodChip').addEventListener('click', ()=>{ SR.Audio.unlock(); cycleMood(); });
   if($('bSettings')) $('bSettings').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openSettings(); });
   if($('bDating')) $('bDating').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); if(SR.Dating) SR.Dating.open(); });   // 💘 v31 로테이션 소개팅
+  // 👗 v38 — ☰ 메뉴 → 아바타 옷장 (평소 플레이 중에도 성별 전환 · 코디 구매/착용 · 거리/실내 즉시 반영)
+  if($('bWardrobe')) $('bWardrobe').addEventListener('click', ()=>{
+    SR.Audio.unlock(); closeMenuSheet();
+    if(G.mode === 'drive'){ G.speed = 0; G.alt = 0; G.vSpeed = 0; }
+    if(SR.Dating && SR.Dating.openWardrobe && !(SR.Dating.isOpen && SR.Dating.isOpen())) SR.Dating.openWardrobe('game');
+  });
   // 📄 개인정보처리방침 · 데이터 삭제 안내 인앱 모달
   if($('privacyClose')) $('privacyClose').addEventListener('click', closePrivacyModal);
   if($('privacyWrap')) $('privacyWrap').addEventListener('click', e=>{ if(e.target === $('privacyWrap')) closePrivacyModal(); });
@@ -8166,6 +8236,20 @@ function boot(){
     openAttendance:openAttendance, claimAttendance:claimAttendance, attendNextDay:attendNextDay, attendClaimedToday:attendClaimedToday, updateAttendBadge:updateAttendBadge,
     updateSpeedo:updateSpeedo, openMoveSheet:openMoveSheet, closeMoveSheet:closeMoveSheet, openMenuSheet:openMenuSheet, closeMenuSheet:closeMenuSheet, closeHudSheets:closeHudSheets, moveSheetOpen:moveSheetOpen, menuSheetOpen:menuSheetOpen, updateSoundState:updateSoundState,
     buyGemStore:buyGemStore, claimDailyAdGem:claimDailyAdGem, dailyAdClaimed:dailyAdClaimed, claimReceiptAdDouble:claimReceiptAdDouble, claimTrialAdExt:claimTrialAdExt, renderTrialBar:renderTrialBar, hideReceipt:hideReceipt, maybeDeliveryInterstitial:maybeDeliveryInterstitial, updateHUD:updateHUD,
+    avatar3d: ()=>{
+      const cr = charG.userData.refs, sp = cr.avatarSprite;
+      const vid = vehKind(activeVehId()), vg = VROOT[vid] || scooter, vr = vg && vg.userData ? vg.userData.refs : null, vsp = vr && vr.avatarSprite;
+      const dump = (s, grp)=>{ if(!s) return null; const m = s.material || {}; const ud = s.userData.av || {};
+        return { hasSprite:true, visible:!!s.visible, parentVisible:grp ? !!grp.visible : null, hasMap:!!m.map, tex:(m.map && m.map.image) ? [m.map.image.width, m.map.image.height] : null,
+          opacity:+(m.opacity || 0).toFixed(2), scale:[+s.scale.x.toFixed(3), +s.scale.y.toFixed(3)], pos:[+s.position.x.toFixed(3), +s.position.y.toFixed(3), +s.position.z.toFixed(3)],
+          rot:+(m.rotation || 0).toFixed(3), av:{ init:!!ud.init, g:ud.g, h:ud.h, x:ud.x, y:ud.y, z:ud.z, cy:+((ud.cy || 0)).toFixed(3), w:+((ud.w || 0)).toFixed(3), hh:+((ud.hh || 0)).toFixed(3), flip:ud.flip || 1, url:ud.url || '' },
+          aspect: Math.abs(s.scale.x) / Math.max(0.0001, s.scale.y) }; };
+      const boxes = { charBody: !!(cr.body && cr.body.visible) };
+      for(const k in VROOT){ const r = VROOT[k].userData.refs; const rg = r.riderGroup || (r.rider && r.rider.g); boxes['rider_' + k] = rg ? !!rg.visible : null; }
+      return { mode:G.mode, gender:G.gender, activeVeh:vid, charVisible:!!charG.visible, charParent:(charG.parent === worldScene) ? 'world' : 'interior', charPos:[+charG.position.x.toFixed(2), +charG.position.y.toFixed(2), +charG.position.z.toFixed(2)],
+        charDump:dump(sp, charG), charBodyVisible: !!(cr.body && cr.body.visible), vehVisible: vg ? !!vg.visible : null, vehDump:dump(vsp, vg), boxes:boxes,
+        activeUrl: SR.Avatar.fileUrl(SR.Avatar.equippedId(SR.Avatar.activeGender())), myId: SR.Avatar.myId() };
+    },
     openMinigame(id){ if(SR.MG) SR.MG.open(id); }};
 }
 window.addEventListener('error', e=>{
