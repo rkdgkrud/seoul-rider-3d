@@ -959,6 +959,58 @@ const D = SR.DATA = {
   }
 };
 
+/* ---- v31 P4 — 고퀄 2.5D 아바타 17종(여 9 · 남 8) · 꾸미기/옷장 · 💎 다이아 샵 ----
+   manifest.json(work/avatar-assets · work/avatar-assets/male)의 id/이름/카테고리/가격/파일명 그대로 등록.
+   기본(base)은 0💎, 헤어 3+2종 각 30💎, 코디 5+5종 40~80💎. 파일은 assets/avatars/*.webp(합계 약 419KB). */
+D.avatarShop = {
+  v: 1,
+  currency: 'diamond',
+  default: { f: 'female_base', m: 'male_base' },
+  /* 캔버스 좌표(manifest canvas) — 실제 종횡비(여 540×720=0.75 · 남 276×720=0.383) 유지, 발끝 y 정렬용 */
+  canvas: {
+    f: { w: 540, h: 720, centerX: 271, headTopY: 66, feetY: 692 },
+    m: { w: 276, h: 720, centerX: 139.5, headTopY: 6, feetY: 712 }
+  },
+  items: [
+    /* ---- 여자 9종 ---- */
+    { id:'female_base', g:'f', name:'기본 세트 (무료)', category:'base', price:0, slot:'outfit', file:'female_base.webp',
+      desc:'연회색 크롭 나시 + 오픈 라이트그레이 후드 집업 + 와이드 라이트블루 데님 + 화이트 플랫폼 스니커즈 + 블랙 체인 숄더백 / 긴 웨이브 흑갈색 헤어' },
+    { id:'female_outfit_black', g:'f', name:'블랙 오프숄더 + 플리츠 미니스커트', category:'outfit', price:40, slot:'outfit', file:'female_outfit_black.webp',
+      desc:'블랙 오프숄더 크롭 긴팔 + 블랙 플리츠 미니스커트 + 흰 양말 + 화이트 스니커즈' },
+    { id:'female_outfit_blouse', g:'f', name:'화이트 리본 블라우스 + 블랙 미니스커트', category:'outfit', price:50, slot:'outfit', file:'female_outfit_blouse.webp',
+      desc:'화이트 퍼프 소매 리본 블라우스 + 블랙 하이웨이스트 미니스커트 + 블랙 미니 숄더백 + 화이트 삭스/스니커즈' },
+    { id:'female_outfit_tweed', g:'f', name:'아이보리 트위드 셋업', category:'outfit', price:70, slot:'outfit', file:'female_outfit_tweed.webp',
+      desc:'아이보리/화이트 트위드 크롭 자켓 + 화이트 미니스커트 셋업 + 화이트 앵클 부츠' },
+    { id:'female_outfit_pink', g:'f', name:'파스텔 핑크 크롭 후드 + 화이트 플리츠', category:'outfit', price:40, slot:'outfit', file:'female_outfit_pink.webp',
+      desc:'파스텔 핑크 크롭 후드 집업 + 화이트 플리츠 미니스커트 + 화이트 플랫폼 부츠' },
+    { id:'female_outfit_winebar', g:'f', name:'와인바 스페셜 (버건디 슬립 원피스)', category:'outfit', price:80, slot:'outfit', file:'female_outfit_winebar.webp',
+      desc:'시크한 버건디/블랙 슬림 미니 원피스 + 진주 이어링 + 버건디 클러치백 + 블랙 힐 앵클부츠 (와인바 소개팅 시그니처)' },
+    { id:'female_hair_straight', g:'f', name:'긴 생머리 (스트레이트)', category:'hair', price:30, slot:'hair', file:'female_hair_straight.webp',
+      desc:'긴 생머리 흑갈색 스트레이트 + 시스루 앞머리' },
+    { id:'female_hair_bun', g:'f', name:'하이 번 (똥머리)', category:'hair', price:30, slot:'hair', file:'female_hair_bun.webp',
+      desc:'내추럴 하이 번 + 옆머리 애교머리 + 시스루 앞머리' },
+    { id:'female_hair_ponytail', g:'f', name:'하이 포니테일', category:'hair', price:30, slot:'hair', file:'female_hair_ponytail.webp',
+      desc:'풍성한 하이 포니테일 + 시스루 앞머리' },
+    /* ---- 남자 8종 ---- */
+    { id:'male_base', g:'m', name:'기본 세트 (무료)', category:'base', price:0, slot:'outfit', file:'male_base.webp',
+      desc:'무지 블랙 오버핏 후드 집업 + 블랙 이너 티 + 차콜 워시드 와이드 데님 + 화이트 청키 스니커즈 / 시스루 흑발 가르마' },
+    { id:'male_outfit_white_hoodie', g:'m', name:'화이트 후드 집업 + 연청 와이드 데님', category:'outfit', price:40, slot:'outfit', file:'male_outfit_white_hoodie.webp',
+      desc:'화이트 오버핏 후드 집업(오픈) + 블랙 이너 티 + 연청 와이드 데님 + 화이트 청키 스니커즈' },
+    { id:'male_outfit_puffer', g:'m', name:'블랙 숏 패딩 + 블랙 와이드 카고', category:'outfit', price:60, slot:'outfit', file:'male_outfit_puffer.webp',
+      desc:'블랙 숏 패딩 점퍼(오픈, 스탠드 카라) + 블랙 와이드 카고 팬츠 + 화이트 청키 스니커즈' },
+    { id:'male_outfit_allblack', g:'m', name:'올블랙 미니멀 티 + 실버 체인 벨트', category:'outfit', price:40, slot:'outfit', file:'male_outfit_allblack.webp',
+      desc:'미니멀 블랙 크루넥 반소매 티 + 블랙 와이드 슬랙스 + 실버 체인 벨트 + 화이트 청키 스니커즈' },
+    { id:'male_outfit_gray_cargo', g:'m', name:'라이트그레이 후드 + 다크 차콜 카고', category:'outfit', price:40, slot:'outfit', file:'male_outfit_gray_cargo.webp',
+      desc:'라이트그레이 오버핏 후드 집업 + 블랙 이너 티 + 다크 차콜 와이드 카고 팬츠 + 화이트 청키 스니커즈' },
+    { id:'male_outfit_winebar_shirt', g:'m', name:'와인바 셔츠·타이 (소개팅 시그니처)', category:'outfit', price:80, slot:'outfit', file:'male_outfit_winebar_shirt.webp',
+      desc:'화이트 드레스 셔츠 + 블랙 슬림 넥타이 + 블랙 와이드 슬랙스 + 블랙 레더 더비 슈즈 (와인바 소개팅 시그니처)' },
+    { id:'male_hair_dandy', g:'m', name:'댄디 덮머리 컷', category:'hair', price:30, slot:'hair', file:'male_hair_dandy.webp',
+      desc:'깔끔한 덮머리 댄디 컷 (부드러운 눈매 분위기) · 기본 코디 포함' },
+    { id:'male_hair_slick', g:'m', name:'리프/애즈펌 올림 흑발', category:'hair', price:30, slot:'hair', file:'male_hair_slick.webp',
+      desc:'살짝 올린 리프/애즈펌 흑발 스타일 (성숙한 분위기) · 기본 코디 포함' }
+  ]
+};
+
 /* ---- 구역 판정 / 핫플 → 픽업지 연결 ---- */
 D.zoneById = {};
 for(const z of D.zones) D.zoneById[z.id] = z;
