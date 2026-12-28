@@ -1389,6 +1389,12 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-tx{margin-top:6px; padding:8px 9px; border-radius:12px; background:rgba(255,209,102,.07); border:1px solid rgba(255,209,102,.3); display:flex; flex-direction:column; gap:3px;}
 .lg-tx.warn{border-color:rgba(255,120,120,.5); background:rgba(255,90,110,.09);}
 .lg-ct-top b.good{color:#5ee6a8;}
+/* 🏠 v32 보유세(재산세 안내 & 예상액) 카드 */
+.pt-card{margin-top:6px;}
+.pt-item{display:flex; justify-content:space-between; align-items:baseline; gap:8px; min-width:0; font-size:10.5px; font-weight:700; color:#dfe8ff; padding:4px 7px; border-radius:9px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08);}
+.pt-item span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.pt-item small{font-size:9.5px; font-weight:600; color:var(--muted);}
+.pt-item b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; color:#fff3d0; white-space:nowrap;}
 
 /* 🏠 v29 주택담보대출 현황 (예적금 탭·내 집 시트) + 가계부 주담대 D-N */
 .mt-term-row{display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin:8px 0 2px;}
