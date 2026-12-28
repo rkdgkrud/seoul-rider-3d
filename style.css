@@ -1927,3 +1927,108 @@ body.dt-open #toasts{z-index:76;}
 .dt-after-hint{font-size:11.5px; color:#ffdfe4; background:rgba(40,8,16,.85); border:1px solid rgba(255,90,110,.55); border-radius:10px; padding:6px 10px; text-align:center;}
 .dt-after-hint.hidden{display:none;}
 .dt-after-open{margin-top:2px; width:100%;}
+
+/* =====================================================================
+   🎁 v31 P2 — 테스트 다이아 지갑 · 매너 선물 4종 · 애프터 톡 +24h 연장
+   ☕ 로테이션 소개팅 대기실 · 🛠️ 관리자 테스트(로컬 미리보기)
+   ===================================================================== */
+.dt-lobby-head .dt-lobby-title{font-size:18px; white-space:nowrap;}
+.dt-modal-card{max-height:100%; overflow-y:auto; scrollbar-width:none;}
+.dt-modal-card::-webkit-scrollbar{display:none;}
+.dt-wallet-badge{min-height:44px; min-width:44px; padding:0 9px; border-radius:13px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto;
+  background:linear-gradient(135deg, rgba(255,209,102,.22), rgba(255,166,28,.14)); border:1px solid rgba(255,209,102,.55); color:#ffe9a8; font-size:12.5px; font-weight:800; white-space:nowrap;}
+.dt-wallet-badge:active{transform:scale(.96);}
+.dt-testbadge{align-self:center; font-size:10.5px; font-weight:800; color:#ffe066; background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.4); border-radius:999px; padding:4px 10px; text-align:center;}
+.dt-wallet-bal{display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:14px; background:rgba(255,209,102,.1); border:1px solid rgba(255,209,102,.35);}
+.dt-wallet-bal span{font-size:11.5px; color:var(--muted); font-weight:700;}
+.dt-wallet-bal b{font-size:22px; color:#ffe066; letter-spacing:.01em;}
+.dt-wallet-note, .dt-wallet-sub{font-size:10.5px; color:var(--muted); line-height:1.45; text-align:center;}
+.dt-wallet-stats{font-size:10.5px; color:#cfe9ff; background:rgba(92,225,230,.08); border:1px solid rgba(92,225,230,.25); border-radius:10px; padding:6px 8px; text-align:center;}
+.dt-mrow[disabled]{opacity:.42; pointer-events:none;}
+.dt-mrow i{font-style:normal; font-size:10.5px; font-weight:600; color:var(--muted); margin-left:4px;}
+.dt-mrow.done{border-color:rgba(94,230,168,.4);}
+/* 보상형 광고 테스트 모달 (3초 카운트다운 · 실제 광고/과금 0) */
+.dt-ad-badge{align-self:center; font-size:11px; font-weight:800; color:#04212a; background:linear-gradient(135deg,#5ce1e6,#7ee7c1); border-radius:999px; padding:4px 12px;}
+.dt-ad-ico{text-align:center; font-size:34px; line-height:1;}
+.dt-ad-count{text-align:center; font-family:'Barlow Condensed',Pretendard,sans-serif; font-size:46px; font-weight:800; color:#ffe066; line-height:1; text-shadow:0 0 14px rgba(255,209,102,.5);}
+.dt-ad-prog{height:8px; border-radius:999px; background:rgba(255,255,255,.1); overflow:hidden;}
+.dt-ad-prog i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#ffd166,#ff7a45); transition:width .2s linear;}
+.dt-ad-note{font-size:11px; color:rgba(244,246,255,.86); line-height:1.5; text-align:center;}
+/* 매너 선물 시트 */
+.dt-gift-head{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+.dt-gift-bal{font-size:13px; font-weight:800; color:#ffe066; background:rgba(255,209,102,.14); border:1px solid rgba(255,209,102,.4); border-radius:999px; padding:5px 10px; white-space:nowrap;}
+.dt-gift-grid{display:grid; grid-template-columns:1fr 1fr; gap:7px;}
+.dt-gift-item{min-height:84px; text-align:left; display:flex; flex-direction:column; gap:3px; padding:8px 9px; border-radius:14px;
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,140,180,.4); color:var(--txt);}
+.dt-gift-item:active{transform:scale(.97); background:rgba(255,77,141,.22);}
+.dt-gift-item.short{border-style:dashed; border-color:rgba(255,255,255,.22);}
+.dt-gift-top{display:flex; align-items:center; justify-content:space-between; gap:4px;}
+.dt-gift-ico{font-size:22px; line-height:1;}
+.dt-gift-cost{font-size:12px; font-weight:800; color:#ffe066; white-space:nowrap;}
+.dt-gift-item.short .dt-gift-cost{color:#ff9f9f;}
+.dt-gift-nm{font-size:11.5px; font-weight:800; line-height:1.25;}
+.dt-gift-sub{font-size:9.5px; color:var(--muted); line-height:1.25;}
+.dt-gift-short{font-size:9.5px; color:#ff9f9f; font-weight:700;}
+.dt-gift-note{font-size:10px; color:var(--muted); line-height:1.4; text-align:center;}
+/* 1:1 · 애프터 톡 선물 버튼 */
+.dt-gift-btn{min-height:48px; min-width:44px; padding:0 10px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; gap:3px;
+  background:linear-gradient(135deg, rgba(255,209,102,.28), rgba(255,77,141,.22)); border:1.5px solid rgba(255,209,102,.7); color:#fff3d6; font-size:11.5px; font-weight:800; white-space:nowrap; flex:0 0 auto;}
+.dt-gift-btn:active{transform:scale(.95);}
+.dt-reactrow .dt-react-hint{font-size:9.5px;}
+/* 선물 연출 오버레이 (DOM · 3D 유무 무관 · 1:1/애프터 톡 공용) */
+.dt-fx{position:absolute; inset:0; z-index:5; pointer-events:none; overflow:hidden;}
+.dt-fx-p{position:absolute; top:16%; opacity:0; animation:dtFxFall 1.9s ease-out forwards; will-change:transform,opacity;}
+@keyframes dtFxFall{0%{opacity:0; transform:translateY(-10px) scale(.6);} 15%{opacity:1;} 100%{opacity:0; transform:translateY(56vh) rotate(24deg) scale(1.05);}}
+.dt-fx-steam{animation-name:dtFxRise;}
+@keyframes dtFxRise{0%{opacity:0; transform:translateY(18px) scale(.7);} 20%{opacity:.95;} 100%{opacity:0; transform:translateY(-30vh) scale(1.25);}}
+.dt-fx-hero{position:absolute; left:50%; top:36%; transform:translate(-50%,-50%); font-size:64px; opacity:0; animation:dtFxHero 1.7s ease-out forwards; filter:drop-shadow(0 0 18px rgba(255,180,90,.65));}
+@keyframes dtFxHero{0%{opacity:0; transform:translate(-50%,-50%) scale(.4);} 18%{opacity:1; transform:translate(-50%,-50%) scale(1.15);} 70%{opacity:1; transform:translate(-50%,-60%) scale(1);} 100%{opacity:0; transform:translate(-50%,-78%) scale(.9);}}
+/* 애프터 톡 TTL + ⏳ +24h 연장 버튼 */
+.dt-after-ttl{flex-wrap:wrap;}
+.dt-after-extend{min-height:44px; min-width:44px; padding:0 10px; border-radius:12px; background:linear-gradient(135deg,#ffd166,#ffa61c); color:#211505; font-size:12px; font-weight:800; white-space:nowrap; border:none;}
+.dt-after-extend.hidden{display:none;}
+.dt-after-extend:active{transform:scale(.96);}
+.dt-ext-cap{font-size:10.5px; color:var(--muted);}
+.dt-ext-warn{font-size:12px; font-weight:800; color:#ffe066; background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.4); border-radius:12px; padding:10px; text-align:center;}
+/* ☕ 로테이션 소개팅 대기실 (따뜻한 카페 라운지 무드) */
+.dt-wrap.dt-wait .dt-bg{opacity:1; background:radial-gradient(120% 70% at 50% 0%, #4a2a1c 0%, #2a1720 42%, #100a14 100%);}
+.dt-waitroom{display:flex; flex-direction:column; gap:8px; height:100%; padding:calc(var(--safe-t) + 10px) 12px calc(var(--safe-b) + 10px); overflow-y:auto;}
+.dt-wait-mood{display:flex; align-items:center; gap:9px; padding:9px 11px; border-radius:16px; background:linear-gradient(135deg, rgba(255,183,107,.22), rgba(255,77,141,.14)); border:1px solid rgba(255,183,107,.45);}
+.dt-wait-lamp{font-size:22px; line-height:1; filter:drop-shadow(0 0 8px rgba(255,190,90,.8));}
+.dt-wait-mood div{display:flex; flex-direction:column; line-height:1.3; min-width:0;}
+.dt-wait-mood b{font-size:12.5px; color:#fff1dc;}
+.dt-wait-mood i{font-style:normal; font-size:10.5px; color:#ffe0a8;}
+.dt-meseat{display:flex; align-items:center; gap:9px; padding:9px 11px; border-radius:16px; background:rgba(255,255,255,.07); border:1.5px solid rgba(255,209,102,.65); box-shadow:0 0 0 1px rgba(255,209,102,.2) inset;}
+.dt-meseat.f{border-color:rgba(255,130,175,.8);}
+.dt-meseat-av{width:40px; height:40px; border-radius:50%; font-size:21px; display:flex; align-items:center; justify-content:center; background:rgba(255,77,141,.2); border:1px solid rgba(255,140,180,.5); flex:0 0 auto;}
+.dt-meseat-nm{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; line-height:1.3;}
+.dt-meseat-nm b{font-size:13.5px;}
+.dt-meseat-nm b em{font-style:normal; font-size:10px; font-weight:800; color:#211505; background:linear-gradient(135deg,#ffd166,#ffa61c); border-radius:999px; padding:2px 7px; margin-left:4px;}
+.dt-meseat-nm i{font-style:normal; font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.dt-meseat-ico{font-size:20px;}
+.dt-wait-board{background:rgba(255,255,255,.045); border:1px solid rgba(255,183,107,.28); border-radius:18px; padding:10px; display:flex; flex-direction:column; gap:8px;}
+.dt-wait-slots{display:flex; flex-direction:column; gap:8px;}
+.dt-wrow{display:flex; flex-direction:column; gap:5px;}
+.dt-wcnt{font-size:12px; font-weight:800;}
+.dt-wcnt b{color:#ffe066;}
+.dt-wseats{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px;}
+.dt-wseat{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-height:62px; padding:4px 3px; border-radius:12px; text-align:center; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14); overflow:hidden;}
+.dt-wseat.on.m{border-color:rgba(120,200,255,.55); background:rgba(92,180,255,.14);}
+.dt-wseat.on.f{border-color:rgba(255,140,180,.6); background:rgba(255,77,141,.16);}
+.dt-wseat.me{box-shadow:0 0 0 2px rgba(255,209,102,.85) inset;}
+.dt-wseat-ico{font-size:17px; line-height:1;}
+.dt-wseat b{font-size:10.5px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
+.dt-wseat b em{font-style:normal; font-size:8.5px; color:#211505; background:#ffd166; border-radius:999px; padding:0 4px;}
+.dt-wseat i{font-style:normal; font-size:8.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
+.dt-wseat.empty{border-style:dashed; color:var(--muted);}
+.dt-wseat.empty span{font-size:16px; opacity:.6;}
+.dt-wait-wavesec{display:flex; flex-direction:column; gap:6px;}
+.dt-wait-wavesec .dt-wave-btns{display:flex; flex-wrap:wrap; gap:6px;}
+.dt-wait-bottom{display:flex; flex-direction:column; gap:7px; margin-top:auto;}
+/* 🛠️ 관리자 테스트 (로컬 미리보기) */
+.dt-admin-link{align-self:center; min-height:44px; min-width:44px; padding:0 12px; border-radius:999px; background:rgba(255,255,255,.04); border:1px dashed rgba(255,255,255,.22); color:var(--muted); font-size:11px; font-weight:700;}
+.dt-admin-link.on{border-color:rgba(255,209,102,.55); color:#ffe066;}
+.dt-admin{display:flex; flex-direction:column; gap:8px; height:100%; padding:calc(var(--safe-t) + 10px) 12px calc(var(--safe-b) + 12px); overflow-y:auto;}
+.dt-admin-badge{align-self:center; font-size:11px; font-weight:800; color:#ffdf8a; background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.45); border-radius:999px; padding:5px 11px; text-align:center;}
+.dt-admin-note{font-size:11px; line-height:1.5; color:rgba(244,246,255,.86); background:rgba(255,255,255,.045); border:1px solid var(--line); border-radius:14px; padding:10px;}
+.dt-admin-exit{margin-top:6px;}
