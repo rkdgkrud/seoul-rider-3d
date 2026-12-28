@@ -30,6 +30,8 @@ const LOBBY = 'realtime:' + TP.lobby;
 const roomTopic = (id)=> 'realtime:' + TP.room + id;
 const pairTopicOf = (id, r, k)=> roomTopic(id) + '-r' + r + '-p' + k;
 const ballotTopicOf = (id, uid)=> 'realtime:' + TP.ballot + id + '-' + uid;
+const afterTopicOf = (pid)=> 'realtime:' + TP.after + pid;
+function pairHashOf(a, b){ const s = [String(a || ''), String(b || '')].sort().join('|'); return hashStr('after|' + s).toString(36).padStart(7, '0'); }
 
 /* ---------- 신원 (기존 채팅과 동일 uid · nick) ---------- */
 function myUid(){
@@ -85,7 +87,7 @@ function maskContact(s){
 
 /* ---------- 저장 (sr3d.dating v1) · sr3d.dating.ageOk ---------- */
 function defaultProfile(){ return {nick:'', gender:'', age:'', mbti:'', job:'배달·물류 라이더', appeal:'', kw:[], showStats:false, pv:1}; }
-const P = {v:1, profile:defaultProfile(), blocked:[], reports:{}, bonds:[], memoLast:[], stats:{sessions:0, matches:0, dates:0}, rewardDay:{date:'', count:0, penalized:false}};
+const P = {v:1, profile:defaultProfile(), blocked:[], reports:{}, bonds:[], memoLast:[], matches:[], stats:{sessions:0, matches:0, dates:0}, rewardDay:{date:'', count:0, penalized:false}};
 function loadP(){
   let o = null; try{ o = SR.store.get('dating', null); }catch(e){}
   if(o && typeof o === 'object'){
@@ -95,6 +97,7 @@ function loadP(){
     if(o.reports && typeof o.reports === 'object') P.reports = o.reports;
     if(Array.isArray(o.bonds)) P.bonds = o.bonds.slice(-DT.bondsMax);
     if(Array.isArray(o.memoLast)) P.memoLast = o.memoLast.slice(-DT.memoSaveMax);
+    if(Array.isArray(o.matches)) P.matches = o.matches.filter(m=>m && m.uid && m.id && m.exp).slice(-DT.after.max);
     if(o.stats && typeof o.stats === 'object'){ P.stats.sessions = Number(o.stats.sessions)||0; P.stats.matches = Number(o.stats.matches)||0; P.stats.dates = Number(o.stats.dates)||0; }
     if(o.rewardDay && typeof o.rewardDay === 'object') P.rewardDay = {date:o.rewardDay.date || '', count:Number(o.rewardDay.count)||0, penalized:!!o.rewardDay.penalized};
   }
@@ -115,6 +118,7 @@ const st = {
   lastWaveAt:0, lastRotAt:0, rotIdx:0,
   lobbyCand:null, modal:null, memoDraft:null, finalPick:null,
   chatLockUntil:0, contactHits:0,
+  after:null, slotToast:null, slotNearToast:null,
   sess:null, gateStep:0, statusText:'연결 중…', connected:false
 };
 st.ageOk = ageOk();
@@ -151,7 +155,7 @@ const sock = {
         if(m.ref === t.joinRef && t.state === 'joining'){
           const ok = m.payload && m.payload.status === 'ok';
           if(ok){ t.state = 'joined'; try{ t.onJoin && t.onJoin(); }catch(e){} }
-          else { setTimeout(()=>{ if(this.topics[m.topic] === t) this._join(m.topic); }, 1200); }
+          else { setTimeout(()=>{ if(this.topics[m.topic] === t) this._rejoin(m.topic); }, 1200); }
         }
         return;
       }
@@ -166,8 +170,8 @@ const sock = {
         return;
       }
       if(m.event === 'phx_error' || m.event === 'phx_close'){
-        t.state = 'joining';
-        setTimeout(()=>{ if(this.topics[m.topic] === t && this.ready) this._join(m.topic); }, 1500);
+        if(t.expectClose > 0){ t.expectClose--; }            // 우리가 phx_leave로 닫은 뒤 오는 phx_close — 정상
+        else if(t.state === 'joined'){ t.state = 'joining'; t.joinAt = Date.now(); }
       }
     };
     ws.onclose = ()=>{
@@ -197,22 +201,40 @@ const sock = {
   },
   _join(topic){
     const t = this.topics[topic]; if(!t) return;
-    t.joinRef = String(++this.ref); t.state = 'joining';
+    t.joinRef = String(++this.ref); t.state = 'joining'; t.joinAt = Date.now();
     this._send({topic:topic, event:'phx_join', payload:{
       config:{broadcast:{ack:false, self:false}, presence:{key:myUid()}, private:false, postgres_changes:[]},
       access_token:CFG_KEY
     }, ref:t.joinRef});
   },
+  /* v31 P1 — phx_join 응답이 간헐 유실되거나 서버가 이미 joined로 보고 중복 phx_join을 무시하면
+     topic이 'joining'에 영구 고착 → phx_leave로 서버 채널을 닫고 새 phx_join 재전송(자가 치유) */
+  _rejoin(topic){
+    const t = this.topics[topic]; if(!t) return;
+    if(this.ws && this.ws.readyState === 1){
+      t.expectClose = (t.expectClose || 0) + 1;
+      this._send({topic:topic, event:'phx_leave', payload:{}, ref:String(++this.ref)});
+      this._join(topic);
+    }
+  },
+  tick(){
+    if(!this.ws || this.ws.readyState !== 1 || !this.ready) return;
+    const now = Date.now();
+    for(const topic in this.topics){
+      const t = this.topics[topic];
+      if(t && t.state === 'joining' && now - (t.joinAt || 0) > 2500){ this._rejoin(topic); }
+    }
+  },
   join(topic, opts){
     opts = opts || {};
-    this.topics[topic] = {onEvent:opts.onEvent || null, onPresence:opts.onPresence || null, onJoin:opts.onJoin || null, state:'joining', joinRef:''};
+    this.topics[topic] = {onEvent:opts.onEvent || null, onPresence:opts.onPresence || null, onJoin:opts.onJoin || null, state:'joining', joinRef:'', joinAt:Date.now()};
     if(this.ws && this.ws.readyState === 1 && this.ready) this._join(topic);
     else this.connect();
   },
   leave(topic){
     const t = this.topics[topic]; if(!t) return;
     delete this.topics[topic];
-    if(this.ws && this.ws.readyState === 1 && t.state === 'joined'){
+    if(this.ws && this.ws.readyState === 1){
       this._send({topic:topic, event:'phx_leave', payload:{}, ref:String(++this.ref)});
     }
   },
@@ -455,7 +477,7 @@ function lobbyMembers(){
 function showLobby(){
   st.screen = 'lobby'; setWrapMode('dt-opaque'); st.inLobby = true;
   let h = '<div class="dt-screen dt-lobby" id="dtLobby">';
-  h += '<header class="dt-lobby-head"><div class="dt-lobby-title">💘 로테이션 소개팅</div><button class="dt-x" type="button" data-dt="leaveLobby" aria-label="로비 나가기">✕ 나가기</button></header>';
+  h += '<header class="dt-lobby-head"><div class="dt-lobby-title">💘 로테이션 소개팅</div><div class="dt-lobby-hbtns"><button class="dt-x hidden" type="button" data-dt="openMatches" id="dtMyMatches">💬 내 매칭</button><button class="dt-x" type="button" data-dt="leaveLobby" aria-label="로비 나가기">✕ 나가기</button></div></header>';
   h += '<div class="dt-lobby-status"><span id="dtLobbyCount">🟢 실시간 연결 중…</span><span class="dt-age-badge">🔞 만 19세 이상</span></div>';
   h += '<div class="dt-board"><div id="dtLobbySlots" class="dt-slots"></div><div id="dtLobbyStart" class="dt-startmsg"></div></div>';
   h += '<div class="dt-rot" id="dtLobbyRot"></div>';
@@ -464,7 +486,8 @@ function showLobby(){
   for(let i = 0; i < DT.waves.length; i++) h += '<button class="dt-chip" type="button" data-dt="wave" data-i="' + i + '">' + esc(DT.waves[i]) + '</button>';
   h += '</div></div>';
   h += '<div class="dt-lobby-bottom"><button id="dtReadyBtn" class="dt-btn mint" type="button" data-dt="toggleReady">🔁 준비 완료 · ON</button>' +
-       '<div class="dt-lobby-meta"><span id="dtLobbySlot">⏰ 정각 타임까지 --분</span><span id="dtLobbyMine"></span></div></div>';
+       '<div class="dt-slot-badge" id="dtLobbySlot" aria-live="polite"><span class="dsb-ico" aria-hidden="true">⏰</span><span class="dsb-t">정각 타임 <b id="dtSlotLabel">21:00</b></span><b id="dtSlotCd" class="dsb-cd">--:--</b><span id="dtSlotNote" class="dsb-note">다 같이 모여요!</span></div>' +
+       '<div class="dt-lobby-meta"><span id="dtLobbyMine"></span></div></div>';
   h += '</div>';
   dtBody.innerHTML = h;
   updateLobbyDom();
@@ -520,9 +543,11 @@ function updateLobbyDom(){
   const rb = $('dtReadyBtn');
   if(rb){ rb.textContent = st.ready ? '🔁 준비 완료 · ON' : '🔁 준비 완료 · OFF (대기열 제외)'; rb.classList.toggle('off', !st.ready); }
   const sl = $('dtLobbySlot');
-  if(sl){ const ns = nextSlot(); sl.textContent = ns ? ('⏰ 정각 타임(' + ns.label + ')까지 ' + ns.mins + '분') : '⏰ 정각 타임'; }
+  if(sl) updateSlotBadge();
   const mine = $('dtLobbyMine');
   if(mine) mine.textContent = '내 오늘 매칭 ' + (matchingToday()) + '쌍 · 세션 ' + (P.stats.sessions || 0);
+  const mm = $('dtMyMatches');
+  if(mm){ const nm = activeMatches().length; mm.classList.toggle('hidden', !nm); mm.textContent = '💬 내 매칭 ' + nm; }
 }
 function matchingToday(){
   const rd = P.rewardDay || {};
@@ -532,12 +557,34 @@ function nextSlot(){
   const now = new Date();
   const day = now.getDay(); const weekend = (day === 0 || day === 6);
   const list = weekend ? DT.slots.weekend : DT.slots.weekday;
-  const cur = now.getHours() * 60 + now.getMinutes();
+  const curS = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const lab = (m)=> Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
   for(const m of list){
-    if(m > cur || (m === cur && now.getSeconds() === 0)){ const mm = m % 60; return {label: Math.floor(m / 60) + ':' + String(mm).padStart(2, '0'), mins: Math.max(0, m - cur)}; }
+    const at = m * 60;
+    if(at > curS) return {label: lab(m), mins: Math.floor((at - curS) / 60), secs: at - curS, slotMin: m};
   }
-  const first = list[0];
-  return {label: Math.floor(first / 60) + ':' + String(first % 60).padStart(2, '0'), mins: Math.max(0, 1440 - cur + first)};
+  const first = list[0]; const at = 1440 * 60 + first * 60;
+  return {label: lab(first), mins: Math.floor((at - curS) / 60), secs: at - curS, slotMin: first};
+}
+function mmssCd(sec){ sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (h > 0 ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0'); }
+function updateSlotBadge(){
+  const ns = nextSlot(); if(!ns) return;
+  const lb = $('dtSlotLabel'), cd = $('dtSlotCd'), nt = $('dtSlotNote'), box = $('dtLobbySlot');
+  if(lb) lb.textContent = ns.label;
+  if(cd) cd.textContent = ns.secs <= 0 ? 'NOW' : mmssCd(ns.secs);
+  if(nt) nt.textContent = ns.secs <= 60 ? '지금 시작!' : (ns.mins <= 10 ? '곳 다 같이 모여요!' : '다 같이 모여요!');
+  if(box) box.classList.toggle('near', ns.mins <= 10);
+  /* 인앱 토스트(로컬) — 브라우저 Push 권한 팝업 없이 하루 1회 + 임박 1회 */
+  const today = realToday();
+  if(st.slotToast !== today && ns.slotMin === 21 * 60){
+    st.slotToast = today; try{ SR.store.set('dating.slotToastDay', today); }catch(e){}
+    toast(DT.copy.slotToastDay, 'gold', 3400); sfx('bell');
+  }
+  const nkey = today + '|' + ns.label;
+  if(ns.mins <= 10 && st.slotNearToast !== nkey){
+    st.slotNearToast = nkey;
+    toast(ns.secs <= 60 ? DT.copy.slotNow : (DT.copy.slotToastNear + ' ' + ns.label + '까지 ' + ns.mins + '분'), 'gold', 3200); sfx('bell');
+  }
 }
 function lobbyTrack(){
   const s = sock.track(LOBBY, {uid:myUid(), nick:myNick(), g: st.profile.gender === 'f' ? 'f' : 'm', age: st.profile.age || '', mbti: st.profile.mbti || '',
@@ -622,13 +669,20 @@ function myWire(){
   const gd = male ? 'male' : 'female';
   const gm = (A.GENDER && A.GENDER[gd]) || {hair: male ? 'short' : 'long', hairColor: male ? 0x1b1410 : 0x241a15};
   const of = G.outfit || {};
+  /* v31 P1 — 소개팅 사복 팔레트(화사한 니트·셔츠·코트) — uid 해시로 결정론적 배정(양쪽 화면 동일) */
+  const dout = dateOutfitFor(myUid(), male ? 'm' : 'f') || {};
   return {
     nick: myNick(), gender: male ? 'm' : 'f', age: p.age || '', mbti: p.mbti || '', job: p.job || '', appeal: p.appeal || '', kw: (p.kw || []).slice(0, 3), showStats: !!p.showStats,
     stats: p.showStats ? myStats() : null,
     hair: gm.hair, hairColor: gm.hairColor,
-    coat: (of.jacket && of.jacket.color) || '#20232e', jacketStyle: (of.jacket && of.jacket.style) || 'jacket',
-    pants: (of.pants && of.pants.color) || '#2d4166', cosmetic: G.cosmetic || null
+    coat: dout.coat || (of.jacket && of.jacket.color) || '#f1e3c8', jacketStyle: dout.jacketStyle || 'jacket',
+    pants: dout.pants || (of.pants && of.pants.color) || '#46536e', cosmetic: G.cosmetic || null
   };
+}
+function dateOutfitFor(uid, g){
+  const list = (DT.dateOutfits && DT.dateOutfits[g === 'f' ? 'f' : 'm']) || [];
+  if(!list.length) return null;
+  return list[hashStr('datefit|' + String(uid || '') + '|' + (g === 'f' ? 'f' : 'm')) % list.length];
 }
 function enterRoom(payload){
   if(sess) return;
@@ -761,7 +815,7 @@ function onRoomEvent(evt, p){
   if(evt === 'room_abort'){
     const uids = Array.isArray(p.uids) ? p.uids.filter(x=>typeof x === 'string') : [];
     for(const u of uids) st.skipUntil[u] = Date.now() + 30000;
-    if(uids.indexOf(myUid()) >= 0) st.ready = false;
+    if(uids.indexOf(myUid()) >= 0){ st.ready = false; st.readyOffUntil = Date.now() + 7000; }   // 7초 쿨다운 뒤 자동으로 대기열 복귀
     const wasPhase = sess.phase;
     cleanupRoom();
     if(wasPhase === 'readycheck' || wasPhase === 'joining'){ toast('😢 한 명이 응답하지 않아 대기방으로 돌아왔어요', '', 2600); }
@@ -793,7 +847,7 @@ function abortRoom(uids){
   const list = (uids || []).slice();
   sock.send(sess.roomTopic, 'room_abort', {reason:'noshow', uids:list});
   for(const u of list) st.skipUntil[u] = Date.now() + 7000;
-  if(list.indexOf(myUid()) >= 0) st.ready = false;
+  if(list.indexOf(myUid()) >= 0){ st.ready = false; st.readyOffUntil = Date.now() + 7000; }   // 7초 쿨다운 뒤 자동으로 대기열 복귀
   cleanupRoom();
   if(st.open) enterLobby();
 }
@@ -1264,6 +1318,7 @@ function applyResult(res){
   sess.result = {matchedCount: matched.length, partner: partner, ts: Date.now()};
   sess.myMatchUid = partner;
   leavePairTopic();
+  if(partner){ try{ rememberMatch(partner, sess.profiles[partner] || {}); }catch(e){} }
   let kind = 'nomatch';
   if(partner) kind = 'match';
   else if(sess.myVote === null || sess.myVote === undefined) kind = 'pass';
@@ -1304,6 +1359,9 @@ function showResult(kind, partnerUid, matchedCount, rw){
     h += '<div class="dt-res-joke">' + esc(DT.copy.blackHumour[Math.floor(Math.random() * DT.copy.blackHumour.length)]) + '</div>';
     if(matchedCount > 0) h += '<div class="dt-res-anon">🎉 오늘 이 방에서 ' + matchedCount + '쌍이 성사됐어요! (누가 누구와 매칭됐는지는 비공개)</div>';
     h += '<div class="dt-res-reward">' + esc(rwTxt) + '</div>';
+  }
+  if(kind === 'match' && partnerUid){
+    h += '<button class="dt-btn mint big dt-after-open" id="dtAfterBtn" type="button" data-dt="afterOpen" data-uid="' + esc(partnerUid) + '">💬 애프터 톡 · ' + esc(oppNickOf(partnerUid, (sess && sess.profiles[partnerUid]) || {})) + '님과 24시간 대화</button>';
   }
   h += '<div class="dt-res-btns"><button class="dt-btn pink" type="button" data-dt="toLobby">🔁 다시 로비 가기</button>' +
        '<button class="dt-btn ghost" type="button" data-dt="toCity">🌙 도시로 돌아가기</button></div>';
@@ -1355,6 +1413,284 @@ function applyReward(kind){
   }catch(e){}
   saveP();
   return out;
+}
+
+/* ====================================================================
+ *  v31 P1 — 애프터 톡 (쌍방 매칭 성사 쌍 전용 1:1 채팅 · 24시간 TTL)
+ *  · 토픽: realtime:seoul-rider-dating-after-<pairHash> (두 사람만 join)
+ *  · 성사되지 않은 사람·다른 4명은 이 토픽을 모르고 패킷 수신 0
+ * ==================================================================== */
+function afterList(){
+  const now = Date.now(); let ch = false;
+  if(!Array.isArray(P.matches)) P.matches = [];
+  const out = P.matches.filter(m=>{
+    if(!m || !m.uid || !m.id || !m.exp || m.exp <= now){ ch = true; return false; }
+    if(isBlockedUid(m.uid)){ ch = true; return false; }
+    return true;
+  });
+  if(out.length > DT.after.max){ out.splice(0, out.length - DT.after.max); ch = true; }
+  if(ch || out.length !== P.matches.length){ P.matches = out; saveP(); }
+  return P.matches;
+}
+function activeMatches(){ return afterList().slice().sort((a, b)=> (b.ts || 0) - (a.ts || 0)); }
+function fmtLeft(exp){
+  const s = Math.max(0, Math.round((exp - Date.now()) / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return (h > 0 ? h + '시간 ' : '') + m + '분';
+}
+function rememberMatch(uid, p){
+  if(!uid || !sess) return null;
+  if(isBlockedUid(uid)) return null;
+  const pid = pairHashOf(myUid(), uid);
+  const now = Date.now();
+  const list = afterList();
+  let m = list.find(x=>x.uid === uid);
+  const rec = {
+    id: pid, uid: uid, nick: (p && p.nick) || (m && m.nick) || '라이더', gender: (p && p.gender) || (m && m.gender) || '',
+    age: (p && p.age) || '', mbti: (p && p.mbti) || '', job: (p && p.job) || '', appeal: (p && p.appeal) || '', kw: ((p && p.kw) || []).slice(0, 3),
+    ts: now, exp: now + DT.after.ttlMs
+  };
+  if(m){ Object.assign(m, rec); } else { P.matches.push(rec); }
+  if(P.matches.length > DT.after.max) P.matches = P.matches.slice(-DT.after.max);
+  saveP();
+  return rec;
+}
+/* ---------- 내 매칭 목록 ---------- */
+function showMatches(){
+  st.screen = 'matches'; setWrapMode('dt-opaque');
+  const list = activeMatches();
+  let h = '<div class="dt-screen dt-matches" id="dtMatches">';
+  h += '<header class="dt-matches-head"><div class="dt-lobby-title">💘 내 매칭</div><button class="dt-x" type="button" data-dt="exitDating" aria-label="소개팅 닫기">✕ 닫기</button></header>';
+  h += '<div class="dt-m-sub">💖 쌍방 매칭된 상대와 <b>24시간</b> 동안만 둘만의 애프터 톡을 나눌 수 있어요</div>';
+  if(!list.length){
+    h += '<div class="dt-m-empty">💭 아직 매칭된 인연이 없어요<br><span>로비에서 실제 동접 라이더 6명과 3:3 로테이션에 도전해 보세요!</span></div>';
+  } else {
+    h += '<div class="dt-m-list">';
+    for(const m of list){
+      h += '<div class="dt-mcard" data-uid="' + esc(m.uid) + '">' +
+           '<div class="dt-mcard-top"><span class="dt-pcard-av">' + avatarBadge(m.gender) + '</span>' +
+           '<div class="dt-mcard-nm"><b>' + esc(m.nick) + '</b><i>' + esc([m.age, m.mbti, m.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>' +
+           '<span class="dt-mcard-left" data-exp="' + Number(m.exp) + '">⏳ ' + esc(fmtLeft(m.exp)) + '</span></div>' +
+           (m.appeal ? '<div class="dt-mcard-appeal">"' + esc(m.appeal) + '"</div>' : '') +
+           '<div class="dt-mcard-btns">' +
+           '<button class="dt-btn pink" type="button" data-dt="afterOpen" data-uid="' + esc(m.uid) + '">💬 애프터 톡</button>' +
+           '<button class="dt-btn ghost" type="button" data-dt="matchDrop" data-uid="' + esc(m.uid) + '">🚪 나가기</button>' +
+           '</div></div>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="dt-m-foot"><button class="dt-btn mint big" type="button" data-dt="matchesLobby">💘 새 인연 찾으러 로비 가기</button></div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+}
+function updateMatchesDom(){
+  const now = Date.now();
+  document.querySelectorAll('.dt-mcard-left').forEach(el=>{
+    const exp = Number(el.dataset.exp) || 0;
+    if(exp) el.textContent = '⏳ ' + fmtLeft(exp) + ' 남음';
+  });
+  // 만료된 매칭이 있으면 목록을 자동 정리
+  const before = document.querySelectorAll('.dt-mcard').length;
+  if(activeMatches().length !== before && st.screen === 'matches') showMatches();
+}
+/* ---------- 애프터 톡 대화방 ---------- */
+function openAfter(uid){
+  const m = activeMatches().find(x=>x.uid === uid);
+  if(!m){ toast('⌛ 매칭이 만료됐어요 (24시간)', 'warn', 2400); if(st.open){ st.screen=''; showMatches(); } return; }
+  if(sess) cleanupRoom();
+  sock.leave(LOBBY); st.inLobby = false; st.lobbyRaw = {}; st.lobbyNorm = {};
+  const topic = afterTopicOf(m.id);
+  st.after = { uid: m.uid, id: m.id, nick: m.nick, profile: m, exp: m.exp, topic: topic, msgs: [], joined: false, peer: false, lastAt: 0, lockUntil: 0, contactHits: 0, presRaw: {} };
+  st.screen = 'after'; setWrapMode('dt-opaque');
+  renderAfter();
+  sock.connect();
+  sock.join(topic, {
+    onEvent: onAfterEvent,
+    onPresence: onAfterPresence,
+    onJoin: ()=>{ if(st.after && st.after.topic === topic){ st.after.joined = true; afterTrack(); } }
+  });
+  updateAfterDom();
+}
+function afterTrack(){ if(st.after && st.after.joined) sock.track(st.after.topic, {uid: myUid(), nick: myNick(), ts: Date.now()}); }
+function onAfterPresence(evt, payload){
+  if(!st.after) return;
+  presApply(st.after.presRaw, evt, payload);
+  const norm = presNorm(st.after.presRaw);
+  st.after.peer = Object.keys(norm).some(k=>k !== myUid());
+  updateAfterDom();
+}
+function onAfterEvent(evt, p){
+  if(!st.after || !p) return;
+  if(evt === 'chat'){
+    if(!p.uid || p.uid === myUid()) return;
+    if(isBlockedUid(p.uid) || p.uid !== st.after.uid) return;
+    const now = Date.now();
+    st.after.inTs = (st.after.inTs || []).filter(t=> now - t < 1500);
+    if(st.after.inTs.length >= 8) return;
+    const mc = maskContact(p.body);
+    const fin = (SR.Chat && SR.Chat.filterIncoming) ? SR.Chat.filterIncoming(mc.text) : mc.text;
+    if(!fin) return;
+    st.after.inTs.push(now);
+    st.after.msgs.push({id: p.id || newMsgId(), mine: false, nick: st.after.nick, body: fin, ts: Number(p.ts) || now});
+    if(st.after.msgs.length > 80) st.after.msgs.splice(0, st.after.msgs.length - 80);
+    renderAfterMsgs();
+    sfx('chime');
+    return;
+  }
+  if(evt === 'bye'){
+    if(p.uid && p.uid !== myUid()){ toast(DT.copy.afterBye, '', 2400); st.after.peer = false; updateAfterDom(); }
+    return;
+  }
+}
+function renderAfter(){
+  const a = st.after; if(!a) return;
+  let h = '<div class="dt-screen dt-after" id="dtAfter">';
+  h += '<header class="dt-after-head">' +
+       '<button class="dt-back" type="button" data-dt="afterBack" aria-label="내 매칭 목록으로">←</button>' +
+       '<div class="dt-after-title"><b id="dtAfterTitle">💬 ' + esc(a.nick) + '님과 애프터 톡</b><i id="dtAfterStatus">🟢 연결 중…</i></div>' +
+       '<button class="dt-more" type="button" data-dt="afterMore" aria-label="더보기 · 신고·차단·나가기">···</button>' +
+       '</header>';
+  h += '<div class="dt-after-ttl"><span>💞 매칭 성사</span><b id="dtAfterLeft">⏳ ' + esc(fmtLeft(a.exp)) + ' 남음</b></div>';
+  h += '<div class="dt-after-safety">' + esc(DT.copy.safety) + '</div>';
+  h += '<div class="dt-after-chat" id="dtAfterChat" role="log" aria-live="polite"></div>';
+  h += '<form id="dtAfterForm" class="dt-form" autocomplete="off">' +
+       '<input id="dtAfterInput" class="dt-input" type="text" maxlength="140" placeholder="애프터 톡 메시지 (최대 140자)" aria-label="애프터 톡 메시지 입력">' +
+       '<button type="submit" class="dt-send" id="dtAfterSend">전송</button></form>';
+  h += '<div class="dt-after-note">' + esc(DT.copy.afterNote) + '</div>';
+  h += '<div class="dt-after-hint hidden" id="dtAfterHint"></div>';
+  h += '</div>';
+  dtBody.innerHTML = h;
+  renderAfterMsgs();
+}
+function renderAfterMsgs(){
+  const box = $('dtAfterChat'); if(!box || !st.after) return;
+  const a = st.after;
+  let h = '<div class="dt-cmsg sys">💞 매칭 성사! 24시간 동안 두 사람만의 대화예요</div>';
+  if(!a.msgs.length) h += '<div class="dt-after-empty" id="dtAfterEmpty">' + esc(DT.copy.afterEmpty) + '</div>';
+  h += a.msgs.map(m=>{
+    if(m.sys) return '<div class="dt-cmsg sys">' + esc(m.body) + '</div>';
+    return '<div class="dt-cmsg ' + (m.mine ? 'mine' : 'them') + '"><b>' + esc(m.mine ? '나' : m.nick) + '</b><span>' + esc(m.body) + '</span></div>';
+  }).join('');
+  box.innerHTML = h;
+  box.scrollTop = box.scrollHeight;
+}
+function updateAfterDom(){
+  const a = st.after; if(!a) return;
+  const s = $('dtAfterStatus');
+  if(s) s.textContent = a.peer ? '🟢 상대 접속 중' : (a.joined ? '⚪ 상대 오프라인 · 24시간 안에 답장이 와요' : '🟢 연결 중…');
+  const lf = $('dtAfterLeft');
+  if(lf) lf.textContent = '⏳ ' + fmtLeft(a.exp) + ' 남음';
+}
+function afterHint(text, ms){
+  const el = $('dtAfterHint'); if(!el) return;
+  el.textContent = text; el.classList.remove('hidden');
+  clearTimeout(afterHint._t);
+  afterHint._t = setTimeout(()=>{ const e2 = $('dtAfterHint'); if(e2) e2.classList.add('hidden'); }, ms || 2200);
+}
+function sendAfterChat(raw){
+  const a = st.after; if(!a || st.screen !== 'after') return;
+  const now = Date.now();
+  if(now >= a.exp){ expireAfter(); return; }
+  if(!a.joined){ afterHint('연결 중이에요 — 잠시 후 다시 보내 주세요'); return; }
+  if(now < a.lockUntil){ afterHint('잠시 후 다시 보내 주세요'); return; }
+  if(now - a.lastAt < DT.after.chatCdMs){ afterHint('천천히! 1.5초에 한 번만 보낼 수 있어요'); return; }
+  const mc = maskContact(raw);
+  let t = mc.text;
+  if(mc.hit){
+    a.contactHits = (a.contactHits || 0) + 1;
+    toast('⚠️ 연락처·계좌·SNS는 보낼 수 없어요 — ● 처리했어요', 'warn', 2600);
+    if(a.contactHits >= 3){ a.lockUntil = Date.now() + 10000; a.contactHits = 0; toast('🚫 연락처 유도 반복 — 10초 입력 잠금', 'warn', 2600); }
+  }
+  const f = (SR.Chat && SR.Chat.filterOutgoing) ? SR.Chat.filterOutgoing(t) : {ok: t.trim().length > 0, text: t.trim(), masked: false};
+  if(!f.ok){ afterHint(f.msg || '보낼 수 없어요'); return; }
+  if(f.masked) afterHint('⚠️ 일부 표현은 필터로 가려졌어요');
+  if(!f.text || !f.text.trim()) return;
+  a.lastAt = now;
+  const msg = {id: newMsgId(), uid: myUid(), nick: myNick(), body: f.text.slice(0, DT.after.chatMax), ts: now};
+  a.msgs.push({id: msg.id, mine: true, nick: myNick(), body: msg.body, ts: now});
+  if(a.msgs.length > 80) a.msgs.splice(0, a.msgs.length - 80);
+  renderAfterMsgs();
+  sock.send(a.topic, 'chat', msg);
+  const inp = $('dtAfterInput'); if(inp) inp.value = '';
+  sfx('tap');
+}
+function leaveAfterTopic(){
+  const a = st.after; if(!a) return;
+  if(a.joined) sock.send(a.topic, 'bye', {uid: myUid(), ts: Date.now()});
+  sock.leave(a.topic);
+}
+function expireAfter(){
+  const a = st.after; if(!a) return;
+  leaveAfterTopic();
+  P.matches = (P.matches || []).filter(m=> !(m.uid === a.uid && m.exp <= Date.now()));
+  saveP();
+  st.after = null;
+  toast(DT.copy.afterExpired, 'warn', 2800);
+  if(st.open){ showMatches(); }
+}
+function closeAfterToList(){
+  if(st.after){ leaveAfterTopic(); st.after = null; }
+  if(st.open) showMatches();
+}
+function dropMatch(uid){
+  const m = activeMatches().find(x=>x.uid === uid);
+  if(!m) return;
+  if(st.after && st.after.uid === uid){ leaveAfterTopic(); st.after = null; }
+  P.matches = (P.matches || []).filter(x=>x.uid !== uid);
+  saveP();
+  sfx('tap');
+  if(st.open) showMatches();
+}
+/* ---------- 애프터 톡 ··· 메뉴 (신고/차단/나가기) ---------- */
+function openAfterMoreModal(){
+  if(!st.after){ return; }
+  let h = '<div class="dt-modal-t">··· 애프터 톡 메뉴</div>';
+  h += '<button class="dt-mrow" type="button" data-dt="afterReportOpen">🚨 이 사람 신고</button>';
+  h += '<button class="dt-mrow" type="button" data-dt="afterBlock">🚫 이 사람 차단</button>';
+  h += '<button class="dt-mrow" type="button" data-dt="afterLeaveOpen">🚪 대화 나가기 (매칭 삭제)</button>';
+  h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
+  openModal(h);
+}
+function openAfterReportModal(){
+  let h = '<div class="dt-modal-t">🚨 신고 사유</div>';
+  const why = [['abuse','욕설·괴롭힘'],['sexual','성적 발언'],['ad','광고·연락처 유도'],['scam','사기 의심'],['other','기타']];
+  for(const w of why) h += '<button class="dt-mrow" type="button" data-dt="afterReportWhy" data-why="' + w[0] + '">' + w[1] + '</button>';
+  h += '<button class="dt-mrow ghost" type="button" data-dt="afterMore">← 뒤로</button>';
+  openModal(h);
+}
+function doAfterReport(why){
+  const a = st.after; if(!a) return;
+  P.reports[a.uid] = {at: Date.now(), why: why || 'other'};
+  const keys = Object.keys(P.reports); if(keys.length > DT.reportMax){ for(const k of keys.slice(0, keys.length - DT.reportMax)) delete P.reports[k]; }
+  saveP();
+  openModal('<div class="dt-modal-t">🚨 신고 접수됨</div><div class="dt-modal-body">' + esc(a.nick) + '님을 신고 기록했어요. 운영자 확인 후 조치돼요.<br>신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div><button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>');
+  toast('🚨 신고가 접수됐어요', '', 2400);
+}
+function doAfterBlock(){
+  const a = st.after; if(!a) return;
+  if(!isBlockedUid(a.uid)){
+    P.blocked.push({uid: a.uid, nick: a.nick, ts: Date.now()});
+    P.blocked = P.blocked.slice(-DT.blockedMax);
+  }
+  try{
+    const C = SR.Chat && SR.Chat.state;
+    if(C && Array.isArray(C.blocked) && a.nick && C.blocked.indexOf(a.nick) < 0){ C.blocked.push(a.nick); localStorage.setItem('sr3d.chat.blocked', JSON.stringify(C.blocked)); }
+  }catch(e){}
+  leaveAfterTopic(); st.after = null;
+  P.matches = (P.matches || []).filter(x=>x.uid !== a.uid);
+  saveP();
+  closeModal();
+  toast('🚫 차단했어요 — 이 상대와는 다시 매칭되지 않아요', '', 2600);
+  if(st.open) showMatches();
+}
+function openAfterLeaveConfirm(){
+  openModal('<div class="dt-modal-t">🚪 대화 나가기</div><div class="dt-modal-body">나가면 이 매칭과 대화창이 삭제돼요. 정말 나갈까요?</div>' +
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="afterLeaveYes">나가기</button></div>');
+}
+function openMatchDropConfirm(uid){
+  const m = activeMatches().find(x=>x.uid === uid); if(!m) return;
+  openModal('<div class="dt-modal-t">🚪 매칭 나가기</div><div class="dt-modal-body">' + esc(m.nick) + '님과의 매칭을 삭제할까요? 애프터 톡도 닫혀요.</div>' +
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="matchDropYes" data-uid="' + esc(uid) + '">나가기</button></div>');
 }
 
 /* ====================================================================
@@ -1415,7 +1751,7 @@ function mkGlowTex(color)
 
 function mkChair(){
   const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({color:0x2b2233, roughness:0.85, metalness:0.05});
+  const m = new THREE.MeshStandardMaterial({color:0x5a3a3c, roughness:0.8, metalness:0.05});
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.46), m); seat.position.set(0, 0.47, 0); g.add(seat);
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.06), m); back.position.set(0, 0.72, -0.21); g.add(back);
   const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.32), m); legs.position.set(0, 0.22, 0); g.add(legs);
@@ -1423,14 +1759,33 @@ function mkChair(){
   return g;
 }
 function mkCup(){
+  /* v31 P1 — 테이블 위에 항상 놓인 따뜻한 머그컵(드로우콜 절감: 바디 1메시 + 스팀 스프라이트 1) */
   const g = new THREE.Group();
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.033, 0.08, 16), new THREE.MeshStandardMaterial({color:0xf3ede2, roughness:0.5}));
-  cup.position.set(0, 0.04, 0); g.add(cup);
-  const cof = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.006, 16), new THREE.MeshStandardMaterial({color:0x3a2318, roughness:0.4}));
-  cof.position.set(0, 0.079, 0); g.add(cof);
+  const mugMat = new THREE.MeshStandardMaterial({color:0xf3e8d6, roughness:0.45, emissive:0x22140a, emissiveIntensity:0.06});
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.035, 0.085, 16), mugMat);
+  cup.position.set(0, 0.0425, 0); g.add(cup);
   let st = null;
-  if(SR.Tex && SR.Tex.glow){ st = SR.glowSprite(SR.Tex.glow('#fff4e0'), 0xfff4e0, 0.22, 0.5); st.position.set(0, 0.16, 0); g.add(st); g.userData.steam = st; }
-  g.visible = false;
+  if(SR.Tex && SR.Tex.glow){ st = SR.glowSprite(SR.Tex.glow('#fff4e0'), 0xfff4e0, 0.17, 0.34); st.position.set(0, 0.16, 0); g.add(st); g.userData.steam = st; }
+  g.visible = true;
+  return g;
+}
+/* v31 P1 — 테이블 위 소품: 따뜻한 펜던트 램프 + 작은 캔들 램프 (로맨틱 카페 분위기) */
+function mkPendantLamp(){
+  const g = new THREE.Group();
+  const cordMat = new THREE.MeshStandardMaterial({color:0x7a5226, roughness:0.55, metalness:0.25});
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.75, 6), cordMat); cord.position.set(0, 2.88, -0.8); g.add(cord);
+  const shadeMat = new THREE.MeshStandardMaterial({color:0xd9954f, roughness:0.55, emissive:0x6a3f10, emissiveIntensity:0.4, side:THREE.DoubleSide});
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.17, 18, 1, true), shadeMat); shade.position.set(0, 2.52, -0.8); g.add(shade);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), new THREE.MeshBasicMaterial({color:0xffd79a})); bulb.position.set(0, 2.44, -0.8); g.add(bulb);
+  return g;
+}
+function mkCandle(){
+  const g = new THREE.Group();
+  const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.06, 14), new THREE.MeshStandardMaterial({color:0xfff1d4, roughness:0.6, emissive:0x6a4a20, emissiveIntensity:0.45}));
+  wax.position.set(0, 0.74 + 0.03, -0.1); g.add(wax);
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({color:0xffd27a}));
+  flame.scale.set(1, 1.7, 1); flame.position.set(0, 0.74 + 0.082, -0.1); g.add(flame);
+  if(SR.Tex && SR.Tex.glow){ const glow = SR.glowSprite(SR.Tex.glow('#ffcf8a'), 0xffcf8a, 0.4, 0.55); glow.position.set(0, 0.74 + 0.09, -0.1); g.add(glow); }
   return g;
 }
 function heartTex(){
@@ -1542,21 +1897,24 @@ function ensureScene(){
   const rnd = SR.debug && SR.debug.renderer; if(!rnd) return false;
   SC.renderer = rnd;
   const scene = new THREE.Scene(); SC.scene = scene;
-  scene.background = new THREE.Color(0x0b0813);
-  scene.fog = new THREE.Fog(0x0b0813, 3.4, 7.2);
+  scene.background = new THREE.Color(0x1c1218);
+  scene.fog = new THREE.Fog(0x1c1218, 4.8, 10.5);
   const cam = new THREE.PerspectiveCamera(54, 390 / 844, 0.08, 40); SC.cam = cam;
   SC.camPos = new THREE.Vector3(0, 1.27, 3.25); SC.camLook = new THREE.Vector3(0, 0.98, 0);
-  SC.amb = new THREE.AmbientLight(0xffe2c8, 0.74); scene.add(SC.amb);
-  const key = new THREE.PointLight(0xffb36b, 1.9, 10, 1.5); key.position.set(0, 2.25, 0.9); scene.add(key); SC.mood = key;
-  const rim = new THREE.PointLight(0x8f9bff, 0.9, 9, 1.8); rim.position.set(0, 1.9, -1.9); scene.add(rim); SC.rim = rim;
-  const fill = new THREE.DirectionalLight(0xffd9e6, 0.38); fill.position.set(-1.2, 1.6, 2.4); scene.add(fill);
+  /* v31 P1 — 따뜻한 카페 펜던트 조명 밸런스 (헤미스피어 + 키 + 필 + 림) → 상의가 검게 뭉개지지 않음 */
+  SC.hemi = new THREE.HemisphereLight(0xfff0dc, 0x4a2e38, 0.58); scene.add(SC.hemi);
+  SC.amb = new THREE.AmbientLight(0xffe4cc, 0.24); scene.add(SC.amb);
+  const key = new THREE.PointLight(0xffbf78, 2.1, 12, 1.3); key.position.set(0, 2.3, 0.9); scene.add(key); SC.mood = key;
+  const rim = new THREE.PointLight(0x9fb4ff, 0.95, 10, 1.4); rim.position.set(0, 2.0, -1.9); scene.add(rim); SC.rim = rim;
+  const fill = new THREE.DirectionalLight(0xffe2cc, 0.46); fill.position.set(-1.2, 1.8, 2.6); scene.add(fill); SC.fill = fill;
+  const fill2 = new THREE.DirectionalLight(0xffcfb0, 0.2); fill2.position.set(1.6, 1.7, 2.2); scene.add(fill2);
 
-  const floorMat = new THREE.MeshStandardMaterial({color:0x221a30, roughness:0.94});
+  const floorMat = new THREE.MeshStandardMaterial({color:0x3a2733, roughness:0.92});
   const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 40), floorMat);
   floor.rotation.x = -Math.PI / 2;
 
   // 카페 테이블 (원형 · 높이 0.74) — 다리·받침 + 바닥은 같은 재질로 묶어 병합
-  const wood = new THREE.MeshStandardMaterial({color:0x6c4a33, roughness:0.55, metalness:0.08});
+  const wood = new THREE.MeshStandardMaterial({color:0x94643f, roughness:0.5, metalness:0.08, emissive:0x231208, emissiveIntensity:0.22});
   const top = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.055, 28), wood); top.position.set(0, 0.7125, 0); scene.add(top);
   { const lb = new THREE.Group(); const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.70, 12), floorMat); leg.position.set(0, 0.35, 0); lb.add(leg);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.03, 20), floorMat); base.position.set(0, 0.015, 0); lb.add(base);
@@ -1567,12 +1925,15 @@ function ensureScene(){
 
   // 배경 네온 글로우 (무드등)
   if(SR.Tex && SR.Tex.glow){
-    const g1 = SR.glowSprite(SR.Tex.glow('#ff4d8d'), 0xff4d8d, 4.4, 0.44); g1.position.set(-0.85, 1.5, -2.7); scene.add(g1);
-    const g2 = SR.glowSprite(SR.Tex.glow('#5ce1e6'), 0x5ce1e6, 3.4, 0.38); g2.position.set(0.95, 1.12, -2.6); scene.add(g2);
+    const g1 = SR.glowSprite(SR.Tex.glow('#ff4d8d'), 0xff4d8d, 3.8, 0.30); g1.position.set(-0.85, 1.5, -2.7); scene.add(g1);
+    const g2 = SR.glowSprite(SR.Tex.glow('#5ce1e6'), 0x5ce1e6, 3.0, 0.26); g2.position.set(0.95, 1.12, -2.6); scene.add(g2);
   }
 
   const cupMe = mkCup(); cupMe.position.set(-0.26, 0.74, 0.1); scene.add(cupMe); SC.cupMe = cupMe;
   const cupOpp = mkCup(); cupOpp.position.set(0.26, 0.74, 0.1); scene.add(cupOpp); SC.cupOpp = cupOpp;
+  // v31 P1 — 따뜻한 펜던트 램프 · 테이블 캔들 소품
+  SC.lamp = mkPendantLamp(); scene.add(SC.lamp);
+  SC.candle = mkCandle(); scene.add(SC.candle);
 
   SC.me = {root:null, ph:0.3, anim:null};
   SC.opp = {root:null, ph:1.7, anim:null};
@@ -1631,14 +1992,16 @@ function buildOrUpdateScene(){
   SC.oppProfile = null;
   applyOppLook(sess && sess.oppProfile);
   SC.opp.root.visible = !(sess && sess.emptyChair);
-  SC.cupMe.visible = false; SC.cupOpp.visible = false;
+  SC.cupMe.visible = true; SC.cupOpp.visible = true;
+  for(const cup of [SC.cupMe, SC.cupOpp]){ if(cup){ cup.userData.t = 0; cup.scale.set(1, 1, 1); } }
   for(const h of SC.hearts){ h.userData.on = false; h.visible = false; }
 }
 function applyOppLook(pr){
   if(!SC.built) return;
   SC.oppProfile = pr || null;
   if(!pr){ if(SC.opp.root) SC.opp.root.visible = false; return; }
-  ensureCharRoot(SC.opp, {coat:pr.coat, pants:pr.pants, jacketStyle:pr.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, pr.gender === 'f' ? 'f' : 'm', 0.44, -0.86);
+  const dout = dateOutfitFor((sess && sess.oppUid) || pr.nick || '', pr.gender === 'f' ? 'f' : 'm') || {};
+  ensureCharRoot(SC.opp, {coat:pr.coat || dout.coat, pants:pr.pants || dout.pants, jacketStyle:pr.jacketStyle || dout.jacketStyle, hair:pr.hair, hairColor:pr.hairColor, cosmetic:pr.cosmetic}, pr.gender === 'f' ? 'f' : 'm', 0.44, -0.86);
   if(SC.opp.root) SC.opp.root.visible = !(sess && sess.emptyChair);
 }
 function hideScene(){ SC.active = false; SC.oppProfile = null; if(SC.opp && SC.opp.root) SC.opp.root.visible = false; }
@@ -1703,9 +2066,14 @@ function updateScene(dt, t){
   animSeat(SC.me, dt, t, true);
   if(SC.opp && SC.opp.root && SC.opp.root.visible) animSeat(SC.opp, dt, t, true);
   if(SC.camPos && st.screen === 'round' && el >= 45 && st.closeCam !== true){ /* fov handled in updateCamera */ }
-  // 컵 · 버블 · 하트 수명
+  // 컵(따뜻한 머그컵 항상 표시 · 리액션 시 살짝 톡 튀는 팝) · 버블 · 하트 수명
   for(const cup of [SC.cupMe, SC.cupOpp]){
-    if(cup && cup.visible && cup.userData.t > 0){ cup.userData.t -= dt; if(cup.userData.t <= 0) cup.visible = false; }
+    if(cup && cup.userData.t > 0){
+      cup.userData.t -= dt;
+      const pop = 1 + 0.16 * Math.sin(Math.min(1, (2.6 - cup.userData.t) / 2.6) * Math.PI);
+      cup.scale.set(pop, pop, pop);
+      if(cup.userData.t <= 0) cup.scale.set(1, 1, 1);
+    }
   }
   for(const b of SC.bubbles){
     if(!b) continue;
@@ -1810,7 +2178,8 @@ function onInput(e){
   if(t.id === 'dtFinalSearch'){}
 }
 function onSubmit(e){
-  if(e.target && e.target.id === 'dtForm'){ e.preventDefault(); const inp = $('dtInput'); if(inp) sendChat(inp.value); }
+  if(e.target && e.target.id === 'dtForm'){ e.preventDefault(); const inp = $('dtInput'); if(inp) sendChat(inp.value); return; }
+  if(e.target && e.target.id === 'dtAfterForm'){ e.preventDefault(); const inp = $('dtAfterInput'); if(inp) sendAfterChat(inp.value); return; }
 }
 function onClick(e){
   if(!wrap) return;
@@ -1833,7 +2202,7 @@ function onClick(e){
     case 'gateBack': showGate(); return;
     case 'gateGo': {
       if(!ageOk() || !termsOk()) return;
-      if(profileComplete()) enterLobby(); else showProfile();
+      if(profileComplete()){ if(activeMatches().length) showMatches(); else enterLobby(); } else showProfile();
       return;
     }
     case 'gender': {
@@ -1872,7 +2241,7 @@ function onClick(e){
       if(!st.profile.mbti){ toast('MBTI를 선택해 주세요 (모르면 "잘 몰라요")', 'warn', 2200); return; }
       if(!st.profile.job){ toast('직군을 선택해 주세요', 'warn', 2200); return; }
       st.profile.nick = myNick(); saveP();
-      sfx('ok'); enterLobby(); return;
+      sfx('ok'); if(activeMatches().length) showMatches(); else enterLobby(); return;
     }
     case 'leaveLobby': {
       sock.leave(LOBBY); st.inLobby = false; st.lobbyRaw = {}; st.lobbyNorm = {};
@@ -1952,6 +2321,18 @@ function onClick(e){
     case 'toCity': {
       cleanupRoom(); closeDating(); return;
     }
+    case 'afterOpen': { openAfter(el.dataset.uid); return; }
+    case 'afterBack': { closeAfterToList(); return; }
+    case 'afterMore': { openAfterMoreModal(); return; }
+    case 'afterReportOpen': { openAfterReportModal(); return; }
+    case 'afterReportWhy': { doAfterReport(el.dataset.why); return; }
+    case 'afterBlock': { doAfterBlock(); return; }
+    case 'afterLeaveOpen': { openAfterLeaveConfirm(); return; }
+    case 'afterLeaveYes': { closeModal(); const au = st.after ? st.after.uid : ''; dropMatch(au); toast('🚪 대화를 나갔어요', '', 2200); return; }
+    case 'openMatches': { sock.leave(LOBBY); st.inLobby = false; st.lobbyRaw = {}; st.lobbyNorm = {}; showMatches(); return; }
+    case 'matchesLobby': { enterLobby(); return; }
+    case 'matchDrop': { openMatchDropConfirm(el.dataset.uid); return; }
+    case 'matchDropYes': { closeModal(); dropMatch(el.dataset.uid); toast('🚪 매칭을 정리했어요', '', 2200); return; }
     case 'exitDating': closeDating(); return;
     default: return;
   }
@@ -1974,6 +2355,12 @@ function refreshProfileSelection(){
 function update(dt, t){
   if(!st.open) return;
   const now = Date.now();
+  try{ sock.tick(); }catch(e){}
+  /* 노쇼 쿨다운(7초)이 끝나면 준비 상태를 자동 복귀 — 로비에서 영구 OFF로 고착되지 않게 */
+  if(st.readyOffUntil && now >= st.readyOffUntil){
+    st.readyOffUntil = 0; st.ready = true;
+    if(st.screen === 'lobby' && st.inLobby){ lobbyTrack(); updateLobbyDom(); }
+  }
   /* 로비 */
   if(st.screen === 'lobby'){
     if(now - st.lastRotAt > 5000){ st.lastRotAt = now; st.rotIdx = (st.rotIdx + 1) % DT.copy.lobbyRotate.length; const r = $('dtLobbyRot'); if(r) r.textContent = DT.copy.lobbyRotate[st.rotIdx]; }
@@ -1983,6 +2370,8 @@ function update(dt, t){
     if(st.lobbyCand && st.lobbyCand.members.some(m=>m.uid === myUid())) onLobbyChange();
     return;
   }
+  if(st.screen === 'after'){ updateAfterTick(now); return; }
+  if(st.screen === 'matches'){ if(now - (update._mT || 0) > 1000){ update._mT = now; updateMatchesDom(); } return; }
   if(!sess){
     return;
   }
@@ -2029,6 +2418,12 @@ function update(dt, t){
   hostTick(now);
 }
 /* 지정 호스트가 방에 없으면(유실 등) 방에 들어온 남은 사람 중 uid 최소가 인수 */
+function updateAfterTick(now){
+  const a = st.after; if(!a) return;
+  if(now >= a.exp){ expireAfter(); return; }
+  if(now - (update._afterT || 0) > 500){ update._afterT = now; updateAfterDom(); }
+  if(a.joined && now - (a.trackAt || 0) > 5000){ a.trackAt = now; afterTrack(); }
+}
 function ensureHost(now){
   if(!sess || sess.host === myUid()) return;
   if(sess.profiles[sess.host] || sess.roomRaw[sess.host]) return;
@@ -2053,7 +2448,7 @@ function hostTick(now){
     const ids = sess.members.map(m=>m.uid);
     const all = ids.every(id=>!!sess.profiles[id]);
     if(all){ sendRoster(); return; }
-    if(now - (sess.joinedAt || now) > 3000){
+    if(now - (sess.joinedAt || now) > 4500){
       const missing = ids.filter(id=>!sess.profiles[id]);
       abortRoom(missing);
     }
@@ -2106,6 +2501,7 @@ function render(dt, t){
   if(st.screen === 'round' || st.screen === 'memo' || st.screen === 'final' || st.screen === 'result' || st.screen === 'waiting'){
     if(!SC.renderer) return;
     updateScene(dt, t);
+    SC.renderer.toneMappingExposure = 1.02;   // v31 P1 — 따뜻하고 화사한 카페 노출(과노출 방지)
     SC.renderer.render(SC.scene, SC.cam);
   }
 }
@@ -2129,12 +2525,14 @@ function open(){
   st.ageOk = ageOk();
   if(!st.ageOk || !termsOk()){ showGate(); return; }
   if(!profileComplete()){ showProfile(); return; }
+  if(activeMatches().length){ showMatches(); return; }
   enterLobby();
 }
 function closeDating(){
   if(!wrap) { st.open = false; return; }
   clearTimeout(st.openTimer); st.openTimer = null;
   cleanupRoom();
+  if(st.after){ leaveAfterTopic(); st.after = null; }
   sock.leave(LOBBY);
   sock.disconnect();
   st.inLobby = false; st.open = false; st.screen = 'idle';

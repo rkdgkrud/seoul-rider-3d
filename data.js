@@ -757,7 +757,22 @@ const D = SR.DATA = {
     waveCdMs:3000, appealMax:40, memoMax:20, profileMax:600,
     hostStepMs:300, roomOpenTimeoutMs:2500, rejoinGraceMs:12000,
     ageGate:19,
-    topics: { prefix:'seoul-rider-dating', lobby:'seoul-rider-dating-lobby', room:'seoul-rider-dating-room-', ballot:'seoul-rider-dating-ballot-' },
+    topics: { prefix:'seoul-rider-dating', lobby:'seoul-rider-dating-lobby', room:'seoul-rider-dating-room-', ballot:'seoul-rider-dating-ballot-', after:'seoul-rider-dating-after-' },
+    /* v31 P1 — 애프터 톡 (쌍방 매칭 성사 쌍 전용 · 24시간 TTL) */
+    after: { ttlMs: 24*60*60*1000, max: 20, chatCdMs: 1500, chatMax: 140 },
+    /* v31 P1 — 화사한 소개팅 사복 팔레트 (성별별 3종 · uid 해시로 결정론적 배정 → 양쪽 화면 동일) */
+    dateOutfits: {
+      m: [
+        {name:'크림 니트',  coat:'#ecd9b6', pants:'#3f4c66', jacketStyle:'jacket'},
+        {name:'네이비 셔츠', coat:'#35578c', pants:'#8b93a1', jacketStyle:'jacket'},
+        {name:'베이지 코트', coat:'#cfa877', pants:'#4f4036', jacketStyle:'trench'}
+      ],
+      f: [
+        {name:'파스텔 가디건', coat:'#f0b6c8', pants:'#e2d3bd', jacketStyle:'jacket'},
+        {name:'라벤더 니트',  coat:'#b9a1dd', pants:'#4d5672', jacketStyle:'jacket'},
+        {name:'아이보리 코트', coat:'#e8dcc6', pants:'#6f5f54', jacketStyle:'trench'}
+      ]
+    },
     ageBands: ['20대 초반','20대 후반','30대 초반','30대 중반','40대+'],
     mbti: ['ISTJ','ISFJ','INFJ','INTJ','ISTP','ISFP','INFP','INTP','ESTP','ESFP','ENFP','ENTP','ESTJ','ESFJ','ENFJ','ENTJ','잘 몰라요'],
     jobs: ['배달·물류 라이더','IT·개발','디자인·크리에이티브','마케팅·광고','금융·회계','공무원·공공','의료·바이오','교육','서비스·요식업','자영업·프리랜서','학생','기타'],
@@ -830,7 +845,15 @@ const D = SR.DATA = {
       finalTitle: '💘 오늘의 인연을 골라 주세요',
       waitVote: '선택 완료! 상대들도 고르는 중…',
       statsBlind: '🕶️ 블라인드 로맨스 — 스탯은 안 물어봐요',
-      statsHidden: '비공개'
+      statsHidden: '비공개',
+      /* v31 P1 — 정각 타임 · 애프터 톡 */
+      slotToastDay: '⏰ 오늘 밤 9시에 다 같이 모여요! 정각 타임에 6명이 가장 빨리 모여요',
+      slotToastNear: '⏰ 곧 정각 타임! 다 같이 모여요!',
+      slotNow: '🎉 지금 정각 타임! 다 같이 모여요!',
+      afterEmpty: '💌 아직 대화가 없어요 — 먼저 인사해 볼까요?',
+      afterNote: '🔒 매칭된 두 사람만 · 24시간 뒤 자동 종료 · 연락처·링크 불가',
+      afterExpired: '⌛ 애프터 톡 24시간이 지나 대화가 종료됐어요',
+      afterBye: '👋 상대가 대화를 나갔어요'
     }
   }
 };

@@ -531,6 +531,12 @@ renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
+/* v31 P1 — WebGL 컨텍스트 유실 대비: 브라우저가 캔버스에 그리는 '깨진 이미지' 자리표시(좌상단 X눈 아이콘)를 숨기고 폴백 배경으로 대체 */
+try{
+  canvas.addEventListener('webglcontextlost', ()=>{ document.body.classList.add('gl-lost'); }, false);
+  canvas.addEventListener('webglcontextrestored', ()=>{ document.body.classList.remove('gl-lost'); }, false);
+  if(renderer.getContext && renderer.getContext().isContextLost && renderer.getContext().isContextLost()) document.body.classList.add('gl-lost');
+}catch(e){}
 
 const worldScene = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(66, window.innerWidth/window.innerHeight, 0.1, 420);
