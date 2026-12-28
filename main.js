@@ -32,7 +32,7 @@ const G = SR.G = {
   receiptTimer:0, dockOn:false, sheetId:null, selStock:null, stockTick:0, tradeQty:1, tradeMode:'buy',
   lastPortal:null, homePreview:false, uiDirty:true, promptSpot:null, promptKey:'', navTarget:null, faceView:false,
   zone:null, handleView:false, popCool:0, healView:false, leanVis:0, slipVis:0,
-  charMoving:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
+  charMoving:false, charSprint:0, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, housingTerm:240, refundArm:null, life:null, event:null, jgMovePkg:'', jgMoveLockUntil:0,   // 🏠 v40 이사 패키지 선택(임시) · 중복 실행 락
   savings:null, stocksTab:'stocks', savingsArm:false, credit:null, autoloan:null, carLife:null, resaleArm:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
@@ -7279,16 +7279,20 @@ function updateDrive(dt, t){
   } else {
     const camAng = G.pos.yaw + Math.PI + orbit.yaw;
     // v14 — 힐링 뷰: 살짝 더 멀고 낮게 + 느린 시네마틱 카메라 감쇠
-    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.6 : 6.0) + ratioN*1.3 + (heal ? 1.7 : 0);
-    const height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.74 : 2.92) + ratioN*0.42 - (heal ? 0.78 : 0);
-    const tx = G.pos.x + Math.sin(camAng)*dist, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist;
+    // v44 — 기본 정후면(orbit 0) 스쿠터 카메라: 높이 2.92→3.22 · 거리 6.0→6.30 · 약한 3/4 오프셋(0.34m) + 시선 살짝 낮춤(lookAhead 2.9→2.65 · lookAt y 1.86→1.50)
+    //        → 배달통(상단 ~1.41m) 뒤에 가리던 라이더 상체·허리까지 보임 (핸들 뷰·충돌·안장 정합은 불변 · 드로우콜 예산 유지)
+    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.6 : 6.30) + ratioN*1.3 + (heal ? 1.7 : 0);
+    const height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.74 : 3.22) + ratioN*0.42 - (heal ? 0.78 : 0);
+    const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
+    const shOff = (kind === 'scooter') ? 0.34 * (heal ? 0.4 : 1) * orbK : 0;   // v44 — 스쿠터만 약한 3/4 어깨 너머 오프셋(바이크·슈퍼카 기존 유지)
+    const rgtX = -fz, rgtZ = fx;   // 차량 오른쪽(화면 오른쪽)
+    const tx = G.pos.x + Math.sin(camAng)*dist + rgtX*shOff, ty = gy + height, tz = G.pos.z + Math.cos(camAng)*dist + rgtZ*shOff;
     if(!chase.init){ chase.x = tx; chase.y = ty; chase.z = tz; chase.yaw = G.pos.yaw; chase.init = true; }
     const dXZ = heal ? 3.8 : 5.5, dY = heal ? 3.0 : 4.5;
     chase.x = U.damp(chase.x, tx, dXZ, dt); chase.y = U.damp(chase.y, ty, dY, dt); chase.z = U.damp(chase.z, tz, dXZ, dt);
     cam.position.set(chase.x, chase.y, chase.z);
-    const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
-    const lookAhead = (heal ? 3.8 : 2.9)*orbK + 0.3;
-    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : 1.86, 1-orbK) + (kind === 'super' ? 0.15 : 0) - (heal ? 0.28 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+    const lookAhead = (heal ? 3.8 : (kind === 'scooter' ? 2.65 : 2.9))*orbK + 0.3;
+    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : (kind === 'scooter' ? 1.50 : 1.86), 1-orbK) + (kind === 'super' ? 0.15 : 0) - (heal ? 0.28 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
     cam.rotateZ(-scooterSteerVisual * (heal ? 0.035 : 0.055) * clamp(Math.abs(G.speed)/14, 0, 1));
     cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
   }
@@ -7405,6 +7409,21 @@ function updateFlight(dt, t){
 }
 
 /* ============ 도보 (도시) ============ */
+/* v44 — 달리기(Running) 자연 진입: 메인 HUD 3버튼 불변 · 조이스틱을 끝까지 밀어 0.35s↑ 유지하거나 PC Shift 키를 누르면 달리기
+   · 속도 ×1.35 (도보 3.5 → 4.725m/s · 실내 3.3 → 4.455m/s ≥ AV3_RUN_SPEED 4.2 → Running 클립) · 기력 소모는 약간만 (+0.085/s)
+   · 키보드 WASD 만으로는 달리지 않음(Shift 필요) — 기존 도보 QA·조작감 유지 */
+const SPRINT_MAG = 0.90, SPRINT_HOLD = 0.35, SPRINT_MUL = 1.35;
+const sprintS = { hold:0, on:false };
+function footSprintMul(dt, moving){
+  if(!moving){ sprintS.hold = 0; sprintS.on = false; G.charSprint = 0; return 1; }
+  const k = input.keys || {};
+  const shift = !!(k.ShiftLeft || k.ShiftRight);
+  const joyFull = Math.hypot(input.jx || 0, input.jy || 0) >= SPRINT_MAG;   // 터치 조이스틱을 끝까지 민 상태
+  if(shift || joyFull) sprintS.hold += dt; else sprintS.hold = 0;
+  sprintS.on = shift || sprintS.hold >= SPRINT_HOLD;
+  G.charSprint = sprintS.on ? 1 : 0;
+  return sprintS.on ? SPRINT_MUL : 1;
+}
 function updateFoot(dt, t){
   const ax = moveAxes();
   const inputOn = Math.abs(ax.x) + Math.abs(ax.y) > 0.08;
@@ -7416,7 +7435,9 @@ function updateFoot(dt, t){
   let vx = fwd.x * ax.y + right.x * ax.x;
   let vz = fwd.z * ax.y + right.z * ax.x;
   const mag = Math.min(1, Math.hypot(vx, vz));
-  let speed = 3.5 * (G.buffs.rest > 0 ? 1.05 : 1) * (G.hunger <= 0 ? 0.9 : 1);
+  const moving = mag > 0.08;
+  const sprintMul = footSprintMul(dt, moving);   // v44 — 조이스틱 풀파워 0.35s↑ 또는 Shift → 달리기(Running 클립)
+  let speed = 3.5 * (G.buffs.rest > 0 ? 1.05 : 1) * (G.hunger <= 0 ? 0.9 : 1) * sprintMul;
   if(mag > 0.08){
     vx /= Math.hypot(vx, vz) || 1; vz /= Math.hypot(vx, vz) || 1;
     const targetYaw = Math.atan2(vx, vz);
@@ -7427,7 +7448,6 @@ function updateFoot(dt, t){
     W.resolve(o, 0.42);
     G.char.x = o.x; G.char.z = o.z;
   }
-  const moving = mag > 0.08;
   G.charMoving = moving;
   // 카메라 yaw는 캐릭터 뒤를 천천히 따라감
   if(moving) chase.yaw = U.dampAngle(chase.yaw, G.char.yaw, 2.6, dt);
@@ -7522,8 +7542,8 @@ function updateInterior(dt, t){
   const fwd = {x:-Math.sin(icam.yaw), z:-Math.cos(icam.yaw)};
   const right = {x:-fwd.z, z:fwd.x};
   let vx = fwd.x*ax.y + right.x*ax.x, vz = fwd.z*ax.y + right.z*ax.x;
-  const speed = 3.3 * (G.buffs.rest > 0 ? 1.05 : 1);
   const moving = mag > 0.08 && !G.fading;
+  const speed = 3.3 * (G.buffs.rest > 0 ? 1.05 : 1) * footSprintMul(dt, moving);   // v44 — 실내 달리기(Running 클립 · ×1.35 → 4.455m/s)
   if(moving){
     const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
     const yaw = Math.atan2(vx, vz);
@@ -8726,6 +8746,7 @@ function frame(ms){
     if(G.buffs.meal > 0){ hDecay *= 0.5; eDecay *= 0.5; }
     if(G.buffs.date > 0) eDecay *= 0.8;   // 💖 v31 설렘 버프 5분 — 이동 중 기력 소모 −20%
     if(G.mode === 'drive' && Math.abs(G.speed) > 12) eDecay += 0.02;
+    if(G.charSprint) eDecay += 0.085;   // v44 — 달리기(Running) 중에만 기력 소모 약간 증가 (기본 0.045 → 0.13/s)
     if(G.hunger <= 0) eDecay += 0.05;
     G.hunger = clamp(G.hunger - hDecay*dt, 0, 100);
     G.energy = clamp(G.energy - eDecay*dt, 0, 100);
@@ -8942,6 +8963,7 @@ function boot(){
       return { info: SR.Avatar3D.motionInfo(inst), bones: SR.Avatar3D.boneInfo(inst), x:inst.x, y:inst.y, z:inst.z, tilt:+(inst.rotX||0).toFixed(3), h:inst.h, g:inst.g, visible:!!inst.group.visible, hostVisible: inst.host ? !!inst.host.visible : null };
     },
     setCharSpeedMul: (x)=>{ avCharSpeedMul = Number(x) || 1; return avCharSpeedMul; },
+    sprint: ()=>({ on:!!sprintS.on, hold:+sprintS.hold.toFixed(3), mul: sprintS.on ? SPRINT_MUL : 1, charSprint: Number(G.charSprint) || 0, mag: SPRINT_MAG, holdSec: SPRINT_HOLD }),
     avatar3dTimeScale: (which, s)=>{ let inst = null;
       if(which === 'char') inst = charG.userData.refs.avatar3d;
       else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }

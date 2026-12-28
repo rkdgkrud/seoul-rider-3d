@@ -20,45 +20,50 @@ function contactShadow(w, d, op){
 
 /* v14 — 배달통 다면 텍스처 (뒷면 · 윗뚜껑 · 측면 · 앞면 · 바닥)
    텍스트는 maxWidth 로 자동 맞춤 → "서울배달" 글자 잘림 완전 해결. 바탕은 밝은 회색이라
-   boxMat.color(레벨별 골드/오렌지/민트/핑크)와 곱해져 자연스럽게 물든다. */
+   boxMat.color(레벨별 골드/오렌지/민트/핑크)와 곱해져 자연스럽게 물든다.
+   v44 — 배달통 높이 비율(BOX_H 0.72)을 낮춰 앉은 라이더의 상체·허리가 기본 후면 카메라에서도 보이게 함.
+   텍스처 캔버스도 같은 비율(S × S*BOX_H)로 그려 글자가 가로로 늘어나지 않게 정합 (서울배달 로고 가독성 유지). */
+const BOX_H = 0.68;   // v44 — 배달통 세로 비율 (기존 0.95 → 0.68 · boxMesh.scale.y = size*BOX_H)
 function boxTexPart(kind){
   const S = 256;
-  const {c,x} = T.cnv(S,S);
   if(kind === 'bottom'){
+    const {c,x} = T.cnv(S,S);
     x.fillStyle='#3a3a42'; x.fillRect(0,0,S,S);
     x.strokeStyle='rgba(0,0,0,.5)'; x.lineWidth=8; x.strokeRect(4,4,S-8,S-8);
     return T.tex(c);
   }
-  x.fillStyle='#ececec'; x.fillRect(0,0,S,S);
+  const H = Math.round(S * BOX_H);
+  const {c,x} = T.cnv(S,H);
+  x.fillStyle='#ececec'; x.fillRect(0,0,S,H);
   // 은은한 패널 명암 + 모서리 테두리
-  const vg = x.createLinearGradient(0,0,0,S);
+  const vg = x.createLinearGradient(0,0,0,H);
   vg.addColorStop(0,'rgba(255,255,255,.42)'); vg.addColorStop(.5,'rgba(255,255,255,0)'); vg.addColorStop(1,'rgba(0,0,0,.26)');
-  x.fillStyle=vg; x.fillRect(0,0,S,S);
-  x.strokeStyle='rgba(18,18,22,.55)'; x.lineWidth=9; x.strokeRect(5,5,S-10,S-10);
+  x.fillStyle=vg; x.fillRect(0,0,S,H);
+  x.strokeStyle='rgba(18,18,22,.55)'; x.lineWidth=9; x.strokeRect(5,5,S-10,H-10);
   x.textAlign='center'; x.textBaseline='middle'; x.fillStyle='#1b1b20';
   if(kind === 'rear'){
-    x.font='900 66px '+U.KFONT; x.fillText('서울배달', S/2, 100, S-58);
-    x.fillStyle='rgba(24,24,28,.86)'; x.font='800 21px '+U.BFONT; x.fillText('Y PARTNERS', S/2, 150, S-80);
-    x.fillStyle='rgba(20,20,24,.28)'; x.fillRect(40, 174, S-80, 3);
+    x.font='900 64px '+U.KFONT; x.fillText('서울배달', S/2, H*0.38, S-56);
+    x.fillStyle='rgba(24,24,28,.86)'; x.font='800 21px '+U.BFONT; x.fillText('Y PARTNERS', S/2, H*0.58, S-80);
+    x.fillStyle='rgba(20,20,24,.28)'; x.fillRect(40, H*0.70, S-80, 3);
   } else if(kind === 'lid'){
     // 윗뚜껑 — 여백 넉넉히, 또렷하게 한 줄
-    x.font='900 56px '+U.KFONT; x.fillText('서울배달', S/2, 102, S-76);
-    x.fillStyle='rgba(24,24,28,.8)'; x.font='800 19px '+U.BFONT; x.fillText('Y PARTNERS · SEOUL', S/2, 152, S-80);
-    x.fillStyle='rgba(20,20,24,.25)'; x.fillRect(58, 176, S-116, 3);
+    x.font='900 54px '+U.KFONT; x.fillText('서울배달', S/2, H*0.40, S-76);
+    x.fillStyle='rgba(24,24,28,.8)'; x.font='800 19px '+U.BFONT; x.fillText('Y PARTNERS · SEOUL', S/2, H*0.62, S-80);
+    x.fillStyle='rgba(20,20,24,.25)'; x.fillRect(58, H*0.74, S-116, 3);
   } else if(kind === 'side'){
-    x.font='900 50px '+U.KFONT; x.fillText('서울배달', S/2, 104, S-66);
-    x.fillStyle='rgba(24,24,28,.8)'; x.font='800 18px '+U.BFONT; x.fillText('Y PARTNERS', S/2, 152, S-90);
+    x.font='900 50px '+U.KFONT; x.fillText('서울배달', S/2, H*0.42, S-66);
+    x.fillStyle='rgba(24,24,28,.8)'; x.font='800 18px '+U.BFONT; x.fillText('Y PARTNERS', S/2, H*0.63, S-90);
   } else { // front
-    x.font='900 44px '+U.KFONT; x.fillText('서울배달', S/2, S/2, S-74);
+    x.font='900 44px '+U.KFONT; x.fillText('서울배달', S/2, H/2, S-74);
   }
   // 미세한 스크래치 · 사용감
   for(let i=0;i<46;i++){
     x.fillStyle='rgba(255,255,255,'+(0.025+Math.random()*0.05)+')';
-    x.fillRect(Math.random()*S, Math.random()*S, 2+Math.random()*24, 1.4);
+    x.fillRect(Math.random()*S, Math.random()*H, 2+Math.random()*24, 1.4);
   }
   for(let i=0;i<22;i++){
     x.fillStyle='rgba(0,0,0,'+(0.03+Math.random()*0.04)+')';
-    x.fillRect(Math.random()*S, Math.random()*S, 2+Math.random()*16, 1.2);
+    x.fillRect(Math.random()*S, Math.random()*H, 2+Math.random()*16, 1.2);
   }
   return T.tex(c);
 }
@@ -413,14 +418,14 @@ SR.Actors.buildScooter = function(){
   const beamPool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ffe8b0'), color:0xffe8b0, transparent:true, opacity:0.38, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   beamPool.rotation.x = -Math.PI/2; beamPool.scale.set(5.5, 13, 1); beamPool.position.set(0, 0.045, 7.2); g.add(beamPool);
 
-  // 짐받이(배달통 거치대 레일) + 그랩 레일
+  // 짐받이(배달통 거치대 레일) + 그랩 레일 (v44 — 배달통을 살짝 뒤로 -0.98 로 옮겨 받침 레일도 연장)
   for(const sx of [-1, 1]){
-    const rail = new THREE.Mesh(G.box, darkMat); rail.scale.set(0.04, 0.04, 0.66); rail.position.set(sx*0.19, 1.005, -0.76); g.add(rail);
+    const rail = new THREE.Mesh(G.box, darkMat); rail.scale.set(0.04, 0.04, 0.98); rail.position.set(sx*0.19, 1.005, -0.93); g.add(rail);
   }
-  const rackPlate = new THREE.Mesh(G.box, darkMat); rackPlate.scale.set(0.44, 0.028, 0.56); rackPlate.position.set(0, 1.0, -0.78); g.add(rackPlate);
+  const rackPlate = new THREE.Mesh(G.box, darkMat); rackPlate.scale.set(0.44, 0.028, 0.88); rackPlate.position.set(0, 1.0, -0.95); g.add(rackPlate);
 
   // delivery box (다면 텍스처 · 윗뚜껑 글자 잘림 수정 · 야간 반사띠)
-  const boxG = new THREE.Group(); boxG.position.set(0, 1.31, -0.78); g.add(boxG);
+  const boxG = new THREE.Group(); boxG.position.set(0, 1.31, -0.98); g.add(boxG);
   const boxMesh = new THREE.Mesh(G.box, bm); boxMesh.rotation.y = Math.PI; boxG.add(boxMesh);
   // 뚜껑 테두리 림 (4개 얇은 막대 — 윗뚜껑 텍스처를 가리지 않고 모서리만 마감)
   for(const sgn of [-1, 1]){
@@ -516,8 +521,8 @@ SR.Actors.applyScooterLook = function(g, scooterLv, boxLv){
   r.accentMat.color.set(sl.accent).convertSRGBToLinear();
   if(r.boxMats) for(const m of r.boxMats){ if(m && m.color) m.color.set(bl.color).convertSRGBToLinear(); }
   else r.boxMat.color.set(bl.color).convertSRGBToLinear();
-  r.boxMesh.scale.set(bl.size, bl.size*0.95, bl.size);
-  r.boxG.position.y = 1.02 + bl.size*0.5;
+  r.boxMesh.scale.set(bl.size, bl.size*BOX_H, bl.size);   // v44 — 높이 비율 0.72 (상체·허리 시인성 · 텍스처 비율 동일)
+  r.boxG.position.y = 1.02 + bl.size*BOX_H*0.5;
   r.neonL.forEach(n=>{ n.material = r.accentMat; n.visible = scooterLv>=3; });
   r.under.visible = scooterLv>=4;
   r.under.material.color.set(sl.accent);
