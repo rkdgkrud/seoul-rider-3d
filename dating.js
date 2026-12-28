@@ -3979,26 +3979,12 @@ function updateWardrobeDom(){
 }
 function showWardrobe(from){
   ensureDom();
-  const w = wdState();
-  if(from === 'game'){
-    /* v38 — ☰ 메뉴 → 👗 아바타 옷장: 평소 플레이 중에도 바로 열기 (게임은 일시정지) */
-    w.from = 'game';
-    w.gender = (window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : myGender();
-    w.tab = 'all'; w.sel = avEquippedId(w.gender);
-    if(!st.open){
-      st.open = true;
-      wrap.classList.remove('hidden'); wrap.setAttribute('aria-hidden', 'false');
-      document.body.classList.add('dt-open');
-    }
-  } else if(from === 'lobby' || from === 'waitroom'){
-    w.from = from; w.gender = myGender(); w.tab = 'all'; w.sel = avEquippedId(w.gender);
-  }
-  st.screen = 'wardrobe';
-  setWrapMode('dt-opaque');
-  LB.active = false; lbStopInput();
-  renderWardrobe();
+  /* v42 — 옷장·백화점 모두 실시간 3D 라이브 피팅룸으로 전면 개편 (게임 메뉴 · 백화점 매대 · 소개팅 로비/대기실 공통) */
+  if(from === 'game'){ fitOpen('game'); return; }
+  if(from === 'lobby' || from === 'waitroom'){ fitOpen('dating', from); return; }
+  fitOpen('game');
 }
-function closeWardrobe(){
+function closeWardrobeLegacy(){
   const w = wdState();
   closeModal();
   lbStopInput();
@@ -4108,6 +4094,426 @@ function doWdBuy(id){
   sfx('coin'); haptic(12);
   toast('🛍️ ' + it.name + ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + W.bal + ')', 'gold', 2600);
   return true;
+}
+
+/* ====================================================================
+ *  v42 — 👗 실시간 3D 라이브 피팅룸 (옷장 + 신명백화점 공통 · 회장님 레퍼런스 #19227)
+ *  · 왼쪽 44% = 실제 3D 배경(서울 거리 · 신명백화점 · 와인바) 위 실시간 3D GLB 아바타 (드래그 360°)
+ *  · 오른쪽 54.5% 반투명 다크 유리 패널: 꾸미기 | 성형 | 옷장 탭 · 카테고리 가로 스크롤 행 · ✓ 적용하기
+ *  · 하단 전신 코디 퀵바: 탭 즉시 왼쪽 무대에 실시간 미리보기
+ *  · 2.5D 고퀄 코디·헤어 항목은 실시간 2.5D 아바타 레이어로 매끄럽게 전환(3D 배경 유지)
+ *  · 적용하기 전엔 저장값·다이아 잔액 불변 · ✕ 닫기 시 원상 복구
+ * ==================================================================== */
+const FIT_FACES = [
+  { id:'natural', name:'내추럴', note:'기본 피부톤 · 무보정', filter:'none' },
+  { id:'peach', name:'복숭아', note:'생기 도는 복숭아 무드', filter:'saturate(1.08) brightness(1.04) sepia(0.08)' },
+  { id:'rose', name:'로즈', note:'로즈빛 홍조 무드', filter:'saturate(1.14) hue-rotate(-8deg) brightness(1.03) contrast(1.02)' },
+  { id:'cool', name:'쿨톤', note:'차분한 쿨톤 피부', filter:'saturate(1.0) hue-rotate(9deg) brightness(1.05) contrast(1.04)' }
+];
+const FACE = { v:1, f:'natural', m:'natural' };
+(function loadFace(){ try{ const raw = SR.store.get('avatarFace', null); if(raw && typeof raw === 'object'){ if(FIT_FACES.some(x=>x.id === raw.f)) FACE.f = raw.f; if(FIT_FACES.some(x=>x.id === raw.m)) FACE.m = raw.m; } }catch(e){} })();
+function saveFace(){ try{ SR.store.set('avatarFace', FACE); }catch(e){} }
+function faceById(id){ for(const x of FIT_FACES){ if(x.id === id) return x; } return FIT_FACES[0]; }
+const FIT = { open:false, from:'', gender:'f', tab:'dress', selType:'item', previewId:'', faceId:'natural', rotY:0, modal:false, buyLock:0, savedWine:null };
+const WFIT = { active:false, gender:'f', show3d:true, rot:0 };
+let fitWrap = null, fitScroll = null, fitQuick = null, fitImg = null, fitImgWrap = null, fitCtx = null, fitModal = null;
+const fitDrag = { id:null, x:0, rot:0 };
+
+function ensureFitDom(){
+  if(fitWrap) return;
+  fitWrap = document.createElement('div');
+  fitWrap.id = 'fitWrap';
+  fitWrap.className = 'fit-wrap hidden';
+  fitWrap.setAttribute('aria-hidden', 'true');
+  fitWrap.innerHTML =
+    '<div id="fitDrag" class="fit-drag" aria-label="아바타를 좌우로 드래그해서 360도 돌려 보세요"><span class="fit-drag-hint">↔ 드래그로 360° 돌려 보기</span></div>' +
+    '<div id="fitImgWrap" class="fit-imgwrap hidden"><img id="fitImg" class="fit-img" alt="실시간 아바타 미리보기" draggable="false"></div>' +
+    '<div class="fit-top">' +
+      '<div class="fit-seg" role="group" aria-label="성별 전환 미리보기">' +
+        '<button class="fit-gbtn f" type="button" data-fit="gender" data-g="f" aria-pressed="false">👩 여자</button>' +
+        '<button class="fit-gbtn m" type="button" data-fit="gender" data-g="m" aria-pressed="false">👨 남자</button>' +
+      '</div>' +
+      '<div class="fit-bal" id="fitBal" aria-label="보유 다이아">💎 <b>0</b></div>' +
+    '</div>' +
+    '<div class="fit-ctx" id="fitCtx">🌃 서울 거리</div>' +
+    '<button class="fit-close" id="fitClose" type="button" data-fit="close" aria-label="피팅룸 닫기 · 저장하지 않고 나가기">✕</button>' +
+    '<aside class="fit-panel" id="fitPanel" role="dialog" aria-modal="true" aria-label="실시간 3D 라이브 피팅룸">' +
+      '<div class="fit-tabs" role="tablist">' +
+        '<button class="fit-tab" type="button" role="tab" data-fit="tab" data-tab="dress">👗 꾸미기</button>' +
+        '<button class="fit-tab" type="button" role="tab" data-fit="tab" data-tab="face">🙂 성형</button>' +
+        '<button class="fit-tab" type="button" role="tab" data-fit="tab" data-tab="closet">👕 옷장</button>' +
+      '</div>' +
+      '<div class="fit-scroll" id="fitScroll"></div>' +
+      '<div class="fit-selbar"><b id="fitSelNm"></b><i id="fitSelSub"></i></div>' +
+      '<button class="fit-apply" id="fitApply" type="button" data-fit="apply"><span>✓</span> 적용하기</button>' +
+    '</aside>' +
+    '<div class="fit-quick" id="fitQuick" aria-label="전신 코디 퀵바"></div>' +
+    '<div class="fit-modal hidden" id="fitModal" role="dialog" aria-modal="true"></div>';
+  document.body.appendChild(fitWrap);
+  fitScroll = $('fitScroll'); fitQuick = $('fitQuick'); fitImg = $('fitImg'); fitImgWrap = $('fitImgWrap'); fitCtx = $('fitCtx'); fitModal = $('fitModal');
+  fitWrap.addEventListener('click', onFitClick);
+  fitWrap.addEventListener('pointerdown', onFitDown, {passive:false});
+  fitWrap.addEventListener('pointermove', onFitMove, {passive:false});
+  fitWrap.addEventListener('pointerup', onFitUp);
+  fitWrap.addEventListener('pointercancel', onFitUp);
+  window.addEventListener('resize', ()=>{ if(FIT.open){ const it = avShopItem(FIT.previewId); if(it && fitImgWrap && !fitImgWrap.classList.contains('hidden')) applyFitImgPos(it); } });
+}
+function onFitDown(e){
+  if(!e.target || e.target.id !== 'fitDrag') return;
+  if(e.pointerType === 'mouse' && e.button !== 0) return;
+  fitDrag.id = e.pointerId; fitDrag.x = e.clientX; fitDrag.rot = FIT.rotY;
+  try{ fitWrap.setPointerCapture(e.pointerId); }catch(err){}
+  try{ e.preventDefault(); }catch(err){}
+}
+function onFitMove(e){
+  if(fitDrag.id !== e.pointerId) return;
+  FIT.rotY = fitDrag.rot + (e.clientX - fitDrag.x) * 0.012;
+  if(FIT.from === 'dating'){ WFIT.rot = FIT.rotY; }
+  else if(window.SR && SR.FitStage){ SR.FitStage.setRot(FIT.rotY); }
+}
+function onFitUp(e){ if(fitDrag.id === e.pointerId){ fitDrag.id = null; try{ fitWrap.releasePointerCapture(e.pointerId); }catch(err){} } }
+
+function fitItemList(g, cat, ownedOnly){
+  g = g === 'f' ? 'f' : 'm';
+  let list = avShopItems().filter(it => it.g === g && (cat === 'hair' ? it.category === 'hair' : (it.category === 'outfit' || it.category === 'base')));
+  if(ownedOnly) list = list.filter(it => avOwned(it.id));
+  return list;
+}
+function fitItemCardsHtml(list, g){
+  let h = '';
+  for(const it of list){
+    const sel = (FIT.selType === 'item' && FIT.previewId === it.id);
+    const eq = avEquippedId(g) === it.id, own = avOwned(it.id);
+    const b = eq ? { c:'equip', t:'착용 중' } : own ? { c:'own', t:'보유' } : (!it.price ? { c:'free', t:'무료' } : { c:'gem', t:'💎 ' + it.price });
+    h += '<button class="fit-card' + (sel ? ' on' : '') + (own ? ' own' : '') + (eq ? ' eq' : '') + '" type="button" data-fit="pick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · ' + b.t) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+         '<span class="fit-thumb"><img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false"></span>' +
+         '<span class="fit-bdg ' + b.c + '">' + esc(b.t) + '</span>' +
+         '<span class="fit-ck">✓</span>' +
+         '</button>';
+  }
+  return h;
+}
+function fitFaceCardsHtml(g, big){
+  let h = '';
+  for(const f of FIT_FACES){
+    const sel = (FIT.selType === 'face' && FIT.faceId === f.id);
+    const saved = (FACE[g] === f.id);
+    h += '<button class="fit-card face' + (sel ? ' on' : '') + (big ? ' big' : '') + '" type="button" data-fit="face" data-id="' + f.id + '" aria-label="' + esc('얼굴 성형 ' + f.name + ' · ' + f.note + ' · 무료') + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+         '<span class="fit-thumb fit-faceth" style="background-image:url(\'' + esc(avFileUrl(avDefaultId(g))) + '\');filter:' + f.filter + '"></span>' +
+         '<span class="fit-bdg ' + (saved ? 'equip' : 'free') + '">' + (saved ? '성형 중' : '무료') + '</span>' +
+         '<span class="fit-ck">✓</span>' +
+         '</button>';
+  }
+  return h;
+}
+function fitSecHtml(g, cat, big, ownedOnly){
+  if(cat === 'face'){
+    if(ownedOnly) return '';
+    return '<section class="fit-sec" data-sec="face"><header><span class="fit-sec-ico">🙂</span><b>얼굴 성형</b><i>' + FIT_FACES.length + '종 · 무료 무드</i></header><div class="fit-row' + (big ? ' big' : '') + '">' + fitFaceCardsHtml(g, big) + '</div></section>';
+  }
+  const all = fitItemList(g, cat, false), items = ownedOnly ? all.filter(it => avOwned(it.id)) : all;
+  const label = cat === 'hair' ? '헤어' : '상의·코디';
+  const ico = cat === 'hair' ? '💇' : '👗';
+  let h = '<section class="fit-sec" data-sec="' + cat + '"><header><span class="fit-sec-ico">' + ico + '</span><b>' + label + '</b><i>' + all.filter(it => avOwned(it.id)).length + '/' + all.length + ' 보유</i></header>';
+  if(!items.length) h += '<div class="fit-empty">아직 보유한 아이템이 없어요 — 💎로 멋진 코디를 구매해 보세요!</div>';
+  else h += '<div class="fit-row">' + fitItemCardsHtml(items, g) + '</div>';
+  h += '</section>';
+  return h;
+}
+function fitQuickHtml(g){
+  const list = fitItemList(g, 'outfit', false);
+  let h = '<div class="fit-quick-hd"><b>전신 코디</b><i>탭하면 왼쪽 무대에서 바로 입어봐요</i></div><div class="fit-quick-row">';
+  for(const it of list){
+    const sel = (FIT.selType === 'item' && FIT.previewId === it.id);
+    const eq = avEquippedId(g) === it.id, own = avOwned(it.id);
+    h += '<button class="fit-qcard' + (sel ? ' on' : '') + (eq ? ' eq' : '') + '" type="button" data-fit="quick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · 전신 코디 미리보기') + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+         '<img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false">' +
+         (own ? '' : '<span class="fit-qgem">💎 ' + it.price + '</span>') +
+         '<span class="fit-qck">✓</span>' +
+         '</button>';
+  }
+  h += '</div>';
+  return h;
+}
+function renderFit(){
+  if(!fitWrap) return;
+  const g = FIT.gender;
+  fitWrap.querySelectorAll('.fit-tab').forEach(b=>{ const on = b.dataset.tab === FIT.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  fitWrap.querySelectorAll('.fit-gbtn').forEach(b=>{ const on = b.dataset.g === g; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  const bal = fitWrap.querySelector('#fitBal b'); if(bal) bal.textContent = String(W.bal);
+  const st0 = fitScroll ? fitScroll.scrollTop : 0;
+  let h = '';
+  if(FIT.tab === 'dress'){ h += fitSecHtml(g, 'hair') + fitSecHtml(g, 'face') + fitSecHtml(g, 'outfit'); }
+  else if(FIT.tab === 'face'){ h += '<div class="fit-note">🙂 얼굴 성형은 <b>무료 무드 프리셋</b>이에요 · 미리보기를 고르고 <b>✓ 적용하기</b>를 누르면 저장돼요.</div>' + fitSecHtml(g, 'face', true); }
+  else { h += '<div class="fit-note">👕 내 옷장 — 보유 중인 헤어·코디만 보여요.</div>' + fitSecHtml(g, 'hair', false, true) + fitSecHtml(g, 'outfit', false, true); }
+  fitScroll.innerHTML = h;
+  fitScroll.scrollTop = st0;
+  const ql = fitQuick ? fitQuick.scrollLeft : 0;
+  fitQuick.innerHTML = fitQuickHtml(g);
+  if(fitQuick) fitQuick.scrollLeft = ql;
+  const nm = $('fitSelNm'), sub = $('fitSelSub');
+  if(FIT.selType === 'face'){
+    const f = faceById(FIT.faceId);
+    if(nm) nm.textContent = '🙂 얼굴 성형 · ' + f.name;
+    if(sub) sub.textContent = (FACE[g] === f.id ? '성형 중 · ' : '') + f.note + ' · 무료';
+  } else {
+    const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(g));
+    if(nm) nm.textContent = (g === 'f' ? '👩 ' : '👨 ') + (it ? it.name : '');
+    if(sub) sub.textContent = it ? (avEquippedId(it.g) === it.id ? '착용 중' : avOwned(it.id) ? '보유 중 · 적용하면 착용' : '💎 ' + it.price + ' · 적용 시 구매 확인') : '';
+  }
+  if(fitCtx) fitCtx.textContent = fitCtxText();
+}
+function fitCtxText(){
+  if(FIT.from === 'dating') return '🍷 와인바 라운지';
+  if(window.SR && SR.FitStage && SR.FitStage.ctx){ return SR.FitStage.ctx() || '🌃 서울 거리'; }
+  return '🌃 서울 거리';
+}
+/* 2.5D 고퀄 아바타를 3D 무대와 같은 비율(발끝 80% · 얼굴 표고 30% · 왼쪽 중앙 20.5%)로 배치 */
+function applyFitImgPos(it){
+  if(!fitImg || !it) return;
+  const g = it.g === 'm' ? 'm' : 'f';
+  const cv = (AVSHOP.canvas && AVSHOP.canvas[g]) || { w:540, h:720, centerX:271, headTopY:66, feetY:692 };
+  const iw = window.innerWidth || 390, ih = window.innerHeight || 844;
+  const figH = Math.max(1, cv.feetY - cv.headTopY);
+  const figPx = ih * 0.50;
+  const imgH = figPx * cv.h / figH;
+  const imgW = imgH * cv.w / cv.h;
+  const top = ih * 0.80 - (cv.feetY / cv.h) * imgH;
+  const left = iw * 0.205 - (cv.centerX / cv.w) * imgW;
+  fitImg.style.height = imgH.toFixed(1) + 'px';
+  fitImg.style.width = imgW.toFixed(1) + 'px';
+  fitImg.style.top = top.toFixed(1) + 'px';
+  fitImg.style.left = left.toFixed(1) + 'px';
+  const cx = left + (cv.centerX / cv.w) * imgW, hw = imgW * 0.225;
+  FIT._imgRect = { x:+(cx - hw).toFixed(1), y:+(ih * 0.30).toFixed(1), w:+(hw * 2).toFixed(1), h:+(ih * 0.50).toFixed(1), r:+(cx + hw).toFixed(1), b:+(ih * 0.80).toFixed(1) };
+}
+function applyFitPreview(){
+  const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(FIT.gender));
+  const show3d = !!(it && it.category === 'base' && FIT.selType !== 'face');
+  if(FIT.from === 'dating'){ WFIT.active = true; WFIT.gender = FIT.gender; WFIT.show3d = show3d; WFIT.rot = FIT.rotY; }
+  else if(window.SR && SR.FitStage){ SR.FitStage.setPreview({ show3d:show3d, gender:FIT.gender, rotY:FIT.rotY }); }
+  if(fitImgWrap && fitImg){
+    if(show3d || !it){ fitImgWrap.classList.add('hidden'); FIT._imgRect = null; }
+    else {
+      fitImg.src = avFileUrl(it.id);
+      fitImg.alt = it.name;
+      fitImg.style.filter = faceById(FIT.faceId).filter;
+      fitImgWrap.setAttribute('data-id', it.id);
+      fitImgWrap.classList.remove('hidden');
+      applyFitImgPos(it);
+    }
+  }
+}
+function fitSetGender(g){
+  g = g === 'f' ? 'f' : 'm';
+  if(FIT.gender === g) return;
+  FIT.gender = g; FIT.selType = 'item'; FIT.previewId = avEquippedId(g); FIT.faceId = FACE[g] || 'natural'; FIT.rotY = 0;
+  sfx('tap'); haptic(8);
+  renderFit(); applyFitPreview();
+}
+function fitSetTab(tab){
+  if(tab !== 'dress' && tab !== 'face' && tab !== 'closet') return;
+  FIT.tab = tab; sfx('tap'); renderFit();
+}
+function fitPick(id){
+  const it = avShopItem(id); if(!it || it.g !== FIT.gender) return;
+  FIT.selType = 'item'; FIT.previewId = id; sfx('tap'); haptic(8);
+  renderFit(); applyFitPreview();
+}
+function fitPickFace(id){
+  if(!FIT_FACES.some(f=>f.id === id)) return;
+  FIT.selType = 'face'; FIT.faceId = id; sfx('tap'); haptic(8);
+  renderFit(); applyFitPreview();
+}
+function fitOpen(from, origin){
+  ensureFitDom();
+  if(FIT.open) return;
+  from = (from === 'dept') ? 'dept' : (from === 'dating' || from === 'lobby' || from === 'waitroom') ? 'dating' : 'game';
+  FIT.open = true; FIT.from = from;
+  const ag = (window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : (myGender() === 'f' ? 'f' : 'm');
+  FIT.gender = (ag === 'f') ? 'f' : 'm';
+  FIT.tab = 'dress'; FIT.selType = 'item';
+  FIT.previewId = avEquippedId(FIT.gender);
+  FIT.faceId = FACE[FIT.gender] || 'natural';
+  FIT.rotY = 0; FIT.modal = false;
+  if(from === 'dating'){
+    ensureDom();
+    const w = wdState();
+    w.from = (origin === 'waitroom' || st.screen === 'waitroom') ? 'waitroom' : 'lobby';
+    st.screen = 'wardrobe';
+    if(wrap){
+      wrap.classList.remove('hidden'); wrap.setAttribute('aria-hidden', 'false');
+      wrap.classList.add('dt-wdfit'); setWrapMode('dt-scene dt-lbwrap');
+      document.body.classList.add('dt-open');
+    }
+    LB.active = false; lbStopInput();
+    FIT.savedWine = { x:LB.pos.x, z:LB.pos.z, rot:LB.pos.rot };
+    LB.pos.x = 0; LB.pos.z = 0.2; LB.pos.rot = 0; LB.moving = 0;
+    WFIT.active = true; WFIT.gender = FIT.gender; WFIT.show3d = true; WFIT.rot = 0;
+    /* 로비에서 열 때도 와인바 3D 배경을 바로 준비(대기실에서 이미 만들었으면 재사용) */
+    if(!LB.built){ try{ ensureLounge(); }catch(e){} }
+    if(LB.built){ try{ lbEnsureMe(); }catch(e){} }
+  } else {
+    if(window.SR && SR.FitStage){ SR.FitStage.open({ gender:FIT.gender, show3d:true, rotY:0 }); }
+  }
+  fitWrap.classList.remove('hidden'); fitWrap.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('fit-open');
+  if(fitModal){ fitModal.classList.add('hidden'); fitModal.innerHTML = ''; }
+  renderFit(); applyFitPreview();
+}
+function wineFitRestore(){
+  WFIT.active = false;
+  if(FIT.savedWine){ LB.pos.x = FIT.savedWine.x; LB.pos.z = FIT.savedWine.z; LB.pos.rot = FIT.savedWine.rot; FIT.savedWine = null; }
+  LB._sentX = LB._sentZ = LB._sentRot = null; LB.forceSend = true; LB.moving = 0;
+  try{ lbSnapCam(); }catch(e){}
+  if(LB.cam){ LB.cam.fov = LBCFG.fov || 58; LB.cam.aspect = (window.innerWidth || 390) / (window.innerHeight || 844); LB.cam.updateProjectionMatrix(); }
+  try{ if(LB.me && LB.me.root) LB.me.root.visible = true; if(LB.me) lbApplyAvatar(LB.me); }catch(e){}
+}
+function fitClose(){
+  if(!FIT.open) return;
+  FIT.open = false; FIT.modal = false;
+  if(fitWrap){ fitWrap.classList.add('hidden'); fitWrap.setAttribute('aria-hidden', 'true'); }
+  if(fitModal){ fitModal.classList.add('hidden'); fitModal.innerHTML = ''; }
+  document.body.classList.remove('fit-open');
+  if(FIT.from === 'dating'){
+    wineFitRestore();
+    if(wrap) wrap.classList.remove('dt-wdfit');
+    FIT.from = '';
+    try{ closeWardrobeLegacy(); }catch(e){}
+    return;
+  }
+  FIT.from = '';
+  if(window.SR && SR.FitStage) SR.FitStage.close();
+}
+function fitModalClose(){ FIT.modal = false; if(fitModal){ fitModal.classList.add('hidden'); fitModal.innerHTML = ''; } }
+function openFitBuyModal(it){
+  FIT.modal = true;
+  const short = W.bal < it.price;
+  fitModal.innerHTML = '<div class="fit-modal-card">' +
+    '<div class="fit-modal-t">🛍️ 구매하고 바로 입을까요?</div>' +
+    '<div class="fit-modal-it"><img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false"><div><b>' + esc(it.name) + '</b><i>' + esc(it.desc || '') + '</i></div></div>' +
+    '<div class="fit-modal-bal"><span>보유 다이아</span><b>💎 ' + W.bal + '</b><span>→ 구매 후</span><b>💎 ' + Math.max(0, W.bal - it.price) + '</b></div>' +
+    (short ? '<div class="fit-modal-warn">💎 ' + (it.price - W.bal) + ' 부족해요 — 테스트 광고·출석으로 다이아를 모아 보세요</div>' : '') +
+    '<div class="fit-modal-test">실제 결제 없음 · 테스트 다이아 지갑</div>' +
+    '<div class="fit-modal-row"><button class="fit-mbtn ghost" type="button" data-fit="modalClose">취소</button>' +
+    '<button class="fit-mbtn buy" type="button" data-fit="buyYes" id="fitBuyYes"' + (short ? ' disabled' : '') + '>💎 ' + it.price + ' 구매 &amp; 적용</button></div></div>';
+  fitModal.classList.remove('hidden');
+}
+function fitCommitEquip(it, bought){
+  const g = it.g === 'f' ? 'f' : 'm';
+  AV.equipped[g] = it.id; saveAV();
+  FACE[g] = FIT.faceId; saveFace();
+  try{ if(window.SR && SR.Avatar && SR.Avatar.setHostGender && SR.Avatar.activeGender() !== g) SR.Avatar.setHostGender(g); }catch(e){}
+  try{ if(window.SR && SR.Avatar && SR.Avatar.notify) SR.Avatar.notify(); }catch(e){}
+  try{ applyMyAvatar(); }catch(e){}
+  updateWalletBadges();
+  sfx(bought ? 'coin' : 'ok'); haptic(12);
+  toast((g === 'f' ? '👩 ' : '👨 ') + '👗 ' + it.name + (bought ? ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + W.bal + ')' : ' 착용 완료!'), 'gold', 2400);
+  fitClose();
+}
+function fitBuyYes(){
+  if(!FIT.modal) return;
+  const now = Date.now(); if(now < (FIT.buyLock || 0)) return;
+  const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(FIT.gender)); if(!it) return;
+  if(W.bal < it.price) return;
+  FIT.buyLock = now + 500;
+  if(!avOwned(it.id)) AV.owned.push(it.id);
+  W.bal -= it.price;
+  W.events.avatar_buy = (W.events.avatar_buy || 0) + 1;
+  wPushLog('avatar_buy', -it.price, it.id); saveW();
+  fitModalClose();
+  fitCommitEquip(it, true);
+}
+function fitApply(){
+  if(!FIT.open) return;
+  if(FIT.selType === 'face'){
+    const f = faceById(FIT.faceId);
+    FACE[FIT.gender] = f.id; saveFace();
+    sfx('ok'); haptic(10);
+    toast('🙂 얼굴 성형 · ' + f.name + ' 적용 완료!', 'gold', 2200);
+    fitClose();
+    return;
+  }
+  const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(FIT.gender));
+  if(!it) return;
+  if(avOwned(it.id)){ fitCommitEquip(it, false); return; }
+  openFitBuyModal(it);
+}
+function onFitClick(e){
+  const t = e.target && e.target.closest ? e.target.closest('[data-fit]') : null;
+  if(!t) return;
+  const act = t.dataset.fit;
+  if(act === 'close'){ sfx('tap'); fitClose(); return; }
+  if(act === 'gender'){ fitSetGender(t.dataset.g); return; }
+  if(act === 'tab'){ fitSetTab(t.dataset.tab); return; }
+  if(act === 'pick' || act === 'quick'){ fitPick(t.dataset.id); return; }
+  if(act === 'face'){ fitPickFace(t.dataset.id); return; }
+  if(act === 'apply'){ fitApply(); return; }
+  if(act === 'buyYes'){ fitBuyYes(); return; }
+  if(act === 'modalClose'){ sfx('tap'); fitModalClose(); return; }
+}
+/* v42 — 와인바 라운지 배경 위 실시간 피팅 렌더 (dating render() 에서 호출) */
+function wineFitRender(dt, t){
+  if(!WFIT.active || !LB.built || !LB.cam || !LB.me || !LB.me.root) return false;
+  const g = WFIT.gender === 'f' ? 'f' : 'm';
+  const bob = Math.sin(t * 1.6 + 0.3) * 0.008;
+  LB.me.root.position.set(0, bob, 0.2);
+  LB.me.root.rotation.set(0, WFIT.rot, 0);
+  LB.me.root.visible = !!WFIT.show3d;
+  const a3 = LB.me.avatar3d;
+  if(a3 && window.SR && SR.Avatar3D){
+    if(a3.g !== g) SR.Avatar3D.setGender(a3, g);
+    if(WFIT.show3d && a3.ready && a3.group && !a3.group.visible) SR.Avatar3D.setVisible(a3, true);
+  }
+  const W2 = window.innerWidth || 390, H2 = window.innerHeight || 844;
+  const H = LB_AV3_H;
+  const D = 3.15;
+  const visH = H / 0.54;
+  const fov = 2 * Math.atan(visH / 2 / D) * 180 / Math.PI;
+  const lookY = 0.30 * visH;
+  const asp = W2 / H2;
+  const cam = LB.cam;
+  const halfW = D * Math.tan(fov * Math.PI / 360) * asp;
+  const s = (0.5 - 0.215) * 2 * halfW;
+  cam.fov = fov; cam.aspect = asp;
+  cam.position.set(0, lookY, 0.2 + D);
+  cam.lookAt(s, lookY, 0.2);
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  LB.renderer.toneMappingExposure = 1.02;
+  LB.renderer.render(LB.scene, cam);
+  return true;
+}
+function fitDebug(){
+  const rect = e => { if(!e) return null; const r = e.getBoundingClientRect(); return { x:+r.x.toFixed(1), y:+r.y.toFixed(1), w:+r.width.toFixed(1), h:+r.height.toFixed(1), r:+r.right.toFixed(1), b:+r.bottom.toFixed(1) }; };
+  const q = s => document.querySelector(s);
+  const btns = Array.from(document.querySelectorAll('#fitWrap button')).filter(b=>{ const cs = getComputedStyle(b), r = b.getBoundingClientRect(); return cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }).map(b=>{ const r = b.getBoundingClientRect(); return { txt:(b.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 14), w:+r.width.toFixed(1), h:+r.height.toFixed(1) }; });
+  const imgV = !!(fitImgWrap && !fitImgWrap.classList.contains('hidden') && fitImg && fitImg.getAttribute('src'));
+  const out = { open:FIT.open, from:FIT.from, gender:FIT.gender, tab:FIT.tab, selType:FIT.selType, previewId:FIT.previewId, faceId:FIT.faceId, rotY:+FIT.rotY.toFixed(3),
+    bal:W.bal, owned:AV.owned.slice(), equipped:{ f:AV.equipped.f, m:AV.equipped.m }, hostGender:(window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : '',
+    faceSaved:{ f:FACE.f, m:FACE.m },
+    panel:rect(q('#fitPanel')), closeB:rect(q('#fitClose')), apply:rect(q('#fitApply')), quick:rect(q('#fitQuick')), ctx:rect(q('#fitCtx')), top:rect(q('.fit-top')), seg:rect(q('.fit-seg')), balR:rect(q('#fitBal')), hint:rect(q('.fit-drag-hint')),
+    tabs:Array.from(document.querySelectorAll('#fitWrap .fit-tab')).map(b=>({ txt:(b.textContent || '').trim(), on:b.classList.contains('on'), r:rect(b) })),
+    cards:Array.from(document.querySelectorAll('#fitWrap .fit-card')).map(b=>({ id:b.dataset.id || '', on:b.classList.contains('on'), r:rect(b) })),
+    qcards:Array.from(document.querySelectorAll('#fitWrap .fit-qcard')).map(b=>({ id:b.dataset.id || '', on:b.classList.contains('on'), r:rect(b) })),
+    btns:btns, nBtns:btns.length, minBtnH:btns.length ? Math.min.apply(null, btns.map(b=>b.h)) : 0, minBtnW:btns.length ? Math.min.apply(null, btns.map(b=>b.w)) : 0,
+    modal: !!(fitModal && !fitModal.classList.contains('hidden')), modalTxt: fitModal ? (fitModal.textContent || '').slice(0, 160) : '',
+    stageImg: { visible:imgV, src:fitImg ? (fitImg.getAttribute('src') || '') : '', filter:fitImg ? (fitImg.style.filter || '') : '', rect:FIT._imgRect || null, id:fitImgWrap ? (fitImgWrap.getAttribute('data-id') || '') : '' },
+    stage: (window.SR && SR.FitStage) ? SR.FitStage.dump() : null };
+  if(FIT.from === 'dating' && LB.built && LB.cam && window.THREE){
+    const cam = LB.cam, w = window.innerWidth || 390, h = window.innerHeight || 844;
+    const v = new THREE.Vector3(); const pts = [];
+    for(const sx of [-1, 1]) for(const yy of [0, 1.42]) for(const sz of [-1, 1]){
+      v.set(0.242 * sx, yy, 0.2 + 0.1 * sz).project(cam); pts.push([(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h]);
+    }
+    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    for(const p of pts){ if(p[0] < minX) minX = p[0]; if(p[0] > maxX) maxX = p[0]; if(p[1] < minY) minY = p[1]; if(p[1] > maxY) maxY = p[1]; }
+    v.set(0, 1.30, 0.2).project(cam);
+    out.wine = { active:WFIT.active, gender:WFIT.gender, show3d:WFIT.show3d, rot:+WFIT.rot.toFixed(3), built:LB.built, meRoot:!!(LB.me && LB.me.root), rootVisible:!!(LB.me && LB.me.root && LB.me.root.visible),
+      av3: (LB.me && LB.me.avatar3d) ? { ready:!!LB.me.avatar3d.ready, g:LB.me.avatar3d.g, visible:!!LB.me.avatar3d.group.visible, tris:(function(){ let n = 0; try{ LB.me.avatar3d.mesh && LB.me.avatar3d.mesh.traverse(o=>{ if(o.isMesh && o.geometry){ const gm = o.geometry; n += gm.index ? Math.floor(gm.index.count / 3) : Math.floor((gm.attributes.position ? gm.attributes.position.count : 0) / 3); } }); }catch(e){} return n; })() } : null,
+      cam:[+cam.position.x.toFixed(2), +cam.position.y.toFixed(2), +cam.position.z.toFixed(2)], fov:+cam.fov.toFixed(1),
+      rect:{ x:+minX.toFixed(1), y:+minY.toFixed(1), w:+(maxX - minX).toFixed(1), h:+(maxY - minY).toFixed(1), r:+maxX.toFixed(1), b:+maxY.toFixed(1) }, head:{ x:+((v.x * 0.5 + 0.5) * w).toFixed(1), y:+((-v.y * 0.5 + 0.5) * h).toFixed(1) } };
+  } else out.wine = null;
+  return out;
 }
 
 /* ====================================================================
@@ -4234,7 +4640,7 @@ function onClick(e){
       return;
     }
     case 'wardrobeOpen': { showWardrobe(st.screen === 'waitroom' ? 'waitroom' : 'lobby'); return; }
-    case 'wardrobeClose': closeWardrobe(); return;
+    case 'wardrobeClose': fitClose(); return;
     case 'wdTab': wdSetTab(el.dataset.tab); return;
     case 'wdPick': wdPick(el.dataset.id); return;
     case 'wdGender': wdSetGender(el.dataset.g); return;
@@ -4509,7 +4915,11 @@ function doTakeover(){
 }
 function render(dt, t){
   if(!st.open) return;
-  if(st.screen === 'wardrobe') return;
+  if(st.screen === 'wardrobe'){
+    /* v42 — 👗 실시간 3D 라이브 피팅룸 (와인바 라운지 배경 위 실시간 아바타) */
+    if(FIT.open && FIT.from === 'dating'){ wineFitRender(dt, t); }
+    return;
+  }
   /* v31 P3 — 🍷 3D 와인바 라운지 (대기실) */
   if(st.screen === 'waitroom'){
     if(LB.active && LB.built && LB.renderer){
@@ -4598,6 +5008,8 @@ SR.Dating = {
   avatar: ()=>AV,
   avatarId: ()=>myAvatarId(),
   openWardrobe: (from)=>showWardrobe(from || 'lobby'),
+  applyAvatar: ()=>{ try{ applyMyAvatar(); }catch(e){} },
+  closeWardrobe: ()=>fitClose(),
   /* v31 P3 — 🍷 3D 와인바 라운지 · v31 P4 아바타 교체 슬롯 */
   setAvatarImage: setAvatarImage,
   lounge: { state: LB, setAvatarImage: setAvatarImage, config: LBCFG, reacts: LBCFG.reacts },
@@ -4671,5 +5083,16 @@ SR.Dating = {
   }
 };
 if(SR.debug) SR.debug.dating = SR.Dating;
+
+/* v42 — 👗 실시간 3D 라이브 피팅룸 공개 API (게임 메뉴 · 신명백화점 매대 · 소개팅 로비/대기실 공통) */
+SR.Fit = {
+  open: (from)=>fitOpen(from || 'game'),
+  close: ()=>fitClose(),
+  isOpen: ()=>!!FIT.open,
+  state: FIT,
+  faces: FIT_FACES,
+  debug: fitDebug
+};
+if(SR.debug) SR.debug.fit = fitDebug;
 
 })();

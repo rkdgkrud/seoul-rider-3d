@@ -605,6 +605,7 @@ function buildDeptFloor(fk){
     // 👀 살펴보기 / 👕 입어보기 인터랙션
     meta.spots.push({x:0, z:0.75, r:1.5, label:'👀 살펴보기', action:'look'});
     meta.spots.push({x:2.5, z:3.6, r:1.35, label:'👕 입어보기', action:'tryon'});
+    meta.spots.push({x:-2.6, z:4.2, r:1.5, label:'👗 피팅룸', action:'fitting'});   // v42 — 실시간 3D 라이브 피팅룸
     meta.dock = {kind:'clothes', floor:fk};
   }
   else if(kind === 'lobby'){
@@ -664,6 +665,7 @@ function buildDeptFloor(fk){
     boutiqueWindow(sc, 10.42, -0.1, -Math.PI/2, 'VELVET', 0x4b1d6e, 0x7b2ff7, [{t:'bag', c:0x4b1d6e}, {t:'jewel', c:0xb197fc}, {t:'perfume', c:0xb197fc}]);
     boutiqueWindow(sc, 10.42, 4.0, -Math.PI/2, 'AURUM', 0xd4af37, 0x101114, [{t:'watch', c:0xd4af37}, {t:'bag', c:0xd4af37}, {t:'jewel', c:0xffd166}]);
     meta.spots.push({x:0, z:0.82, r:1.55, label:'👀 로비 구경', action:'look'});
+    meta.spots.push({x:0, z:5.0, r:1.7, label:'👗 피팅룸', action:'fitting'});   // v42 — 1F 입구 피팅룸 (실시간 3D 라이브 피팅룸)
     plant(sc, -9.8, 5.8, 1.2); plant(sc, 9.8, 5.8, 1.2);
     meta.dock = {kind:'lobby'};
   }
