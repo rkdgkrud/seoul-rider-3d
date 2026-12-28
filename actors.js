@@ -1463,4 +1463,162 @@ SR.Avatar = (function(){
     onChange:onChange, notify:notify, makeSprite:makeSprite, applySprite:applySprite, refreshSprite:refreshSprite };
 })();
 
+/* ============================================================
+   v41 — 진짜 3D PBR GLB 아바타 (TRELLIS.2 경량 여/남 2종 · MIT · 출처 표기 불필요)
+   · GLTFLoader(r147) 로 성별별 GLB 1회 비동기 로드 + 캐시 → 인스턴스는 root.clone(true)
+     (지오메트리·재질·텍스처 공유 → 아바타 1명당 드로우콜 1 · 텍스처 1)
+   · GLB 좌표: Y-up · 정면 +Z · 발바닥 y=0 · 키 1.70m (인스턴스별 h 로 스케일)
+   · 대기/실패 시 호스트가 2.5D 스프라이트(SR.Avatar)로 안전 폴백 · 준비되면 3D 표시
+   ============================================================ */
+SR.Avatar3D = (function(){
+  const FILES = { f:'assets/models/female_opt.glb', m:'assets/models/male_opt.glb' };
+  const MODEL_H = 1.70;
+  const models = {
+    f:{ state:'idle', root:null, cbs:[], err:'' },
+    m:{ state:'idle', root:null, cbs:[], err:'' }
+  };
+  const instances = [];
+  let loader = null;
+  let triCount = { f:0, m:0 };
+  function getLoader(){
+    if(loader) return loader;
+    if(!(window.THREE && THREE.GLTFLoader)) return null;
+    try{ loader = new THREE.GLTFLoader(); }catch(e){ loader = null; }
+    return loader;
+  }
+  function failModel(g, err){
+    const m = models[g];
+    m.state = 'failed'; m.err = err || 'load'; m.cbs = [];
+    for(let i=0;i<instances.length;i++){ const it = instances[i]; if(it.g === g && !it.mesh) it.failed = true; }
+  }
+  function countTris(root){
+    let n = 0;
+    try{ root.traverse(function(o){ if(o.isMesh && o.geometry){ const g = o.geometry; n += g.index ? Math.floor(g.index.count / 3) : Math.floor((g.attributes.position ? g.attributes.position.count : 0) / 3); } }); }catch(e){}
+    return n;
+  }
+  function loadModel(g, cb){
+    g = (g === 'f') ? 'f' : 'm';
+    const m = models[g];
+    if(m.state === 'ready'){ if(cb) cb(m.root); return; }
+    if(m.state === 'failed') return;
+    if(cb) m.cbs.push(cb);
+    if(m.state === 'loading') return;
+    const L = getLoader();
+    if(!L){ failModel(g, 'no-loader'); return; }
+    m.state = 'loading';
+    try{
+      L.load(FILES[g], function(gltf){
+        const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
+        if(!root){ failModel(g, 'empty'); return; }
+        root.traverse(function(o){
+          if(!o.isMesh) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for(let i=0;i<mats.length;i++){
+            const mt = mats[i]; if(!mt) continue;
+            mt.metalness = 0; mt.roughness = 0.85; mt.side = THREE.FrontSide;   // PBR 와인빛 색감 유지 · 단면 메시 정면 렌더
+            if(mt.map){ mt.map.encoding = THREE.sRGBEncoding; mt.map.anisotropy = 1; }
+            mt.needsUpdate = true;
+          }
+          o.frustumCulled = true;
+        });
+        m.state = 'ready'; m.root = root; m.err = ''; triCount[g] = countTris(root);
+        const cbs = m.cbs; m.cbs = [];
+        for(let i=0;i<cbs.length;i++){ try{ cbs[i](root); }catch(e){} }
+      }, undefined, function(){ failModel(g, 'load'); });
+    }catch(e){ failModel(g, 'throw'); }
+  }
+  function preload(){ loadModel('f'); loadModel('m'); }
+  function modelReady(g){ g = (g === 'f') ? 'f' : 'm'; return models[g].state === 'ready'; }
+  /* 인스턴스 — host(THREE.Object3D) 자식 Group. opts:{ g, h, x, y, z, ry, sprite, onReady } */
+  function make(host, opts){
+    const o = opts || {};
+    const group = new THREE.Group();
+    group.name = 'avatar3d';
+    group.visible = false;
+    const inst = {
+      isAvatar3D:true, host:host, group:group, g:(o.g === 'f' ? 'f' : 'm'), h:(Number(o.h) || 1.74),
+      x:Number(o.x) || 0, y:Number(o.y) || 0, z:Number(o.z) || 0, ry:Number(o.ry) || 0,
+      bobY:0, rotX:0, rotZ:0, ready:false, failed:false, mesh:null,
+      sprite:o.sprite || null, visibleWant:false, onReady:o.onReady || null
+    };
+    group.position.set(inst.x, inst.y, inst.z);
+    group.rotation.y = inst.ry;
+    host.add(group);
+    instances.push(inst);
+    build(inst);
+    return inst;
+  }
+  function build(inst){
+    const g = inst.g, m = models[g];
+    if(m.state === 'failed'){ inst.failed = true; return; }
+    if(m.state === 'ready'){ mount(inst, m.root); return; }
+    if(m.state === 'idle') loadModel(g);
+    m.cbs.push(function(root){ if(inst.g === g && !inst.mesh) mount(inst, root); });
+  }
+  function mount(inst, root){
+    if(inst.mesh){ try{ inst.group.remove(inst.mesh); }catch(e){} inst.mesh = null; }
+    let c = null;
+    try{ c = (window.THREE.SkeletonUtils && THREE.SkeletonUtils.clone) ? THREE.SkeletonUtils.clone(root) : root.clone(true); }catch(e){ c = null; }
+    if(!c){ inst.failed = true; return; }
+    c.scale.setScalar(inst.h / MODEL_H);
+    c.position.set(0, 0, 0);
+    inst.mesh = c;
+    inst.group.add(c);
+    inst.ready = true; inst.failed = false;
+    applyPose(inst);
+    inst.group.visible = !!inst.visibleWant;
+    if(inst.sprite){ try{ inst.sprite.visible = false; }catch(e){} }   // 3D 준비 완료 → 2.5D 빌보드 숨김
+    if(typeof inst.onReady === 'function'){ try{ inst.onReady(inst); }catch(e){} }
+  }
+  function setGender(inst, g){
+    if(!inst) return;
+    g = (g === 'f') ? 'f' : 'm';
+    if(inst.g === g) return;
+    inst.g = g; inst.failed = false;
+    if(inst.mesh){ try{ inst.group.remove(inst.mesh); }catch(e){} inst.mesh = null; }
+    inst.ready = false; inst.group.visible = false;
+    build(inst);
+  }
+  function setParams(inst, o){
+    if(!inst || !o) return;
+    if(o.g) setGender(inst, o.g);
+    if(o.h != null) inst.h = Number(o.h) || inst.h;
+    if(o.x != null) inst.x = Number(o.x) || 0;
+    if(o.y != null) inst.y = Number(o.y) || 0;
+    if(o.z != null) inst.z = Number(o.z) || 0;
+    if(o.ry != null) inst.ry = Number(o.ry) || 0;
+    if(inst.mesh) inst.mesh.scale.setScalar(inst.h / MODEL_H);
+    applyPose(inst);
+  }
+  function setVisible(inst, v){
+    if(!inst) return;
+    inst.visibleWant = !!v;
+    inst.group.visible = !!v && inst.ready;
+  }
+  function applyPose(inst){
+    inst.group.position.set(inst.x, inst.y + (inst.bobY || 0), inst.z);
+    inst.group.rotation.set(inst.rotX || 0, inst.ry || 0, inst.rotZ || 0);
+  }
+  function pose(inst, o){
+    if(!inst || !o) return;
+    if(o.bobY != null) inst.bobY = o.bobY;
+    if(o.rotX != null) inst.rotX = o.rotX;
+    if(o.rotZ != null) inst.rotZ = o.rotZ;
+    applyPose(inst);
+  }
+  function dispose(inst){
+    if(!inst) return;
+    try{ if(inst.group.parent) inst.group.parent.remove(inst.group); }catch(e){}
+    const i = instances.indexOf(inst); if(i >= 0) instances.splice(i, 1);
+    inst.mesh = null; inst.ready = false; inst.dead = true;
+  }
+  function status(){
+    const md = (g)=>({ state:models[g].state, err:models[g].err, tris:triCount[g] });
+    return { files:FILES, modelH:MODEL_H, f:md('f'), m:md('m'),
+      instances: instances.map(function(i){ return { g:i.g, h:i.h, ready:i.ready, failed:i.failed, visible:!!i.group.visible, want:!!i.visibleWant, hasMesh:!!i.mesh }; }) };
+  }
+  return { FILES:FILES, MODEL_H:MODEL_H, preload:preload, loadModel:loadModel, modelReady:modelReady,
+    make:make, setGender:setGender, setParams:setParams, setVisible:setVisible, pose:pose, dispose:dispose, status:status };
+})();
+
 })();

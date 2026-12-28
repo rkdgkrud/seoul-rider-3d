@@ -2523,6 +2523,7 @@ const LB = {
 const LB_TABLES = [[-2.1,-0.9],[-0.7,-0.35],[0.75,-0.95],[1.95,0.35]];
 const LB_PENDANTS = [[-1.4,-2.2],[-2.1,-0.9],[0.75,-0.95],[1.95,0.35]];
 const LB_AV_H = 1.42;   // v31 P4 — 와인바 라운지 아바타 보이는 키(발끝 y=0 정렬)
+const LB_AV3_H = 1.42;  // v41 — 3D GLB 아바타 보이는 키 (2.5D 빗보드와 동일 스케일)
 function myGender(){ return st.profile && st.profile.gender === 'f' ? 'f' : 'm'; }
 function lbBoxHit(x, z){
   const r = LBCFG.radius || 0.27;
@@ -2929,7 +2930,11 @@ function lbApplyAvatar(ent){
     ent.avatarSprite = null;
   }
   const meshes = ent.root.children.filter(c=> c.isMesh);
-  if(!url){ meshes.forEach(c=>{ c.visible = true; }); ent.avUrl = ''; ent.labelY = 2.02; return; }
+  if(!url){
+    meshes.forEach(c=>{ c.visible = true; }); ent.avUrl = ''; ent.labelY = 2.02;
+    if(ent.avatar3d && window.SR && SR.Avatar3D) SR.Avatar3D.setVisible(ent.avatar3d, false);
+    return;
+  }
   meshes.forEach(c=>{ c.visible = false; });
   const it = avItemByUrl(url);
   const g = it ? (it.g === 'm' ? 'm' : 'f') : (/female_/i.test(url) ? 'f' : /male_/i.test(url) ? 'm' : (ent.g === 'f' ? 'f' : 'm'));
@@ -2938,6 +2943,18 @@ function lbApplyAvatar(ent){
   const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, 0); sp.renderOrder = 2;
   ent.root.add(sp); ent.avatarSprite = sp; ent.avUrl = url; ent.labelY = dm.top + 0.14;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
+  /* v41 — 진짜 3D GLB 아바타(성별 여/남)를 root 자식으로 배치 · 준비되면 2D 스프라이트 숨김(대기·실패 시 폴백) */
+  if(window.SR && SR.Avatar3D){
+    if(!ent.avatar3d){
+      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:LB_AV3_H, x:0, y:0, z:0, sprite:sp });
+      ent.avatar3d.isLounge = true;
+    } else {
+      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:LB_AV3_H, x:0, y:0, z:0 });
+    }
+    ent.avatar3d.sprite = sp;
+    SR.Avatar3D.setVisible(ent.avatar3d, true);
+    if(ent.avatar3d.ready){ try{ sp.visible = false; }catch(e){} }
+  }
 }
 /* v31 P4 — uid의 아바타 id(아이템)를 지정 → 빌보드 스프라이트 즉시 교체 */
 function lbSetAvatarId(uid, id){
@@ -2962,7 +2979,7 @@ function lbSetChar(ent, look, gender){
   if(!ent) return;
   const sig = 'lb|' + charSig(look, gender);
   if(ent.root && ent.sig === sig){ if(!ent.avatarSprite && LB.avatars[ent.uid]) lbApplyAvatar(ent); return; }
-  if(ent.root){ try{ LB.scene.remove(ent.root); }catch(e){} lbDispose(ent.root); }
+  if(ent.root){ try{ LB.scene.remove(ent.root); }catch(e){} if(ent.avatar3d && window.SR && SR.Avatar3D){ try{ SR.Avatar3D.dispose(ent.avatar3d); }catch(e){} ent.avatar3d = null; } lbDispose(ent.root); }
   ent.root = lbBakeChar(look, gender);
   ent.sig = sig;
   ent.root.position.set(ent.x || 0, 0, ent.z || 0);
@@ -3047,8 +3064,9 @@ function lbSyncRoster(){
   if(!LB.built) return;
   const list = lbRoster(), meId = myUid(), ids = new Set(list.map(m=>m.uid));
   for(const [uid, r] of Array.from(LB.remotes.entries())){
+    if(r.demo) continue;   // v41 — QA·미리보기용 데모 원격 아바타는 로스터 정리에서 제외
     if(uid === meId || !ids.has(uid)){
-      if(r.root){ try{ LB.scene.remove(r.root); }catch(e){} lbDispose(r.root); }
+      if(r.root){ try{ LB.scene.remove(r.root); }catch(e){} if(r.avatar3d && window.SR && SR.Avatar3D){ try{ SR.Avatar3D.dispose(r.avatar3d); }catch(e){} r.avatar3d = null; } lbDispose(r.root); }
       if(r.labelEl && r.labelEl.parentNode) r.labelEl.parentNode.removeChild(r.labelEl);
       LB.remotes.delete(uid);
     }
@@ -3299,6 +3317,7 @@ const SC = {
   propCake:null, propBouquet:null, moodFlash:0
 };
 const SC_AV_H = 1.42;   // v31 P4 — 1:1 테이블 아바타 보이는 키(발끝 y=0 정렬)
+const SC_AV3_H = 1.42;  // v41 — 1:1 테이블 3D GLB 아바타 보이는 키
 function disposeObj(o){
   if(!o) return;
   if(o.parent) o.parent.remove(o);
@@ -3442,7 +3461,7 @@ function ensureCharRoot(ent, look, gender, x, rotY){
   if(!ent) return;
   const sig = charSig(look, gender);
   if(ent.root && ent.root.userData.__sig === sig) return;
-  if(ent.root){ try{ disposeObj(ent.root); }catch(e){} }
+  if(ent.root){ try{ if(ent.avatar3d && window.SR && SR.Avatar3D){ try{ SR.Avatar3D.dispose(ent.avatar3d); }catch(e){} ent.avatar3d = null; } disposeObj(ent.root); }catch(e){} }
   const root = mkLookChar(look, gender);
   root.position.set(x, 0, 0); root.rotation.y = rotY;
   SC.scene.add(root);
@@ -3479,6 +3498,18 @@ function scApplyAvatar(ent, id){
   const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, -0.12); sp.renderOrder = 3;
   ent.root.add(sp); ent.avatarSprite = sp; ent.avId = id; ent.avSpriteY = dm.cy;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
+  /* v41 — 1:1 테이블도 진짜 3D GLB 아바타(서로 마주 보도록 root 회전 그대로) */
+  if(window.SR && SR.Avatar3D){
+    if(!ent.avatar3d){
+      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:SC_AV3_H, x:0, y:0, z:0, sprite:sp });
+      ent.avatar3d.isTable = true;
+    } else {
+      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:SC_AV3_H, x:0, y:0, z:0 });
+    }
+    ent.avatar3d.sprite = sp;
+    SR.Avatar3D.setVisible(ent.avatar3d, true);
+    if(ent.avatar3d.ready){ try{ sp.visible = false; }catch(e){} }
+  }
 }
 function outfitOfLook(look, fallbackGender){
   return {
@@ -3619,6 +3650,12 @@ function animSeat(ent, dt, t, lookAtOther){
     sp.position.x = Math.sin(t * 0.45 + ent.ph) * 0.012;
     if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'laugh') sp.position.y += Math.abs(Math.sin(t * 15)) * 0.02;
     if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'heart') sp.scale.set(sp.scale.x * 1.0, sp.scale.y, 1);
+  }
+  /* v41 — 3D GLB 아바타 호흡·스웨이·웃을 때 톡 */
+  if(ent.avatar3d && ent.avatar3d.ready && window.SR && SR.Avatar3D){
+    let bob = br * 0.010;
+    if(ent.anim && ent.anim.t > 0 && ent.anim.kind === 'laugh') bob += Math.abs(Math.sin(t * 15)) * 0.018;
+    SR.Avatar3D.pose(ent.avatar3d, { bobY:bob, rotZ: Math.sin(t * 0.5 + ent.ph) * 0.008 });
   }
   r.torso.scale.y = r.baseTorsoY * (1 + br * 0.012);
   r.body.rotation.z = Math.sin(t * 0.5 + ent.ph) * 0.01;
@@ -4583,8 +4620,22 @@ SR.Dating = {
     wdItems: ()=>avShopItems(),
     avDims: (g, targetH)=>avSpriteDims(g === 'f' ? 'f' : 'm', targetH || LB_AV_H),
     lbAvatar: (uid)=>{ const id = uid || myUid(); const r = LB.remotes.get(id); const ent = (LB.me && LB.me.uid === id) ? LB.me : r; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { uid:id, hasSprite:!!sp, url: sp ? (LB.avatars[id] || '') : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, pos: sp ? [sp.position.x, sp.position.y, sp.position.z] : null, labelY: ent ? (ent.labelY || 0) : 0, hasMap: !!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0, avId: LB.avatarIds[id] || '' }; },
+    /* v41 — 3D GLB 아바타 상태(라운지·1:1) + QA용 데모 원격 아바타 1명 추가 */
+    av3dump: (inst)=>{ if(!inst) return null; let tris = 0; if(inst.mesh){ inst.mesh.traverse(o=>{ if(o.isMesh && o.geometry){ const gm = o.geometry; tris += gm.index ? Math.floor(gm.index.count/3) : Math.floor((gm.attributes.position ? gm.attributes.position.count : 0)/3); } }); }
+      let fwd = null, wp = null; try{ if(inst.mesh){ const q = new THREE.Quaternion(), v = new THREE.Vector3(); inst.mesh.updateWorldMatrix(true, false); inst.mesh.getWorldQuaternion(q); v.set(0,0,1).applyQuaternion(q); const l = Math.hypot(v.x, v.z) || 1; fwd = [+(v.x/l).toFixed(3), +v.y.toFixed(3), +(v.z/l).toFixed(3)]; const w = new THREE.Vector3().setFromMatrixPosition(inst.mesh.matrixWorld); wp = [+w.x.toFixed(2), +w.y.toFixed(2), +w.z.toFixed(2)]; } }catch(e){}
+      return { ready:!!inst.ready, failed:!!inst.failed, g:inst.g, h:inst.h, visible:!!inst.group.visible, want:!!inst.visibleWant, hasMesh:!!inst.mesh, spriteVisible: inst.sprite ? !!inst.sprite.visible : null, scale: inst.mesh ? [+inst.mesh.scale.x.toFixed(3), +inst.mesh.scale.y.toFixed(3), +inst.mesh.scale.z.toFixed(3)] : null, tris:tris, fwd:fwd, worldPos:wp }; },
+    lbAvatar3d: (uid)=>{ const id = uid || myUid(); const ent = (LB.me && LB.me.uid === id) ? LB.me : LB.remotes.get(id); return ent ? SR.Dating.debug.av3dump(ent.avatar3d) : null; },
+    lbDemo: (g, avId, x, z, rot, nick)=>{ if(!LB.built || !window.SR || !SR.Avatar3D) return null; g = g === 'f' ? 'f' : 'm'; const uid = 'demo-' + g;
+      let r = LB.remotes.get(uid);
+      if(!r){ r = { uid:uid, isMe:false, demo:true, root:null, sig:'', nick: nick || (g === 'f' ? '서아' : '민수'), g:g, x:Number(x)||0, z:Number(z)||0, rot:Number(rot)||0, tx:Number(x)||0, tz:Number(z)||0, trot:Number(rot)||0, moving:0, bob:0, labelEl:null, bubEl:null, bubIcoEl:null, bubTxEl:null, bubUntil:0, avatarSprite:null }; LB.remotes.set(uid, r); }
+      r.x = r.tx = Number(x) || 0; r.z = r.tz = Number(z) || 0; r.rot = r.trot = Number(rot) || 0;
+      lbSetChar(r, lbLookFor(uid, g), g);
+      lbSetAvatarId(uid, avId || avDefaultId(g));
+      return SR.Dating.debug.av3dump(r.avatar3d); },
+    lbDemoClear: ()=>{ for(const [uid, r] of Array.from(LB.remotes.entries())){ if(!r.demo) continue; if(r.root){ try{ LB.scene.remove(r.root); }catch(e){} if(r.avatar3d && window.SR && SR.Avatar3D){ try{ SR.Avatar3D.dispose(r.avatar3d); }catch(e){} r.avatar3d = null; } lbDispose(r.root); } if(r.labelEl && r.labelEl.parentNode) r.labelEl.parentNode.removeChild(r.labelEl); LB.remotes.delete(uid); } return true; },
     lbAvatars: ()=>Array.from(LB.remotes.values()).map(r=>({ uid:r.uid, avId:LB.avatarIds[r.uid] || '', hasSprite:!!r.avatarSprite, hasMap:!!(r.avatarSprite && r.avatarSprite.material && r.avatarSprite.material.map) })),
     scAvatar: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { hasSprite:!!sp, avId: ent ? ent.avId : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, hasMap:!!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0 }; },
+    scAvatar3d: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return ent ? SR.Dating.debug.av3dump(ent.avatar3d) : null; },
     avReset: ()=>{ try{ delete localStorage['sr3d.avatar']; }catch(e){} Object.assign(AV, avNorm(null)); saveAV(); },
     avGrant: (n)=>{ W.bal = Math.max(0, Math.floor(Number(n) || 0)); saveW(); updateWalletBadges(); if(st.screen === 'wardrobe') updateWardrobeDom(); return W.bal; },
     reloadP: ()=>{ loadP(); st.profile = P.profile; },
