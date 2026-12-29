@@ -1774,94 +1774,313 @@ SR.Actors.applyBikeLook = function(g, boxLv){
   }
 };
 
-/* ---------- 불로 SVJ (람보르기니 스타일 V12 슈퍼카) — 정면 +z ---------- */
+/* ============================================================
+   v58 — 슈퍼카(불로 SVJ) 실사 곡면 에어로 쿠페 — 정면 +z
+   v57까지 BoxGeometry 블록이던 슈퍼카를 v53/v54 검증 헬퍼(biExtrude·biTaper·smoothNormalsByPos)로 전면 재작성.
+   실측: 앞바퀴 (0,0.365,+1.42) r0.365 · 뒷바퀴 (0,0.385,−1.38) r0.385 (휠베이스 2.80m)
+     · 전폭 2.02m(x ±1.00) · 전장 4.75m(z −2.39~+2.36) · 루프 상단 1.205 · 루프 underside 1.145
+     · 벨트라인 0.845 · 스커트 하단 0.16 · 좌석 쿠션 상단 0.44 · 캐빈 플로어 상단 0.19
+   곡면 셸 5종: 사이드 포드 L/R(폭 0.38 · x ±0.81 · 휠 아치 컷아웃) · 프론트 클립(보닛·노즈 V) · 리어 데크 ·
+     글라스 캐노피(+엔진 커버 글라스) · 루프 패널. 에어로: 스플리터·스커트·사이드 인테이크·디퓨저+핀·
+     에어포일 리어 윙+엔드플레이트+파일런·엔진 루버·쿼드 배기·V자 LED 테일바·헤드램프 렌즈.
+   머티리얼별 1메시 병합(paint·black·glass·accent·chrome·head·tail·plate + 바퀴 4×(타이어+림)) → 메시 101→≈21.
+   ============================================================ */
+let SV_GEO = null;
+function flatExtrude(pts, depth, bevelT, bevelS, bevelO, seg){
+  const sh = new THREE.Shape();
+  sh.moveTo(pts[0][0], pts[0][1]);
+  for(let i=1;i<pts.length;i++){ const p = pts[i]; if(p.length === 4) sh.quadraticCurveTo(p[0], p[1], p[2], p[3]); else sh.lineTo(p[0], p[1]); }
+  const g = new THREE.ExtrudeGeometry(sh, {depth:depth, steps:1, curveSegments:(seg||8), bevelEnabled:true,
+    bevelThickness:bevelT, bevelSize:bevelS, bevelOffset:bevelO, bevelSegments:3});
+  g.translate(0, 0, -depth * 0.5);
+  smoothNormalsByPos(g); g.computeBoundingSphere();
+  return g;
+}
+function arcPts(cx, cy, r, a0, a1, n){
+  const out = [];
+  for(let i=0;i<=n;i++){ const a = a0 + (a1 - a0) * i / n; out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+  return out;
+}
+function superGeo(){
+  if(SV_GEO) return SV_GEO;
+  const FA = { z:1.42, y:0.365, r:0.43 }, RA = { z:-1.38, y:0.385, r:0.47 };
+  const faLo = Math.asin((0.22 - FA.y) / FA.r);          // −0.344 (아치 앞쪽)
+  const raLo = Math.asin((0.22 - RA.y) / RA.r);          // −0.359 (아치 앞쪽)
+  // ① 사이드 포드 (좌/우 공용 · 원점 대칭 압출 후 x ±0.81 배치 → x 0.62~1.00 · 휠 아치 컷아웃)
+  const podPts = [
+    [1.90, 0.22], [1.96, 0.40], [1.94, 0.62], [1.86, 0.76], [1.42, 0.875],
+    [0.90, 0.805], [-0.30, 0.800], [-0.78, 0.875], [-1.38, 0.915], [-1.95, 0.885],
+    [-2.22, 0.820], [-2.24, 0.560], [-2.20, 0.340], [-1.86, 0.240]
+  ].concat(arcPts(RA.z, RA.y, RA.r, Math.PI - raLo, raLo, 16))
+   .concat(arcPts(FA.z, FA.y, FA.r, Math.PI - faLo, faLo, 16));
+  const POD_KZ = [[-2.30,0.84],[-1.95,0.92],[-1.38,1.0],[0.0,1.0],[1.42,0.96],[1.90,0.88],[2.00,0.82]];
+  const POD_KY = [[0.20,0.62],[0.30,0.80],[0.42,0.93],[0.52,0.99],[0.62,1.0],[0.74,1.0],[0.84,0.95],[0.94,0.86]];
+  const pod = biTaper(biExtrude(podPts, 0.22, 0.08, 0.03, -0.03, 4, 4), POD_KZ, POD_KY);
+  // ② 프론트 클립 (낮은 쐐기 보닛 · V자 노즈 테이퍼)
+  const frontPts = [
+    [0.78, 0.855], [0.90, 0.878], [1.42, 0.842], [1.86, 0.722], [2.10, 0.600],
+    [2.28, 0.500], [2.32, 0.420], [2.28, 0.300], [1.86, 0.245], [0.78, 0.220]
+  ];
+  const FRONT_KZ = [[0.78,1.0],[1.42,0.95],[1.86,0.86],[2.10,0.78],[2.36,0.64]];
+  const FRONT_KY = [[0.20,0.60],[0.30,0.74],[0.42,0.88],[0.56,0.97],[0.70,1.0],[0.82,1.0],[0.92,0.95]];
+  const front = biTaper(biExtrude(frontPts, 1.30, 0.14, 0.06, -0.06, 5, 8), FRONT_KZ, FRONT_KY);
+  // ③ 리어 데크 (엔진 커버 → 테일)
+  const deckPts = [
+    [-0.50, 0.850], [-0.95, 0.905], [-1.38, 0.925], [-1.95, 0.900], [-2.20, 0.845],
+    [-2.26, 0.710], [-2.26, 0.620], [-2.24, 0.400], [-1.92, 0.260], [-0.50, 0.220]
+  ];
+  const DECK_KZ = [[-2.30,0.86],[-1.95,0.94],[-1.38,1.0],[-0.50,1.0]];
+  const DECK_KY = [[0.20,0.60],[0.30,0.76],[0.44,0.88],[0.60,0.97],[0.74,1.0],[0.88,1.0],[0.95,0.94]];
+  const deck = biTaper(biExtrude(deckPts, 1.24, 0.14, 0.06, -0.06, 5, 8), DECK_KZ, DECK_KY);
+  // ④ 글라스 캐노피 (윈드스크린 → 루프 → 패스트백 · y 테이퍼로 캐빈 상단이 좁아지는 곡면)
+  const canopyPts = [
+    [0.90, 0.845], [0.86, 0.885], [0.34, 1.140], [0.05, 1.185], [-0.28, 1.185],
+    [-0.62, 1.075], [-1.02, 0.925], [-1.05, 0.845], [-0.60, 0.795], [0.60, 0.795]
+  ];
+  const CAN_KZ = [[-1.10,0.86],[-0.60,0.94],[-0.20,1.0],[0.20,0.98],[0.60,0.93],[0.92,0.86]];
+  const CAN_KY = [[0.78,1.0],[0.90,0.99],[1.00,0.94],[1.10,0.86],[1.19,0.76],[1.22,0.70]];
+  const canopy = biTaper(biExtrude(canopyPts, 1.04, 0.14, 0.05, -0.05, 5, 8), CAN_KZ, CAN_KY);
+  // ⑤ 루프 패널 (페인트 · underside 1.145 — 머리 정점 1.103 위 · 상단 1.205)
+  const roofPts = [
+    [0.34, 1.105], [0.32, 1.165], [0.05, 1.205], [-0.30, 1.205], [-0.58, 1.125],
+    [-0.60, 1.075], [-0.30, 1.145], [0.20, 1.145]
+  ];
+  const ROOF_KZ = [[-0.64,0.84],[-0.30,0.96],[0.05,1.0],[0.36,0.86]];
+  const ROOF_KY = [[1.06,1.0],[1.15,0.96],[1.21,0.86]];
+  const roof = biTaper(biExtrude(roofPts, 0.76, 0.035, 0.016, -0.016, 3, 6), ROOF_KZ, ROOF_KY);
+  // ⑥ 에어포일 리어 윙 + 트레일링 액센트 + 엔드플레이트 + 파일런
+  const wingPts = [[-1.88,1.215], [-2.10,1.295,-2.36,1.345], [-2.39,1.315], [-2.16,1.250,-1.88,1.175]];
+  const wing = biExtrude(wingPts, 1.66, 0.04, 0.012, -0.012, 3, 10);
+  const wingAccPts = [[-2.14,1.318], [-2.36,1.362], [-2.385,1.336], [-2.16,1.290]];
+  const wingAcc = biExtrude(wingAccPts, 1.60, 0.012, 0.006, -0.006, 2, 6);
+  const wEndPts = [[-1.84,1.13], [-2.36,1.145], [-2.42,1.37], [-1.86,1.33]];
+  const wingEnd = biExtrude(wEndPts, 0.03, 0.012, 0.006, -0.006, 2, 4);
+  const pylonPts = [[-1.70,0.895], [-1.85,0.915], [-2.00,1.215], [-1.89,1.225]];
+  const pylon = biExtrude(pylonPts, 0.05, 0.018, 0.008, -0.008, 2, 4);
+  // ⑦ 프론트 스플리터 · 사이드 스커트 · 사이드 인테이크 · 디퓨저 + 핀
+  const splitPts = [[1.86,0.245], [2.20,0.275], [2.36,0.300], [2.38,0.255], [2.30,0.215], [1.86,0.200]];
+  const SPL_KZ = [[1.86,0.95],[2.10,0.86],[2.40,0.70]];
+  const splitter = biTaper(biExtrude(splitPts, 1.50, 0.05, 0.02, -0.02, 3, 4), SPL_KZ, null);
+  const skirtPts = [[0.99,0.285], [0.99,0.165], [-0.95,0.165], [-0.95,0.285]];
+  const skirt = biExtrude(skirtPts, 0.10, 0.025, 0.012, -0.012, 2, 4);
+  const intakePts = [[-0.20,0.74], [-0.60,0.77], [-0.90,0.58], [-0.64,0.44], [-0.24,0.50]];
+  const intake = biExtrude(intakePts, 0.030, 0.014, 0.007, -0.007, 2, 6);
+  const intakeAccPts = [[-0.38,0.67], [-0.60,0.70], [-0.80,0.58], [-0.60,0.51], [-0.40,0.55]];
+  const intakeAcc = biExtrude(intakeAccPts, 0.025, 0.008, 0.004, -0.004, 2, 6);
+  const stripePts = [[0.86,0.555], [0.86,0.520], [-0.88,0.520], [-0.88,0.555]];
+  const stripe = biExtrude(stripePts, 0.02, 0.008, 0.004, -0.004, 2, 4);
+  const diffPts = [[-1.90,0.36], [-2.20,0.42], [-2.26,0.30], [-2.22,0.17], [-1.88,0.17]];
+  const DIFF_KY = [[0.15,0.70],[0.30,0.90],[0.46,1.0]];
+  const diffuser = biTaper(biExtrude(diffPts, 1.38, 0.05, 0.02, -0.02, 3, 4), null, DIFF_KY);
+  const finPts = [[-1.92,0.17], [-2.24,0.20], [-2.24,0.40], [-1.92,0.36]];
+  const fin = biExtrude(finPts, 0.025, 0.008, 0.005, -0.005, 2, 4);
+  // ⑧ 엔진 커버 글라스 · 번호판 그릴 · V자 테일바 · 헤드램프 렌즈
+  const engGlassPts = [[-0.60,0.905], [-1.08,0.932], [-1.08,0.900], [-0.60,0.875]];
+  const engGlass = biExtrude(engGlassPts, 0.52, 0.02, 0.012, -0.012, 2, 4);
+  const grille = flatExtrude([[-0.60,0.74],[0.60,0.74],[0.60,0.42],[-0.60,0.42]], 0.03, 0.01, 0.008, -0.008, 4);
+  const tailR = flatExtrude([[0.90,0.818],[0.90,0.778],[0.10,0.756],[0.10,0.796]], 0.05, 0.012, 0.006, -0.006, 4);
+  const tailL = flatExtrude([[-0.90,0.818],[-0.10,0.796],[-0.10,0.756],[-0.90,0.778]], 0.05, 0.012, 0.006, -0.006, 4);
+  const lensPts = [[1.42,0.885], [1.88,0.760], [1.93,0.700], [1.90,0.655], [1.84,0.700], [1.40,0.830]];
+  const lens = biExtrude(lensPts, 0.26, 0.02, 0.012, -0.012, 2, 6);
+  // A필러 · C필러 (블랙 블레이드 — 캐노피 유리 가장자리 프레임)
+  const aPilPts = [[0.86,0.86], [0.34,1.145], [0.30,1.165], [0.82,0.895]];
+  const aPillar = biExtrude(aPilPts, 0.05, 0.015, 0.008, -0.008, 2, 4);
+  const cPilPts = [[-0.30,1.16], [-1.02,0.93], [-1.05,0.86], [-0.28,1.10]];
+  const cPillar = biExtrude(cPilPts, 0.05, 0.015, 0.008, -0.008, 2, 4);
+  SV_GEO = { pod:pod, front:front, deck:deck, canopy:canopy, roof:roof, wing:wing, wingAcc:wingAcc, wingEnd:wingEnd,
+    pylon:pylon, splitter:splitter, skirt:skirt, intake:intake, intakeAcc:intakeAcc, stripe:stripe, diffuser:diffuser,
+    fin:fin, engGlass:engGlass, grille:grille, tailR:tailR, tailL:tailL, lens:lens, aPillar:aPillar, cPillar:cPillar };
+  return SV_GEO;
+}
+
+/* ---------- 불로 SVJ (람보르기니 스타일 V12 슈퍼카) — 정면 +z · v58 실사 곡면 에어로 쿠페 ---------- */
 SR.Actors.buildSupercar = function(color, accent){
   color = color || 0xa8e619; accent = accent || 0xd8ff3c;
   const g = new THREE.Group(); g.rotation.order = 'YXZ';
-  const paint = new THREE.MeshStandardMaterial({color:color, roughness:0.3, metalness:0.4});
-  const blackMat = new THREE.MeshStandardMaterial({color:0x0c0d12, roughness:0.45, metalness:0.45});
-  const glassMat = new THREE.MeshStandardMaterial({color:0x0a1220, roughness:0.08, metalness:0.85, transparent:true, opacity:0.62});
+  const paint = new THREE.MeshStandardMaterial({color:color, roughness:0.28, metalness:0.55, envMapIntensity:1.15});
+  const blackMat = new THREE.MeshStandardMaterial({color:0x0c0d12, roughness:0.45, metalness:0.45, envMapIntensity:0.9});
+  const glassMat = new THREE.MeshStandardMaterial({color:0x16273c, roughness:0.06, metalness:0.40, transparent:true, opacity:0.34, depthWrite:false, side:THREE.DoubleSide, envMapIntensity:1.3});
   const accentMat = new THREE.MeshBasicMaterial({color:accent, fog:false});
-  const tireMat = SR.mat(0x090a0e);
-  const chromeMat = SR.matStd(0xd8dde8, 0.32, 0.6);
+  const alloyMat = new THREE.MeshStandardMaterial({color:0x2a2e3a, roughness:0.30, metalness:0.86, envMapIntensity:1.1});
+  const chromeMat = new THREE.MeshStandardMaterial({color:0xcfd4e0, roughness:0.18, metalness:0.9, envMapIntensity:1.2});
+  const tireMat = SR.mat(0x0a0b10);
+  const headMat = new THREE.MeshBasicMaterial({color:0xf2fbff, fog:false});
+  const tailMat = new THREE.MeshBasicMaterial({color:0xff2d4a, fog:false, toneMapped:false});
+  const GV = superGeo();
+  const SPH = G.sphere, SPL = G.sphereLo, UBOX = G.box, UCYL = G.cyl, UPLANE = G.plane;
+  const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _up = new THREE.Vector3(0,1,0);
+  const push = (list, geo, px,py,pz, sx,sy,sz, rx,ry,rz)=>{
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx||0, ry||0, rz||0, 'XYZ'));
+    list.push({geo:geo, m:new THREE.Matrix4().compose(new THREE.Vector3(px||0,py||0,pz||0), q, new THREE.Vector3(sx==null?1:sx, sy==null?1:sy, sz==null?1:sz))});
+  };
+  const strut = (list, a, b, r, geo)=>{
+    _v1.set(a[0],a[1],a[2]); _v2.set(b[0],b[1],b[2]);
+    const len = _v1.distanceTo(_v2);
+    const q = new THREE.Quaternion().setFromUnitVectors(_up, _v2.clone().sub(_v1).normalize());
+    list.push({geo:geo || UCYL, m:new THREE.Matrix4().compose(_v1.clone().add(_v2).multiplyScalar(0.5), q, new THREE.Vector3(r, len, r))});
+  };
+  const mergeParts = (list)=>{
+    const pos=[], nor=[], uv=[];
+    for(let i=0;i<list.length;i++){
+      const it = list[i], src = it.geo;
+      const gg = src.index ? src.toNonIndexed() : src.clone();
+      gg.applyMatrix4(it.m);
+      const p = gg.attributes.position.array;
+      for(let k=0;k<p.length;k++) pos.push(p[k]);
+      const n = gg.attributes.normal ? gg.attributes.normal.array : null;
+      if(n) for(let k=0;k<n.length;k++) nor.push(n[k]); else for(let k=0;k<p.length;k++) nor.push(0);
+      const u = gg.attributes.uv ? gg.attributes.uv.array : null;
+      const vc = p.length / 3;
+      if(u) for(let k=0;k<u.length;k++) uv.push(u[k]); else for(let k=0;k<vc*2;k++) uv.push(0);
+      gg.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    out.computeBoundingSphere();
+    return out;
+  };
+  const mkMerged = (list, mat, parent)=>{ const m = new THREE.Mesh(mergeParts(list), mat); m.frustumCulled = false; parent.add(m); return m; };
+
+  // ---------- 바퀴 (광폭 토러스 타이어 + 10스포크 알로이 림 + 브레이크 디스크) ----------
   const wheels = [];
-  const mkTire = (x, z)=>{
-    const pivot = new THREE.Group(); pivot.position.set(x, 0.37, z);
-    const tire = new THREE.Mesh(G.cyl, tireMat); tire.scale.set(0.37, 0.32, 0.37); tire.rotation.z = Math.PI/2; pivot.add(tire);
-    const rim = new THREE.Mesh(G.cyl, chromeMat); rim.scale.set(0.25, 0.34, 0.25); rim.rotation.z = Math.PI/2; pivot.add(rim);
-    const spoke = new THREE.Mesh(G.box, blackMat); spoke.scale.set(0.07, 0.35, 0.5); pivot.add(spoke);
+  const TIRE_F = new THREE.TorusGeometry(0.265, 0.10, 12, 30).rotateY(Math.PI/2);   // 외경 0.365 · 폭 0.29
+  const TIRE_R = new THREE.TorusGeometry(0.275, 0.11, 12, 30).rotateY(Math.PI/2);   // 외경 0.385 · 폭 0.35
+  const mkTire = (lx, ly, lz, isRear)=>{
+    const sxOut = lx > 0 ? 1 : -1;
+    const pivot = new THREE.Group(); pivot.position.set(lx, ly, lz);
+    const tire = new THREE.Mesh(isRear ? TIRE_R : TIRE_F, tireMat);
+    tire.scale.set(isRear ? 1.60 : 1.45, 1, 1); pivot.add(tire);
+    const rl = [];
+    const rimR = isRear ? 0.255 : 0.245, rimW = isRear ? 0.24 : 0.20;
+    push(rl, UCYL, 0, 0, 0, rimR, rimW, rimR, 0, 0, Math.PI/2);                              // 림 배럴
+    push(rl, UCYL, sxOut*(rimW*0.5 + 0.012), 0, 0, 0.062, 0.030, 0.062, 0, 0, Math.PI/2);     // 허브 캡 (외측)
+    for(let k=0;k<5;k++) push(rl, UBOX, sxOut*(rimW*0.5 - 0.012), 0, 0, 0.030, rimR*2 - 0.055, 0.042, k*Math.PI/5, 0, 0);  // 5스포크×2 = 10스포크
+    push(rl, UCYL, sxOut*(rimW*0.5 - 0.030), 0, 0, rimR - 0.070, 0.016, rimR - 0.070, 0, 0, Math.PI/2);  // 브레이크 디스크
+    const rim = new THREE.Mesh(mergeParts(rl), alloyMat); pivot.add(rim);
     g.add(pivot); wheels.push(pivot); return pivot;
   };
-  mkTire(-0.86, 1.42); mkTire(0.86, 1.42); mkTire(-0.9, -1.38); mkTire(0.9, -1.38);
-  // 쐐기형 차체 (낮고 넓게)
-  const chassis = new THREE.Mesh(G.box, paint); chassis.scale.set(1.96, 0.36, 4.5); chassis.position.set(0, 0.50, 0); g.add(chassis);
-  const noseWedge = new THREE.Mesh(G.box, paint); noseWedge.scale.set(1.86, 0.16, 1.7); noseWedge.position.set(0, 0.70, 1.52); noseWedge.rotation.x = 0.16; g.add(noseWedge);
-  const noseTip = new THREE.Mesh(G.box, paint); noseTip.scale.set(1.7, 0.1, 0.7); noseTip.position.set(0, 0.54, 2.28); g.add(noseTip);
-  const splitter = new THREE.Mesh(G.box, blackMat); splitter.scale.set(1.96, 0.07, 0.5); splitter.position.set(0, 0.26, 2.22); g.add(splitter);
-  // 캐빈 (유리 캐노피 · 앞으로 눕힌 윈드스크린)
-  const cabin = new THREE.Mesh(G.box, glassMat); cabin.scale.set(1.42, 0.44, 1.55); cabin.position.set(0, 0.92, 0.12); g.add(cabin);
-  const windshield = new THREE.Mesh(G.box, glassMat); windshield.scale.set(1.48, 0.06, 1.05); windshield.position.set(0, 0.98, 0.86); windshield.rotation.x = -0.62; g.add(windshield);
-  const roof = new THREE.Mesh(G.box, paint); roof.scale.set(1.34, 0.07, 0.86); roof.position.set(0, 1.15, -0.18); g.add(roof);
-  for(const s of [-1, 1]){
-    const pillar = new THREE.Mesh(G.box, paint); pillar.scale.set(0.08, 0.06, 1.0); pillar.position.set(s*0.70, 1.06, 0.42); pillar.rotation.x = -0.52; g.add(pillar);
-    // 사이드 인테이크 & 스커트
-    const intake = new THREE.Mesh(G.box, blackMat); intake.scale.set(0.16, 0.42, 1.1); intake.position.set(s*0.98, 0.72, -0.72); intake.rotation.z = s*0.1; g.add(intake);
-    const skirt = new THREE.Mesh(G.box, blackMat); skirt.scale.set(0.12, 0.14, 2.1); skirt.position.set(s*1.0, 0.26, 0.02); g.add(skirt);
-    const stripe = new THREE.Mesh(G.box, accentMat); stripe.scale.set(0.03, 0.07, 2.9); stripe.position.set(s*0.985, 0.62, 0.2); g.add(stripe);
-    // 시저스 도어 라인 힌트 (위로 열리는 문) + 도어 컷
-    const door = new THREE.Mesh(G.box, paint); door.scale.set(0.05, 0.52, 1.22); door.position.set(s*1.0, 0.86, 0.22); door.rotation.z = -s*0.26; g.add(door);
-    const doorLine = new THREE.Mesh(G.box, blackMat); doorLine.scale.set(0.06, 0.04, 1.26); doorLine.position.set(s*1.0, 0.60, 0.22); g.add(doorLine);
-    // 스포일러 엔드플레이트
-    const wingEnd = new THREE.Mesh(G.box, blackMat); wingEnd.scale.set(0.07, 0.34, 0.62); wingEnd.position.set(s*0.98, 1.32, -1.96); g.add(wingEnd);
-    // 헤드라이트 (Y자형 LED)
-    const hl = new THREE.Mesh(G.box, new THREE.MeshBasicMaterial({color:0xf2fbff, fog:false})); hl.scale.set(0.42, 0.06, 0.06); hl.position.set(s*0.66, 0.66, 2.28); hl.rotation.y = -s*0.22; g.add(hl);
-    const hl2 = new THREE.Mesh(G.box, new THREE.MeshBasicMaterial({color:0xf2fbff, fog:false})); hl2.scale.set(0.1, 0.16, 0.06); hl2.position.set(s*0.80, 0.62, 2.2); g.add(hl2);
-    const gl = SR.glowSprite(T.glow('#eaf8ff'), 0xeaf8ff, 1.0, 0.8); gl.position.set(s*0.68, 0.66, 2.34); g.add(gl);
+  mkTire(-0.85, 0.365, 1.42, false); mkTire(0.85, 0.365, 1.42, false);
+  mkTire(-0.845, 0.385, -1.38, true); mkTire(0.845, 0.385, -1.38, true);
+
+  // ---------- 차체 (머티리얼별 병합) ----------
+  const paints = [], blacks = [], glasses = [], accents = [], chromes = [], heads = [], tails = [];
+  for(const sx of [-1,1]) push(paints, GV.pod, sx*0.81, 0, 0);
+  push(paints, GV.front, 0, 0, 0);
+  push(paints, GV.deck, 0, 0, 0);
+  push(paints, GV.roof, 0, 0, 0);
+  // 사이드 미러 (스탠드 + 곡면 하우징)
+  for(const sx of [-1,1]){
+    strut(blacks, [sx*0.70, 0.875, 0.70], [sx*0.835, 0.925, 0.625], 0.016);
+    push(paints, SPL, sx*0.845, 0.928, 0.620, 0.125, 0.040, 0.070);
   }
-  // 대형 리어 윙
-  const wing = new THREE.Mesh(G.box, blackMat); wing.scale.set(1.98, 0.07, 0.52); wing.position.set(0, 1.32, -1.96); wing.rotation.x = -0.16; g.add(wing);
-  const wingAcc = new THREE.Mesh(G.box, accentMat); wingAcc.scale.set(1.96, 0.02, 0.14); wingAcc.position.set(0, 1.36, -2.14); wingAcc.rotation.x = -0.16; g.add(wingAcc);
-  for(const s of [-1, 1]){
-    const strut = new THREE.Mesh(G.box, blackMat); strut.scale.set(0.08, 0.42, 0.16); strut.position.set(s*0.62, 1.12, -1.9); strut.rotation.x = 0.25; g.add(strut);
+  // 에어로 파츠
+  push(blacks, GV.splitter, 0, 0, 0);
+  push(blacks, GV.diffuser, 0, 0, 0);
+  push(blacks, GV.wing, 0, 0, 0);
+  push(accents, GV.wingAcc, 0, 0, 0);
+  push(blacks, GV.grille, 0, 0, -2.24);
+  push(blacks, GV.fin, 0, 0, 0);
+  for(const sx of [-1,1]){
+    push(blacks, GV.skirt, sx*0.945, 0, 0);
+    push(blacks, GV.intake, sx*0.990, 0, 0);
+    push(accents, GV.intakeAcc, sx*1.005, 0, 0);
+    push(accents, GV.stripe, sx*1.0, 0, 0);
+    push(blacks, GV.wingEnd, sx*0.90, 0, 0);
+    push(blacks, GV.pylon, sx*0.50, 0, 0);
+    push(blacks, GV.fin, sx*0.28, 0, 0);
+    push(blacks, GV.fin, sx*0.56, 0, 0);
+    push(accents, UBOX, sx*0.815, 0.475, 1.53, 0.07, 0.16, 0.11);       // 프론트 브레이크 캘리퍼
+    push(accents, UBOX, sx*0.810, 0.495, -1.25, 0.07, 0.16, 0.11);      // 리어 브레이크 캘리퍼
+    push(heads, GV.lens, sx*0.80, 0, 0);                                // 헤드램프 렌즈
+    push(blacks, GV.aPillar, sx*0.57, 0, 0);                            // A필러 프레임
+    push(blacks, GV.cPillar, sx*0.54, 0, 0);                            // C필러 버트리스
+    push(chromes, UCYL, sx*0.20, 0.545, -2.29, 0.062, 0.24, 0.062, Math.PI/2, 0, 0);   // 쿼드 배기
+    push(chromes, UCYL, sx*0.34, 0.545, -2.29, 0.062, 0.24, 0.062, Math.PI/2, 0, 0);
   }
-  // 엔진 커버 루버 (V12)
-  const engine = new THREE.Mesh(G.box, blackMat); engine.scale.set(1.0, 0.12, 1.0); engine.position.set(0, 0.98, -1.28); engine.rotation.x = 0.1; g.add(engine);
-  for(let i=0;i<5;i++){ const lv = new THREE.Mesh(G.box, glassMat); lv.scale.set(0.86, 0.04, 0.05); lv.position.set(0, 1.05, -0.92 - i*0.17); lv.rotation.x = 0.1; g.add(lv); }
-  // 리어 디퓨저 + 테일 라이트 바
-  const diffuser = new THREE.Mesh(G.box, blackMat); diffuser.scale.set(1.9, 0.26, 0.42); diffuser.position.set(0, 0.36, -2.18); g.add(diffuser);
-  for(let i=-2;i<=2;i++){ const fin = new THREE.Mesh(G.box, blackMat); fin.scale.set(0.05, 0.3, 0.5); fin.position.set(i*0.36, 0.28, -2.22); g.add(fin); }
-  const tailMat = new THREE.MeshBasicMaterial({color:0xff2d4a, fog:false});
-  for(const s of [-1, 1]){
-    const tl = new THREE.Mesh(G.box, tailMat); tl.scale.set(0.52, 0.09, 0.05); tl.position.set(s*0.62, 0.84, -2.27); g.add(tl);
-    const tlY = new THREE.Mesh(G.box, tailMat); tlY.scale.set(0.09, 0.28, 0.05); tlY.position.set(s*0.86, 0.74, -2.26); g.add(tlY);
+  // 엔진 커버 루버 5줄
+  for(let i=0;i<5;i++) push(blacks, UBOX, 0, 0.940 - i*0.006, -1.12 - i*0.105, 0.94, 0.022, 0.075, 0.30, 0, 0);
+  // 글라스: 캐노피 + 엔진 커버 글라스
+  push(glasses, GV.canopy, 0, 0, 0);
+  push(glasses, GV.engGlass, 0, 0, 0);
+  // V자 LED 테일바
+  push(tails, GV.tailR, 0, 0, -2.252);
+  push(tails, GV.tailL, 0, 0, -2.252);
+  // 실내: 플로어·언더트레이·대시보드·콘솔·버킷시트·스티어링 휠
+  push(blacks, UBOX, 0, 0.175, 0.12, 1.28, 0.030, 1.42);               // 캐빈 플로어 (상단 0.19)
+  push(blacks, UBOX, 0, 0.178, 0.02, 1.24, 0.022, 4.30);               // 언더트레이 (0.167~0.189)
+  push(blacks, UBOX, 0, 0.780, 0.61, 1.14, 0.16, 0.22);                // 대시보드 (z 0.50~0.72 · x ±0.57)
+  push(blacks, UBOX, 0, 0.430, 0.12, 0.20, 0.14, 0.70);                // 센터 콘솔 (y 0.36~0.50)
+  for(const sx of [-1,1]){
+    push(blacks, UBOX, sx*0.36, 0.395, -0.01, 0.44, 0.09, 0.36);                      // 쿠션 (상단 0.44 · z −0.19~0.17 — 무릎/정강이 침범 0)
+    push(blacks, UBOX, sx*0.36, 0.660, -0.225, 0.44, 0.52, 0.085, -0.18, 0, 0);       // 백레스트
+    push(blacks, UBOX, sx*0.36, 0.975, -0.300, 0.24, 0.14, 0.075, -0.18, 0, 0);       // 헤드레스트
   }
-  const tailGlow = SR.glowSprite(T.glow('#ff2d4a'), 0xff2d4a, 1.4, 0.55); tailGlow.position.set(0, 0.82, -2.4); g.add(tailGlow);
+  push(blacks, new THREE.TorusGeometry(0.135, 0.020, 8, 20), -0.36, 0.800, 0.50, 1, 1, 1, 0.42, 0, 0);   // 스티어링 휠
+  strut(blacks, [-0.36, 0.79, 0.52], [-0.36, 0.74, 0.68], 0.022);        // 스티어링 컬럼
+
+  const paintMesh = mkMerged(paints, paint, g);
+  const blackMesh = mkMerged(blacks, blackMat, g);
+  const glassMesh = mkMerged(glasses, glassMat, g);
+  const accentMesh = mkMerged(accents, accentMat, g);
+  const chromeMesh = mkMerged(chromes, chromeMat, g);
+  const headMesh = mkMerged(heads, headMat, g);
+  const tailMesh = mkMerged(tails, tailMat, g);
+
+  // 번호판 (리어 그릴 중앙)
+  const plate = new THREE.Mesh(UPLANE, new THREE.MeshBasicMaterial({map:T.plate('3726', '서울'), fog:false}));
+  plate.scale.set(0.36, 0.095, 1); plate.position.set(0, 0.665, -2.262); plate.rotation.y = Math.PI; g.add(plate);
+
+  // 헤드램프 글로우 · 테일 글로우
+  for(const s of [-1,1]){ const gl = SR.glowSprite(T.glow('#eaf8ff'), 0xeaf8ff, 0.52, 0.50); gl.position.set(s*0.78, 0.74, 1.95); g.add(gl); }
+  const tailGlow = SR.glowSprite(T.glow('#ff2d4a'), 0xff2d4a, 0.90, 0.40); tailGlow.position.set(0, 0.785, -2.42); g.add(tailGlow);
+  const tailHalo = SR.glowSprite(T.glow('#ff4d66'), 0xff4d66, 1.55, 0.09); tailHalo.position.set(0, 0.785, -2.46); g.add(tailHalo);
   // 배기 불꽃 2개 (가속 시 타오름)
   const flames = [];
-  for(const s of [-1, 1]){
-    const ex = new THREE.Mesh(G.cyl, chromeMat); ex.scale.set(0.09, 0.3, 0.09); ex.rotation.x = Math.PI/2; ex.position.set(s*0.42, 0.62, -2.3); g.add(ex);
+  for(const s of [-1,1]){
     const fl = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 8), new THREE.MeshBasicMaterial({color:0xff9a3c, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, fog:false, toneMapped:false}));
-    fl.scale.set(0.12, 0.7, 0.12); fl.rotation.x = -Math.PI/2; fl.position.set(s*0.42, 0.62, -2.75); g.add(fl); flames.push(fl);
-    const gl = SR.glowSprite(T.glow('#ff8a3c'), 0xff8a3c, 0.9, 0); gl.position.set(s*0.42, 0.62, -2.7); g.add(gl); flames.push(gl);
+    fl.scale.set(0.12, 0.7, 0.12); fl.rotation.x = -Math.PI/2; fl.position.set(s*0.27, 0.545, -2.62); g.add(fl); flames.push(fl);
+    const gl = SR.glowSprite(T.glow('#ff8a3c'), 0xff8a3c, 0.9, 0); gl.position.set(s*0.27, 0.545, -2.55); g.add(gl); flames.push(gl);
   }
   // 헤드라이트 스포트 + 빔 풀
-  const spot = new THREE.SpotLight(0xe8f6ff, 3.0, 52, 0.56, 0.6, 1.4); spot.position.set(0, 0.7, 2.2);
+  const spot = new THREE.SpotLight(0xe8f6ff, 3.0, 52, 0.56, 0.6, 1.4); spot.position.set(0, 0.62, 2.10);
   const st = new THREE.Object3D(); st.position.set(0, 0.1, 18); g.add(st); spot.target = st; g.add(spot);
-  const beamPool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#e0f2ff'), color:0xe0f2ff, transparent:true, opacity:0.3, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  const beamPool = new THREE.Mesh(UPLANE, new THREE.MeshBasicMaterial({map:T.pool('#e0f2ff'), color:0xe0f2ff, transparent:true, opacity:0.3, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   beamPool.rotation.x = -Math.PI/2; beamPool.scale.set(6.5, 16, 1); beamPool.position.set(0, 0.05, 9.2); g.add(beamPool);
   // 네온 언더글로우 (라임)
-  const under = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#c6ff4d'), color:accent, transparent:true, opacity:0.6, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
+  const under = new THREE.Mesh(UPLANE, new THREE.MeshBasicMaterial({map:T.pool('#c6ff4d'), color:accent, transparent:true, opacity:0.6, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   under.rotation.x = -Math.PI/2; under.scale.set(3.4, 6.4, 1); under.position.y = 0.05; g.add(under);
-  // 운전자 (유리 너머로 얼굴·옷 보임)
-  const rk = mkRiderCore('car'); rk.rider.position.set(-0.36, 0.52, -0.02); g.add(rk.rider);
-  const shadow = contactShadow(2.5, 5.2, 0.98); g.add(shadow);
-  const refs = { g:g, bodyMat:paint, accentMat:accentMat, wheels:wheels, frontWheel:null,
-    tailMat:tailMat, tailGlow:tailGlow, flames:flames, under:under, beamPool:beamPool, spot:spot, shadow:shadow, rider:rk.refs };
+  // 숨김 박스 라이더 (호환용 — 3D 리깅 아바타가 표시 · applyRiderOutfit/applyGender refs 유지)
+  const rk = mkRiderCore('car'); rk.rider.position.set(-0.36, 0.42, -0.02); g.add(rk.rider);
+  const shadow = contactShadow(2.6, 5.2, 0.98); g.add(shadow);
+
+  // ---------- v58 QA 용 솔리드 (라이더 정점 클리핑 0 실측) ----------
+  const SOL = [];
+  const sBx = (n, x0,y0,z0, x1,y1,z1)=>SOL.push({n:n, t:'box', min:[x0,y0,z0], max:[x1,y1,z1]});
+  sBx('podL', 0.60, 0.15, -2.26, 1.03, 0.94, 1.98);
+  sBx('podR', -1.03, 0.15, -2.26, -0.60, 0.94, 1.98);
+  sBx('frontClip', -0.73, 0.20, 0.80, 0.73, 0.90, 2.36);
+  sBx('rearDeck', -0.74, 0.20, -2.28, 0.74, 0.93, -0.48);
+  sBx('roofPanel', -0.44, 1.14, -0.62, 0.44, 1.21, 0.36);
+  sBx('dash', -0.58, 0.69, 0.49, 0.58, 0.87, 0.73);
+  sBx('seatLc', -0.58, 0.35, -0.19, -0.14, 0.44, 0.17); sBx('seatLb', -0.58, 0.44, -0.40, -0.14, 1.06, -0.16);
+  sBx('seatRc', 0.14, 0.35, -0.19, 0.58, 0.44, 0.17);   sBx('seatRb', 0.14, 0.44, -0.40, 0.58, 1.06, -0.16);
+  sBx('console', -0.11, 0.30, -0.23, 0.11, 0.51, 0.47);
+  sBx('steer', -0.52, 0.64, 0.43, -0.20, 0.94, 0.58);
+  sBx('floor', -0.64, 0.15, -0.60, 0.64, 0.19, 0.82);
+  SOL.push({n:'wheelF', t:'cyl', a:[-0.72, 0.365, 1.42], b:[0.72, 0.365, 1.42], r:0.365});
+  SOL.push({n:'wheelR', t:'cyl', a:[-0.70, 0.385, -1.38], b:[0.70, 0.385, -1.38], r:0.385});
+
+  const refs = { g:g, bodyMat:paint, accentMat:accentMat, wheels:wheels, wheelR:0.375, frontWheel:null,
+    tailMat:tailMat, tailGlow:tailGlow, tailHalo:tailHalo, flames:flames, under:under, beamPool:beamPool, spot:spot, shadow:shadow, rider:rk.refs,
+    v58:true, solids:SOL, glassMesh:glassMesh, paintMesh:paintMesh, blackMesh:blackMesh,
+    dims:{ roofUnder:1.145, roofTop:1.205, glassTop:1.185, beltY:0.845, skirtBottom:0.16, floorTop:0.19, seatTop:0.44,
+           halfW:1.00, zMin:-2.39, zMax:2.36, wheelF:{x:0.85,y:0.365,z:1.42,r:0.365}, wheelR:{x:0.845,y:0.385,z:-1.38,r:0.385} } };
   g.userData.refs = refs;
   SR.Actors.applyRiderOutfit(g, SR.DATA.defaultOutfit);
   return g;
 };
-
 /* ---------- 헬리콥터 (스카이원 H1) — 정면 +z ---------- */
 SR.Actors.buildHeli = function(color, accent){
   color = color || 0x1d2436; accent = accent || 0xffd166;
