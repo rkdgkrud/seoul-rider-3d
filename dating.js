@@ -2128,7 +2128,8 @@ function showMatches(){
         h += '<div class="dt-mcard past" data-uid="' + esc(m.uid) + '">' +
              '<div class="dt-mcard-top"><span class="dt-mcard-pair">' + avThumbHtml(m.avatarId, m.gender, 'dt-mcard-av', m.nick) + '</span>' +
              '<div class="dt-mcard-nm"><b>' + esc(m.nick) + '</b><i>' + esc([m.age, m.mbti, m.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>' +
-             '<span class="dt-mcard-expired">⌛ 만료</span></div></div>';
+             '<span class="dt-mcard-expired">⌛ 만료</span></div>' +
+             '<div class="dt-mcard-btns dt-past-btns"><button class="dt-btn ghost dt-past-del" type="button" data-dt="pastDel" data-uid="' + esc(m.uid) + '" aria-label="' + esc(m.nick) + ' 지난 매칭 삭제">× 삭제</button></div></div>';
       }
       h += '</div>';
       h += '<button class="dt-btn ghost big dt-m-past-clean" type="button" data-dt="matchesPastClean">🧹 지난 매칭 ' + past.length + '개 정리</button>';
@@ -2349,6 +2350,25 @@ function cleanPastMatches(){
   matchesPastOpen = false;
   sfx('ok');
   toast('🧹 지난 매칭 ' + removed + '건 정리 완료 — 진행 중 매칭은 그대로예요', 'good', 2400);
+  if(st.open && st.screen === 'matches') showMatches();
+  return removed;
+}
+/* v70 — 지난 매칭 개별 삭제: 만료된 카드 1건만 제거(활성 매칭은 절대 보존 · 1회 확인 모달 · reload 영속) */
+function openPastDelConfirm(uid){
+  const m = expiredMatches().find(x=>x.uid === uid); if(!m) return;
+  const rest = Math.max(0, expiredMatches().length - 1);
+  openModal('<div class="dt-modal-t">🗑️ 지난 매칭 삭제</div><div class="dt-modal-body"><b>' + esc(m.nick) + '</b>님의 지난 매칭 기록 <b>1건</b>을 지울까요?<br>' + (rest > 0 ? '남은 지난 매칭 <b>' + rest + '건</b>과 ' : '') + '진행 중 매칭 <b>' + activeMatches().length + '건</b>은 그대로 남아요.</div>' +
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="pastDelYes" data-uid="' + esc(uid) + '">× 삭제</button></div>');
+}
+function removePastMatch(uid){
+  if(!uid) return 0;
+  const now = Date.now();
+  const before = (P.matches || []).length;
+  P.matches = (P.matches || []).filter(m=> !(m && m.uid === uid && m.exp <= now));   // 만료 1건만 — 활성 매칭 보호
+  saveP();
+  const removed = before - P.matches.length;
+  if(!expiredMatches().length) matchesPastOpen = false;
+  if(removed > 0){ sfx('ok'); toast('🗑️ 지난 매칭 1건 삭제 완료 — 진행 중 매칭은 그대로예요', 'good', 2200); }
   if(st.open && st.screen === 'matches') showMatches();
   return removed;
 }
@@ -5112,6 +5132,8 @@ function onClick(e){
     case 'matchesPastToggle': { matchesPastOpen = !matchesPastOpen; showMatches(); return; }
     case 'matchesPastClean': { openPastCleanConfirm(); return; }
     case 'pastCleanYes': { closeModal(); cleanPastMatches(); return; }
+    case 'pastDel': { openPastDelConfirm(el.dataset.uid); return; }
+    case 'pastDelYes': { closeModal(); removePastMatch(el.dataset.uid); return; }
     case 'exitDating': closeDating(); return;
     default: return;
   }
@@ -5450,6 +5472,7 @@ SR.Dating = {
     /* v31 P2 — 공용 지갑 · 선물 · 연장 · 관리자 미리보기 (v61 — G.gems 단일화) */
     matchesDump: ()=>({ active: activeMatches().map(m=>({uid:m.uid, nick:m.nick, exp:m.exp, left:m.exp - Date.now()})), past: expiredMatches().map(m=>({uid:m.uid, nick:m.nick, exp:m.exp})), pastOpen: matchesPastOpen, raw: (P.matches || []).length }),   // v62 QA — 활성/지난 매칭 분리 확인
     cleanPast: cleanPastMatches,   // v62 QA — 지난 매칭 안전 정리(활성 보호)
+    delPast: removePastMatch,      // v70 QA — 지난 매칭 개별 삭제(만료 1건 · 활성 보호)
     wallet: ()=>W,
     saveW: saveW,
     walletAdd: (n)=>{ const v = Number(n) || 0; const cur = v < 0 ? (wSpend(-v, 'debug_walletAdd') ? wBal() : wBal()) : wAdd(v, 'debug_walletAdd'); return cur; },

@@ -208,12 +208,14 @@ body.filming .speedo{opacity:0;}
 .pill.sm{height:34px; padding:0 12px; font-size:12px;}
 
 /* ---------- toasts ---------- */
-/* v61 — 토스트는 우측 핵심 3버튼(🗺️ 이동 289~333 · ☰ 메뉴 341~385 · 🧘 393~437) 아래 안전 밴드(448px↑)에 띄운다 → 390×844 겹침 0px · pointer-events:none 유지 */
+/* v61 — 토스트는 우측 핵심 3버튼(🗺️ 이동 289~333 · ☰ 메뉴 341~385 · 🧘 393~437) 아래 안전 밴드(448px↑)에 띄운다 → 390×844 겹침 0px · #toasts pointer-events:none 유지 */
+/* v70 — 토스트 개별 탭 닫기: pointer-events:auto 는 .toast 본문 요소에만 최소 적용(밴드·빈 영역 pointer-events:none 유지 → 우측 버튼·중앙 조이스틱 조작 방해 0) */
 #toasts{position:fixed; left:0; right:0; top:calc(var(--safe-t) + 448px); z-index:62; display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; padding:0 16px;}
 .toast{max-width:88vw; padding:9px 15px; border-radius:16px; background:rgba(8,10,24,.82); border:1px solid rgba(255,255,255,.16);
   font-size:13px; font-weight:600; text-align:center; line-height:1.45; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
-  word-break:keep-all; overflow-wrap:anywhere;
+  word-break:keep-all; overflow-wrap:anywhere; pointer-events:auto; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
   box-shadow:0 8px 24px rgba(0,0,0,.4); animation:toastIn .25s cubic-bezier(.2,.9,.3,1.15); transition:opacity .35s, transform .35s;}
+.toast:active{filter:brightness(1.15);}
 .toast.gold{border-color:rgba(255,209,102,.55); color:#fff3d0;}
 .toast.good{border-color:rgba(94,230,168,.55); color:#dcfff0;}
 .toast.warn{border-color:rgba(255,90,110,.65); color:#ffdfe4; background:rgba(40,8,16,.85);}
@@ -1542,6 +1544,25 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .jr-btn[disabled]{opacity:.36; pointer-events:none;}
 .jr-note{font-size:10px; line-height:1.45; color:var(--muted); word-break:keep-all;}
 .jr-note b{color:#ffe9b0;}
+/* ⏳ v70 구상권 회수 시 자동 상환 토글(44px↑) + 최근 상환 내역 3건(일자·금액·경로) */
+.jr-auto-row{display:flex; flex-direction:column; gap:4px; margin-top:2px;}
+.jr-auto{width:100%; min-height:44px; border-radius:12px; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; font-weight:800; color:#dfe6ff; background:rgba(120,150,255,.12); border:1px solid rgba(140,165,255,.42); transition:transform .07s;}
+.jr-auto:active{transform:scale(.97);}
+.jr-auto .jr-auto-lab{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.jr-auto-state{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; font-weight:800; letter-spacing:.03em; padding:3px 10px; border-radius:999px; color:#c9d2e8; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.22); min-width:52px; text-align:center;}
+.jr-auto.on{color:#fff3d0; background:rgba(105,219,124,.16); border-color:rgba(105,219,124,.6);}
+.jr-auto.on .jr-auto-state{color:#083b1e; background:linear-gradient(135deg,#7ef0a8,#3fd68a); border-color:transparent;}
+.jr-auto-sub{font-size:9.5px; line-height:1.4; color:var(--muted); word-break:keep-all;}
+.jr-hist{display:flex; flex-direction:column; gap:4px; margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.12);}
+.jr-hist-t{font-size:10.5px; font-weight:800; color:#cfd8ee; display:flex; align-items:baseline; gap:5px; flex-wrap:wrap;}
+.jr-hist-t small{font-size:9px; font-weight:600; color:var(--muted);}
+.jr-hist-empty{font-size:9.5px; color:var(--muted); line-height:1.4; word-break:keep-all;}
+.jr-hist-row{display:flex; align-items:center; gap:6px; font-size:10.5px; color:#dfe6ff; min-width:0;}
+.jr-hist-day{color:var(--muted); white-space:nowrap;}
+.jr-hist-amt{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12.5px; color:#fff3d0; margin-left:auto; white-space:nowrap;}
+.jr-hist-kind{font-style:normal; font-size:9px; font-weight:800; padding:2px 6px; border-radius:999px; color:#c9f7ff; background:rgba(92,225,230,.14); border:1px solid rgba(92,225,230,.5); white-space:nowrap;}
+.jr-hist-row[data-kind="auto"] .jr-hist-kind{color:#fff3d0; background:rgba(255,209,102,.15); border-color:rgba(255,209,102,.55);}
+.jr-hist-row[data-kind="recovery"] .jr-hist-kind{color:#d8ffe2; background:rgba(105,219,124,.16); border-color:rgba(105,219,124,.6);}
 .jl-var{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(92,225,230,.08); border:1px solid rgba(92,225,230,.32); font-size:10px; line-height:1.45; color:#cfe0ff; word-break:keep-all;}
 .jl-var b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.02em; white-space:nowrap;}
 .jl-defer{margin-top:2px; padding:7px 9px; border-radius:11px; background:rgba(255,209,102,.08); border:1px solid rgba(255,209,102,.34); font-size:10px; line-height:1.45; color:#ffe9b0; word-break:keep-all;}
@@ -2117,6 +2138,10 @@ body.dt-gemshop #toasts{z-index:82;}
 .dt-mcard.past{opacity:.72; border-color:rgba(255,255,255,.16); background:rgba(255,255,255,.03); padding:9px 10px;}
 .dt-mcard-expired{font-size:10.5px; font-weight:800; color:rgba(244,246,255,.7); background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.2); border-radius:999px; padding:4px 8px; white-space:nowrap;}
 .dt-m-past-clean{min-height:48px !important; font-size:13.5px !important;}
+/* v70 — 지난 매칭 개별 삭제 버튼(× 삭제 · 44px↑ · 전체 정리 버튼과 공존) */
+.dt-mcard.past .dt-past-btns{justify-content:flex-end;}
+.dt-mcard-btns .dt-btn.dt-past-del{flex:0 0 auto; min-height:44px; min-width:44px; padding:0 14px; font-size:12.5px; font-weight:800; color:#ffd0dc; background:rgba(255,90,130,.12); border-color:rgba(255,120,150,.45);}
+.dt-mcard-btns .dt-btn.dt-past-del:active{filter:brightness(1.2);}
 
 /* 💬 애프터 톡 대화방 */
 .dt-after{display:flex; flex-direction:column; height:100%; padding:calc(var(--safe-t) + 8px) 10px calc(var(--safe-b) + 8px); gap:7px;}
