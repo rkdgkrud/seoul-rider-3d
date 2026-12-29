@@ -218,6 +218,8 @@ body.filming .speedo{opacity:0;}
 .toast.good{border-color:rgba(94,230,168,.55); color:#dcfff0;}
 .toast.warn{border-color:rgba(255,90,110,.65); color:#ffdfe4; background:rgba(40,8,16,.85);}
 .toast.out{opacity:0; transform:translateY(-8px);}
+/* v62 — 토스트 동시 스택 캡: 오래된 토스트는 레이아웃에서 즉시 접히며 자연 페이드 아웃(겹침 0px 유지) → 380ms 뒤 DOM 제거 */
+.toast.capped{position:absolute; left:50%; width:88vw; transform:translate(-50%,-8px); opacity:0; height:0; min-height:0; max-height:0; padding-top:0; padding-bottom:0; margin:0; border-width:0; overflow:hidden; animation:none; pointer-events:none; transition:opacity .35s, transform .35s;}
 
 /* ---------- controls ---------- */
 #controls{position:fixed; inset:0; z-index:30; pointer-events:none;}
@@ -2107,6 +2109,14 @@ body.dt-gemshop #toasts{z-index:82;}
 .dt-mcard-btns .dt-btn{flex:1 1 0; font-size:13px; min-height:46px;}
 .dt-mcard-btns .dt-btn.ghost{flex:0 0 auto; padding:0 12px;}
 .dt-m-foot{margin-top:auto;}
+/* v62 — 지난 매칭 접기 구역 · 만료 배지 · 안전 정리 */
+.dt-m-past{display:flex; flex-direction:column; gap:8px; margin-top:4px;}
+.dt-m-past-toggle{min-height:46px; padding:0 14px; border-radius:14px; background:rgba(255,255,255,.04); border:1px dashed rgba(255,255,255,.22); color:rgba(244,246,255,.86); font-size:13px; font-weight:800; text-align:left; display:flex; align-items:center; justify-content:space-between; gap:8px;}
+.dt-m-past-toggle i{font-style:normal; font-size:11px; font-weight:700; color:var(--muted);}
+.dt-m-past-list{gap:7px;}
+.dt-mcard.past{opacity:.72; border-color:rgba(255,255,255,.16); background:rgba(255,255,255,.03); padding:9px 10px;}
+.dt-mcard-expired{font-size:10.5px; font-weight:800; color:rgba(244,246,255,.7); background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.2); border-radius:999px; padding:4px 8px; white-space:nowrap;}
+.dt-m-past-clean{min-height:48px !important; font-size:13.5px !important;}
 
 /* 💬 애프터 톡 대화방 */
 .dt-after{display:flex; flex-direction:column; height:100%; padding:calc(var(--safe-t) + 8px) 10px calc(var(--safe-b) + 8px); gap:7px;}
@@ -2146,6 +2156,7 @@ body.dt-gemshop #toasts{z-index:82;}
 .dt-mrow[disabled]{opacity:.42; pointer-events:none;}
 .dt-mrow i{font-style:normal; font-size:10.5px; font-weight:600; color:var(--muted); margin-left:4px;}
 .dt-mrow.done{border-color:rgba(94,230,168,.4);}
+.dt-mrow.shop{border-color:rgba(255,209,102,.48); background:rgba(255,209,102,.12); color:#fff3d0;}   /* v62 — 지갑 시트 안 💎 다이아 상점 열기 행 */
 /* 보상형 광고 테스트 모달 (3초 카운트다운 · 실제 광고/과금 0) */
 .dt-ad-badge{align-self:center; font-size:11px; font-weight:800; color:#04212a; background:linear-gradient(135deg,#5ce1e6,#7ee7c1); border-radius:999px; padding:4px 12px;}
 .dt-ad-ico{text-align:center; font-size:34px; line-height:1;}

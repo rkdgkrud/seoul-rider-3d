@@ -173,6 +173,8 @@ function openWalletSheet(){
   h += '<button class="dt-mrow" type="button" data-dt="walletAd"' + (left <= 0 ? ' disabled' : '') + '>📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + used + '/' + WD.adMaxPerDay + (left <= 0 ? ' · 내일 다시' : '') + '</i></button>';
   h += '<div class="dt-wallet-sub">실제 광고·과금 아님 · ' + WD.adSec + '초 카운트다운 테스트 모달 · 하루 ' + WD.adMaxPerDay + '회까지</div>';
   h += '<div class="dt-wallet-stats">🧪 테스트 로그 · 선물 ' + (ev.gift_sent || 0) + ' · 연장 ' + (ev.extend_used || 0) + ' · 광고 ' + (ev.reward_ad_test || 0) + ' · 출석 ' + (ev.daily_claim || 0) + '</div>';
+  /* v62 — 지갑 시트 안에서도 바로 메인 💎 다이아 상점으로 (부족 모달 밖에서도 막힘 0) */
+  h += '<button class="dt-mrow shop" type="button" data-dt="openGemShop" id="dtWalletShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
   openModal(h);
 }
@@ -978,7 +980,7 @@ function updateLobbyDom(){
   if(mine) mine.textContent = '내 오늘 매칭 ' + (matchingToday()) + '쌍 · 세션 ' + (P.stats.sessions || 0);
   updateMyAvatarCard();
   const mm = $('dtMyMatches');
-  if(mm){ const nm = activeMatches().length; mm.classList.toggle('hidden', !nm); mm.textContent = '💬 내 매칭 ' + nm; }
+  if(mm){ const nm = activeMatches().length, pm = expiredMatches().length; mm.classList.toggle('hidden', !(nm || pm)); mm.textContent = nm ? ('💬 내 매칭 ' + nm) : ('💬 지난 매칭 ' + pm); }
 }
 function matchingToday(){
   const rd = P.rewardDay || {};
@@ -1981,19 +1983,17 @@ function applyReward(kind){
  *  · 토픽: realtime:seoul-rider-dating-after-<pairHash> (두 사람만 join)
  *  · 성사되지 않은 사람·다른 4명은 이 토픽을 모르고 패킷 수신 0
  * ==================================================================== */
-function afterList(){
-  const now = Date.now(); let ch = false;
+/* v62 — 만료 매칭(exp <= now)도 자동 삭제하지 않고 보존 → '지난 매칭' 접기 구역에서 2단계 확인 후 안전 정리 */
+function afterAll(){
   if(!Array.isArray(P.matches)) P.matches = [];
-  const out = P.matches.filter(m=>{
-    if(!m || !m.uid || !m.id || !m.exp || m.exp <= now){ ch = true; return false; }
-    if(isBlockedUid(m.uid)){ ch = true; return false; }
-    return true;
-  });
-  if(out.length > DT.after.max){ out.splice(0, out.length - DT.after.max); ch = true; }
-  if(ch || out.length !== P.matches.length){ P.matches = out; saveP(); }
+  let out = P.matches.filter(m=> m && m.uid && m.id && m.exp && !isBlockedUid(m.uid));
+  if(out.length > DT.after.max){ out = out.slice().sort((a, b)=> (a.exp || 0) - (b.exp || 0)).slice(out.length - DT.after.max); }   // 넘치면 만료 임박·오래된 것부터 정리
+  if(out.length !== P.matches.length){ P.matches = out; saveP(); }
   return P.matches;
 }
+function afterList(){ return afterAll().filter(m=> m.exp > Date.now()); }
 function activeMatches(){ return afterList().slice().sort((a, b)=> (b.ts || 0) - (a.ts || 0)); }
+function expiredMatches(){ const now = Date.now(); return afterAll().filter(m=> m.exp <= now).sort((a, b)=> (b.ts || 0) - (a.ts || 0)); }
 function fmtLeft(exp){
   const s = Math.max(0, Math.round((exp - Date.now()) / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -2004,7 +2004,7 @@ function rememberMatch(uid, p){
   if(isBlockedUid(uid)) return null;
   const pid = pairHashOf(myUid(), uid);
   const now = Date.now();
-  const list = afterList();
+  const list = afterAll();
   let m = list.find(x=>x.uid === uid);
   const rec = {
     id: pid, uid: uid, nick: (p && p.nick) || (m && m.nick) || '라이더', gender: (p && p.gender) || (m && m.gender) || '',
@@ -2013,31 +2013,50 @@ function rememberMatch(uid, p){
     ts: now, exp: now + DT.after.ttlMs
   };
   if(m){ Object.assign(m, rec); } else { P.matches.push(rec); }
-  if(P.matches.length > DT.after.max) P.matches = P.matches.slice(-DT.after.max);
+  afterAll();                     // v62 — 넘침 정리는 만료분 우선(afterAll)
   saveP();
   return rec;
 }
 /* ---------- 내 매칭 목록 ---------- */
+let matchesPastOpen = false;   // v62 — '지난 매칭' 접기 구역 펼침 상태(로컬 UI · 저장 x)
 function showMatches(){
   st.screen = 'matches'; setWrapMode('dt-opaque');
   const list = activeMatches();
+  const past = expiredMatches();
+  if(!past.length) matchesPastOpen = false;
   let h = '<div class="dt-screen dt-matches" id="dtMatches">';
   h += '<header class="dt-matches-head"><div class="dt-lobby-title">💘 내 매칭</div><div class="dt-lobby-hbtns">' + walletBadgeHtml() + '<button class="dt-x" type="button" data-dt="exitDating" aria-label="소개팅 닫기">✕ 닫기</button></div></header>';
   h += '<div class="dt-m-sub">💖 쌍방 매칭된 상대와 <b>24시간</b> 동안만 둘만의 애프터 톡을 나눌 수 있어요</div>';
   if(!list.length){
-    h += '<div class="dt-m-empty">💭 아직 매칭된 인연이 없어요<br><span>로비에서 실제 동접 라이더 6명과 3:3 로테이션에 도전해 보세요!</span></div>';
+    h += '<div class="dt-m-empty">💭 진행 중인 매칭이 없어요<br><span>' + (past.length ? '만료된 지난 매칭 ' + past.length + '건은 아래에서 정리할 수 있어요.' : '로비에서 실제 동접 라이더 6명과 3:3 로테이션에 도전해 보세요!') + '</span></div>';
   } else {
     h += '<div class="dt-m-list">';
     for(const m of list){
-      h += '<div class="dt-mcard" data-uid="' + esc(m.uid) + '">' +
+      h += '<div class="dt-mcard act" data-uid="' + esc(m.uid) + '">' +
            '<div class="dt-mcard-top"><span class="dt-mcard-pair">' + avThumbHtml(myAvatarId(), myGender(), 'dt-mcard-me', '내 아바타') + avThumbHtml(m.avatarId, m.gender, 'dt-mcard-av', m.nick) + '</span>' +
            '<div class="dt-mcard-nm"><b>' + esc(m.nick) + '</b><i>' + esc([m.age, m.mbti, m.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>' +
-           '<span class="dt-mcard-left" data-exp="' + Number(m.exp) + '">⏳ ' + esc(fmtLeft(m.exp)) + '</span></div>' +
+           '<span class="dt-mcard-left" data-exp="' + Number(m.exp) + '">⏳ ' + esc(fmtLeft(m.exp)) + ' 남음</span></div>' +
            (m.appeal ? '<div class="dt-mcard-appeal">"' + esc(m.appeal) + '"</div>' : '') +
            '<div class="dt-mcard-btns">' +
-           '<button class="dt-btn pink" type="button" data-dt="afterOpen" data-uid="' + esc(m.uid) + '">💬 애프터 톡</button>' +
+           '<button class="dt-btn pink" type="button" data-dt="afterOpen" data-uid="' + esc(m.uid) + '">💬 애프터 톡 열기</button>' +
            '<button class="dt-btn ghost" type="button" data-dt="matchDrop" data-uid="' + esc(m.uid) + '">🚪 나가기</button>' +
            '</div></div>';
+    }
+    h += '</div>';
+  }
+  if(past.length){
+    h += '<div class="dt-m-past" id="dtPast" data-past="' + past.length + '">';
+    h += '<button class="dt-m-past-toggle" type="button" data-dt="matchesPastToggle" aria-expanded="' + (matchesPastOpen ? 'true' : 'false') + '">🕓 지난 매칭 ' + past.length + ' <i>' + (matchesPastOpen ? '접기 ▲' : '펼치기 ▼') + '</i></button>';
+    if(matchesPastOpen){
+      h += '<div class="dt-m-list dt-m-past-list">';
+      for(const m of past){
+        h += '<div class="dt-mcard past" data-uid="' + esc(m.uid) + '">' +
+             '<div class="dt-mcard-top"><span class="dt-mcard-pair">' + avThumbHtml(m.avatarId, m.gender, 'dt-mcard-av', m.nick) + '</span>' +
+             '<div class="dt-mcard-nm"><b>' + esc(m.nick) + '</b><i>' + esc([m.age, m.mbti, m.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>' +
+             '<span class="dt-mcard-expired">⌛ 만료</span></div></div>';
+      }
+      h += '</div>';
+      h += '<button class="dt-btn ghost big dt-m-past-clean" type="button" data-dt="matchesPastClean">🧹 지난 매칭 ' + past.length + '개 정리</button>';
     }
     h += '</div>';
   }
@@ -2047,14 +2066,15 @@ function showMatches(){
   dtBody.innerHTML = h;
 }
 function updateMatchesDom(){
-  const now = Date.now();
   document.querySelectorAll('.dt-mcard-left').forEach(el=>{
     const exp = Number(el.dataset.exp) || 0;
     if(exp) el.textContent = '⏳ ' + fmtLeft(exp) + ' 남음';
   });
-  // 만료된 매칭이 있으면 목록을 자동 정리
-  const before = document.querySelectorAll('.dt-mcard').length;
-  if(activeMatches().length !== before && st.screen === 'matches') showMatches();
+  // v62 — 활성/지난 매칭 수가 달라졌을 때만 다시 그린다 (지난 매칭은 접혀 있어도 data-past 로 센다)
+  const actDom = document.querySelectorAll('.dt-mcard.act').length;
+  const pEl = document.getElementById('dtPast');
+  const pastDom = pEl ? (Number(pEl.dataset.past) || 0) : 0;
+  if((activeMatches().length !== actDom || expiredMatches().length !== pastDom) && st.screen === 'matches') showMatches();
 }
 /* ---------- 애프터 톡 대화방 ---------- */
 function openAfter(uid){
@@ -2219,7 +2239,7 @@ function leaveAfterTopic(){
 function expireAfter(){
   const a = st.after; if(!a) return;
   leaveAfterTopic();
-  P.matches = (P.matches || []).filter(m=> !(m.uid === a.uid && m.exp <= Date.now()));
+  // v62 — 만료된 매칭은 자동으로 지우지 않고 '지난 매칭'에 남긴다 (사용자가 2단계 확인으로 정리)
   saveP();
   st.after = null;
   toast(DT.copy.afterExpired, 'warn', 2800);
@@ -2237,6 +2257,25 @@ function dropMatch(uid){
   saveP();
   sfx('tap');
   if(st.open) showMatches();
+}
+/* v62 — 지난 매칭(만료) 정리: 활성 매칭(exp > now)은 절대 건드리지 않는 안전 삭제 · 2단계 확인 모달 */
+function openPastCleanConfirm(){
+  const n = expiredMatches().length; if(!n) return;
+  const act = activeMatches().length;
+  openModal('<div class="dt-modal-t">🧹 지난 매칭 정리</div><div class="dt-modal-body">만료된 지난 매칭 <b>' + n + '건</b>을 목록에서 지울까요?<br>진행 중인 매칭 <b>' + act + '건</b>은 그대로 남아요.</div>' +
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="pastCleanYes">지난 매칭 정리</button></div>');
+}
+function cleanPastMatches(){
+  const now = Date.now();
+  const before = (P.matches || []).length;
+  P.matches = (P.matches || []).filter(m=> m && m.exp > now);   // 활성 매칭만 보존
+  saveP();
+  const removed = before - P.matches.length;
+  matchesPastOpen = false;
+  sfx('ok');
+  toast('🧹 지난 매칭 ' + removed + '건 정리 완료 — 진행 중 매칭은 그대로예요', 'good', 2400);
+  if(st.open && st.screen === 'matches') showMatches();
+  return removed;
 }
 /* ====================================================================
  *  v31 P2 — 매너 선물 4종 (내 다이아(공용) · 현금 환전 불가 · 매너/연출 전용)
@@ -4820,6 +4859,9 @@ function onClick(e){
     case 'matchesLobby': { enterLobby(); return; }
     case 'matchDrop': { openMatchDropConfirm(el.dataset.uid); return; }
     case 'matchDropYes': { closeModal(); dropMatch(el.dataset.uid); toast('🚪 매칭을 정리했어요', '', 2200); return; }
+    case 'matchesPastToggle': { matchesPastOpen = !matchesPastOpen; showMatches(); return; }
+    case 'matchesPastClean': { openPastCleanConfirm(); return; }
+    case 'pastCleanYes': { closeModal(); cleanPastMatches(); return; }
     case 'exitDating': closeDating(); return;
     default: return;
   }
@@ -5156,6 +5198,8 @@ SR.Dating = {
     forceLeave: ()=>{ cleanupRoom(); },
     joinLobbyNow: ()=>{ if(st.open) { if(st.inLobby) { sock.leave(LOBBY); } enterLobby(); } },
     /* v31 P2 — 공용 지갑 · 선물 · 연장 · 관리자 미리보기 (v61 — G.gems 단일화) */
+    matchesDump: ()=>({ active: activeMatches().map(m=>({uid:m.uid, nick:m.nick, exp:m.exp, left:m.exp - Date.now()})), past: expiredMatches().map(m=>({uid:m.uid, nick:m.nick, exp:m.exp})), pastOpen: matchesPastOpen, raw: (P.matches || []).length }),   // v62 QA — 활성/지난 매칭 분리 확인
+    cleanPast: cleanPastMatches,   // v62 QA — 지난 매칭 안전 정리(활성 보호)
     wallet: ()=>W,
     saveW: saveW,
     walletAdd: (n)=>{ const v = Number(n) || 0; const cur = v < 0 ? (wSpend(-v, 'debug_walletAdd') ? wBal() : wBal()) : wAdd(v, 'debug_walletAdd'); return cur; },
