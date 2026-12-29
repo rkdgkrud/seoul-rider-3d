@@ -24,6 +24,10 @@ function contactShadow(w, d, op){
    v44 — 배달통 높이 비율(BOX_H 0.72)을 낮춰 앉은 라이더의 상체·허리가 기본 후면 카메라에서도 보이게 함.
    텍스처 캔버스도 같은 비율(S × S*BOX_H)로 그려 글자가 가로로 늘어나지 않게 정합 (서울배달 로고 가독성 유지). */
 const BOX_H = 0.68;   // v44 — 배달통 세로 비율 (기존 0.95 → 0.68 · boxMesh.scale.y = size*BOX_H)
+/* v57 — 배달통 후면 로고 클리어 존 (boxMesh 로컬 좌표 · 뒷면 +z).
+   이 사각형 안에 뚜껑 몰딩·스트랩·버클·악센트 띠·반사띠·모서리 프로텍터가 단 1px도 들어오지 않는다(스쿠터·바이크·Lv1~Lv4 공용).
+   텍스처 후면: 서울배달(잉크 ≈ y+0.32~+0.02) ↔ Y PARTNERS(잉크 ≈ y−0.07~−0.14) 사이 여백 ≥ 16px. */
+const BOX_LOGO_CLEAR = { x0:-0.39, x1:0.39, y0:-0.165, y1:0.335 };
 function boxTexPart(kind){
   const S = 256;
   if(kind === 'bottom'){
@@ -42,8 +46,10 @@ function boxTexPart(kind){
   x.strokeStyle='rgba(18,18,22,.55)'; x.lineWidth=9; x.strokeRect(5,5,S-10,H-10);
   x.textAlign='center'; x.textBaseline='middle'; x.fillStyle='#1b1b20';
   if(kind === 'rear'){
-    x.font='900 64px '+U.KFONT; x.fillText('서울배달', S/2, H*0.38, S-56);
-    x.fillStyle='rgba(24,24,28,.86)'; x.font='800 21px '+U.BFONT; x.fillText('Y PARTNERS', S/2, H*0.58, S-80);
+    // v57 — 로고 클리어 존: 서울배달 64→58px·위로(0.38→0.335H), Y PARTNERS 21→20px·아래로(0.58→0.615H)
+    //       → 두 줄 잉크가 0px 로 맞닿아 '가로 띠'처럼 보이던 겹침 제거(잉크 여백 ≈16px = 로컬 0.09 ≈ Lv1 3.6cm)
+    x.font='900 58px '+U.KFONT; x.fillText('서울배달', S/2, H*0.335, S-64);
+    x.fillStyle='rgba(24,24,28,.86)'; x.font='800 20px '+U.BFONT; x.fillText('Y PARTNERS', S/2, H*0.615, S-90);
     x.fillStyle='rgba(20,20,24,.28)'; x.fillRect(40, H*0.70, S-80, 3);
   } else if(kind === 'lid'){
     // 윗뚜껑 — 여백 넉넉히, 또렷하게 한 줄
@@ -714,7 +720,7 @@ SR.Actors.buildScooter = function(){
   const rMirrorParts = [mirrorMesh];
 
   const refs = {
-    g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, boxAccentMat:boxAccentMat, wheels:wheels, frontWheel:frontWheel,
+    g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, boxAccentMat:boxAccentMat, boxLogoClear:BOX_LOGO_CLEAR, wheels:wheels, frontWheel:frontWheel,
     neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailHalo:tailHalo, tailMat:tailMat, tailStreak:tailStreak, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts, reflMat:reflMat, muffler:muffler,
     steerG:steerG, steerAxis:steerAxis, steerAmp:0.26, gripL:gripL, gripR:gripR,
@@ -1745,7 +1751,7 @@ SR.Actors.buildBike = function(color, accent){
     seatTopY:0.82, handlebarY:1.045, gripX:0.30, v53:true, v54:true,
     tailMat:tailMat, tailGlow:tailGlow, tailHalo:tailHalo, tailStreak:tailStreak, under:under, beamPool:beamPool, spot:spot, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rk.rider, rider:rk.refs, rMirrorParts:rMirrorParts,
-    boxMesh:boxMesh, boxG:boxG, boxMats:bm, boxMat:boxMat, boxAccentMat:boxAccentMat, rackTopY:RACK_Y, boxZ:BOX_Z,
+    boxMesh:boxMesh, boxG:boxG, boxMats:bm, boxMat:boxMat, boxAccentMat:boxAccentMat, boxLogoClear:BOX_LOGO_CLEAR, rackTopY:RACK_Y, boxZ:BOX_Z,
     pegs:[{x:0.262, y:0.334, z:0.238}, {x:-0.262, y:0.334, z:0.238}], solids:SOL };
   g.userData.refs = refs;
   SR.Actors.applyBikeLook(g, 1);
