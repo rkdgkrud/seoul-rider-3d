@@ -78,6 +78,48 @@ function boxMats(){
   BOX_MATS = [side, side, lid, bottom, rear, front];
   return BOX_MATS;
 }
+/* ============================================================
+   v56 — 배달통 디테일 파츠 (스쿠터·바이크 공용 · boxMesh 로컬 좌표 1큐브 = −0.5~0.5)
+   ① 뚜껑 몰딩 림(외곽 두툼 + 내부 겹 립 채널) + 뚜껑 리브 ② 상단 탄성 스트랩 2줄·후면 스트랩 꼬리
+   ③ 모서리 프로텍터 8개(상단 4 + 하단 4) ④ 레벨 악센트 띠(상단 몰딩 아래 4면 + 하단 스커트) · 버클 4개
+   ⑤ 기존 하단 반사띠 유지 — [dark, refl, accent] 각각 1메시로 병합(악센트 머티리얼 +1 드로우콜)
+   로고 영역(후면 x ±0.39 · y 0.05~0.20)은 비워 서울배달 Y PARTNERS 시인성 유지.
+   ============================================================ */
+function boxDetailSpecs(){
+  const dark = [], refl = [], accent = [];
+  for(const sgn of [-1,1]){
+    dark.push([0, 0.507, sgn*0.497, 1.05, 0.04, 0.05]);                 // 뚜껑 몰딩 림 (앞·뒤)
+    dark.push([sgn*0.497, 0.507, 0, 0.05, 0.04, 1.05]);                 // 뚜껑 몰딩 림 (좌·우)
+    dark.push([0, 0.522, sgn*0.402, 0.86, 0.012, 0.016]);               // 내부 몰딩 겹 립 (앞·뒤)
+    dark.push([sgn*0.402, 0.522, 0, 0.016, 0.012, 0.86]);               // 내부 몰딩 겹 립 (좌·우)
+  }
+  // 상단 탄성 스트랩 2줄 (좌우 방향 · 뚜껑 로고 앞뒤로 비켜 z ±0.30) + 버클 4개
+  for(const szd of [-1,1]){
+    dark.push([0, 0.520, szd*0.30, 0.99, 0.016, 0.05]);
+    accent.push([0.44, 0.530, szd*0.30, 0.07, 0.018, 0.06]);
+    accent.push([-0.44, 0.530, szd*0.30, 0.07, 0.018, 0.06]);
+  }
+  // 모서리 프로텍터 8개 (상단 4 + 하단 4)
+  for(const sx of [-1,1]) for(const szd of [-1,1]){
+    dark.push([sx*0.496, 0.450, szd*0.496, 0.062, 0.105, 0.062]);
+    dark.push([sx*0.496, -0.458, szd*0.496, 0.062, 0.075, 0.062]);
+  }
+  // 레벨 악센트 띠 (상단 몰딩 아래 슬림 핀스트라이프 4면 · 하단 스커트 띠)
+  for(const sgn of [-1,1]){
+    accent.push([0, 0.470, sgn*0.505, 1.04, 0.030, 0.016]);
+    accent.push([sgn*0.505, 0.470, 0, 0.016, 0.030, 1.04]);
+    accent.push([0, -0.474, sgn*0.503, 1.03, 0.018, 0.012]);
+    accent.push([sgn*0.503, -0.474, 0, 0.012, 0.018, 1.03]);
+  }
+  // 기존 하단 반사띠 (뒤·좌·우 — 유지)
+  refl.push([0, -0.295, 0.503, 0.86, 0.085, 0.012]);
+  for(const sx of [-1,1]) refl.push([sx*0.503, -0.295, 0, 0.012, 0.085, 0.86]);
+  return {dark:dark, refl:refl, accent:accent};
+}
+/* v56 — 배달통 레벨 악센트 머티리얼 (레벨 색은 applyScooterLook/applyBikeLook 이 동기화) */
+function boxAccentMaterial(){
+  return new THREE.MeshStandardMaterial({color:0xf5d76e, roughness:0.34, metalness:0.5, emissive:0xf5d76e, emissiveIntensity:0.20});
+}
 let SC_GEO = null;
 function scGeo(){
   if(SC_GEO) return SC_GEO;
@@ -610,19 +652,17 @@ SR.Actors.buildScooter = function(){
   const beamPool = new THREE.Mesh(UPLANE, new THREE.MeshBasicMaterial({map:T.pool('#ffe8b0'), color:0xffe8b0, transparent:true, opacity:0.38, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   beamPool.rotation.x = -Math.PI/2; beamPool.scale.set(4.6, 11, 1); beamPool.position.set(0, 0.045, 6.4); g.add(beamPool);
 
-  // ---------- 배달통 (다면 텍스처 · 뚜껑 림/반사띠는 병합 — boxMesh 로컬 좌표) ----------
+  // ---------- 배달통 (다면 텍스처 · v56 몰딩 림/스트랩/모서리 프로텍터/레벨 악센트 띠 — boxMesh 로컬 좌표) ----------
   const boxG = new THREE.Group(); boxG.position.set(0, 1.31, -1.00); g.add(boxG);
   const boxMesh = new THREE.Mesh(UBOX, bm); boxMesh.rotation.y = Math.PI; boxG.add(boxMesh);
-  const bdark = [], brefl = [];
-  for(const sgn of [-1,1]){
-    push(bdark, UBOX, 0, 0.505, sgn*0.497, 1.035, 0.035, 0.045);
-    push(bdark, UBOX, sgn*0.497, 0.505, 0, 0.045, 0.035, 1.035);
-  }
-  push(brefl, UBOX, 0, -0.295, 0.503, 0.86, 0.085, 0.012);
-  for(const sx of [-1,1]) push(brefl, UBOX, sx*0.503, -0.295, 0, 0.012, 0.085, 0.86);
-  for(const sz of [-0.41, 0.41]) push(bdark, UBOX, 0, 0.503, sz, 1.01, 0.02, 0.05);
+  const bd = boxDetailSpecs(), bdark = [], brefl = [], bacc = [];
+  for(const sp of bd.dark) push(bdark, UBOX, sp[0],sp[1],sp[2],sp[3],sp[4],sp[5],sp[6],sp[7],sp[8]);
+  for(const sp of bd.refl) push(brefl, UBOX, sp[0],sp[1],sp[2],sp[3],sp[4],sp[5],sp[6],sp[7],sp[8]);
+  for(const sp of bd.accent) push(bacc, UBOX, sp[0],sp[1],sp[2],sp[3],sp[4],sp[5],sp[6],sp[7],sp[8]);
   boxMesh.add(new THREE.Mesh(mergeParts(bdark), darkMat));
   boxMesh.add(new THREE.Mesh(mergeParts(brefl), reflMat));
+  const boxAccentMat = boxAccentMaterial();
+  boxMesh.add(new THREE.Mesh(mergeParts(bacc), boxAccentMat));
 
   // neon strips (Lv3+) & underglow (Lv4)
   const neonList = [];
@@ -674,7 +714,7 @@ SR.Actors.buildScooter = function(){
   const rMirrorParts = [mirrorMesh];
 
   const refs = {
-    g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, wheels:wheels, frontWheel:frontWheel,
+    g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, boxAccentMat:boxAccentMat, wheels:wheels, frontWheel:frontWheel,
     neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailHalo:tailHalo, tailMat:tailMat, tailStreak:tailStreak, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts, reflMat:reflMat, muffler:muffler,
     steerG:steerG, steerAxis:steerAxis, steerAmp:0.26, gripL:gripL, gripR:gripR,
@@ -700,6 +740,7 @@ SR.Actors.applyScooterLook = function(g, scooterLv, boxLv){
   else r.boxMat.color.set(bl.color).convertSRGBToLinear();
   r.boxMesh.scale.set(bl.size, bl.size*BOX_H, bl.size);   // v44 — 높이 비율 0.72 (상체·허리 시인성 · 텍스처 비율 동일)
   r.boxG.position.y = 0.848 + bl.size*BOX_H*0.5;
+  if(r.boxAccentMat){ const ac = bl.accent || bl.color; r.boxAccentMat.color.set(ac).convertSRGBToLinear(); if(r.boxAccentMat.emissive) r.boxAccentMat.emissive.set(ac).convertSRGBToLinear(); }
   r.neonL.forEach(n=>{ n.material = r.accentMat; n.visible = scooterLv>=3; });
   r.under.visible = scooterLv>=4;
   r.under.material.color.set(sl.accent);
@@ -1270,9 +1311,10 @@ function bikeGeo(){
   // 프론트 카울 (스포츠 투어러 노즈) — 노즈로 갈수록 V자로 좁아짐
   const CW_KZ = [[0.44,0.62],[0.50,0.88],[0.56,1.00],[0.62,0.95],[0.68,0.84],[0.73,0.62]];
   const CW_KY = [[0.72,0.45],[0.78,0.80],[0.86,1.00],[0.96,0.96],[1.03,0.62]];
-  // 라디에이터 슈라우드 (좌우 배치 — 탱크 → 엔진으로 이어지는 바디컬러 사이드 패널)
-  const SH_KZ = [[0.33,0.72],[0.40,0.92],[0.50,1.00],[0.58,0.92],[0.62,0.72]];
-  const SH_KY = [[0.42,0.55],[0.48,0.85],[0.56,1.00],[0.64,0.95],[0.73,0.62]];
+  // v56 — 라디에이터 슈라우드: 슬림 에어로 윙 블레이드 (탱크 하단 플랭크 → 카울 하단으로 매끄럽게 이어지는 윙 비율 · 두께/높이 −26%)
+  const SH_KZ = [[0.33,0.42],[0.40,0.80],[0.48,0.98],[0.56,1.00],[0.61,0.82],[0.65,0.40]];
+  const SH_KY = [[0.50,0.40],[0.545,0.86],[0.60,1.00],[0.66,0.96],[0.72,0.66]];
+  const SHROUD_CX = 0.150;   // v54 0.156 → v56 0.150 (탱크 플랭크 0.165 밑에 살짝 슬림하게 붙음)
   // 언더 벨리 팬 (엔진 하부 닫은 블랙 가드)
   const BL_KZ = [[0.12,0.55],[0.20,0.92],[0.34,1.00],[0.48,0.80],[0.52,0.50]];
   const BL_KY = [[0.21,0.45],[0.26,0.85],[0.33,1.00],[0.40,0.85],[0.43,0.60]];
@@ -1311,14 +1353,17 @@ function bikeGeo(){
     [0.690, 0.800, 0.655, 0.760],
     [0.590, 0.730, 0.530, 0.725]
   ];
+  // v56 — 육각 판 → 슬림 에어로 윙: 윗변은 탱크 하단 플랭크 라인, 앞은 날렵한 리딩 엣지 노즈로 뻗고 밑변은 뒤로 스윽 올라간다
   const shroudProf = [
-    [0.345, 0.530],
-    [0.350, 0.650],
-    [0.420, 0.715, 0.505, 0.725],
-    [0.570, 0.705, 0.606, 0.660],
-    [0.612, 0.560, 0.585, 0.480],
-    [0.530, 0.440, 0.440, 0.440],
-    [0.370, 0.455, 0.345, 0.530]
+    [0.346, 0.592],
+    [0.420, 0.672, 0.492, 0.692],
+    [0.545, 0.706, 0.575, 0.716],
+    [0.606, 0.724, 0.626, 0.700],
+    [0.646, 0.655, 0.640, 0.598],
+    [0.636, 0.556, 0.612, 0.534],
+    [0.560, 0.506, 0.500, 0.506],
+    [0.430, 0.508, 0.372, 0.540],
+    [0.352, 0.562, 0.346, 0.592]
   ];
   const bellyProf = [
     [0.140, 0.300],
@@ -1348,13 +1393,13 @@ function bikeGeo(){
   const tank = biTaper(biExtrude(tankProf, 0.24, 0.055, 0.034, -0.034, 5, 14), TK_KZ, TK_KY);
   const tail = biTaper(biExtrude(tailProf, 0.22, 0.045, 0.030, -0.030, 4, 12), TL_KZ, TL_KY);
   const cowl = biTaper(biExtrude(cowlProf, 0.16, 0.040, 0.026, -0.026, 5, 14), CW_KZ, CW_KY);
-  const shroud = biTaper(biExtrude(shroudProf, 0.026, 0.016, 0.012, -0.012, 3, 10), SH_KZ, SH_KY);
+  const shroud = biTaper(biExtrude(shroudProf, 0.020, 0.011, 0.008, -0.008, 3, 12), SH_KZ, SH_KY);
   const belly = biTaper(biExtrude(bellyProf, 0.22, 0.028, 0.020, -0.020, 4, 12), BL_KZ, BL_KY);
   const eng = biTaper(biExtrude(engProf, 0.22, 0.030, 0.020, -0.020, 4, 12), EN_KZ, EN_KY);
   const cover = biTaper(biExtrude(coverProf, 0.028, 0.014, 0.010, -0.010, 3, 10), CV_KZ, CV_KY);
   const cowlOut = cowl.userData.outline;
   cowl.translate(0, -0.98, -0.44);            // steerG 로컬 (피벗 0,0.98,0.44)
-  BK_GEO = { tank:tank, tail:tail, cowl:cowl, shroud:shroud, belly:belly, eng:eng, cover:cover,
+  BK_GEO = { tank:tank, tail:tail, cowl:cowl, shroud:shroud, belly:belly, eng:eng, cover:cover, shroudCX:SHROUD_CX,
     info:{ tank:{ prof:tank.userData.outline, hw:+biHalfW(tank).toFixed(4), kz:TK_KZ, ky:TK_KY },
            tail:{ prof:tail.userData.outline, hw:+biHalfW(tail).toFixed(4), kz:TL_KZ, ky:TL_KY },
            cowl:{ prof:cowlOut, hw:+biHalfW(cowl).toFixed(4), kz:CW_KZ, ky:CW_KY },
@@ -1472,7 +1517,7 @@ SR.Actors.buildBike = function(color, accent){
   paint.push({geo:GV.tank, m:new THREE.Matrix4()});
   paint.push({geo:GV.tail, m:new THREE.Matrix4()});
   // 바디컬러 라디에이터 슈라우드 (좌우 · 탱크→엔진을 잇는 사이드 패널) · 언더시트 커버
-  for(const sx of [-1,1]) paint.push({geo:GV.shroud, m:new THREE.Matrix4().makeTranslation(sx*0.156, 0, 0)});
+  for(const sx of [-1,1]) paint.push({geo:GV.shroud, m:new THREE.Matrix4().makeTranslation(sx*GV.shroudCX, 0, 0)});
   push(darks, UBOX, 0, 0.695, -0.24, 0.24, 0.05, 0.58);
   // 언더시트 사이드 커버 (좌우 · 모노쇽/공기희박기 가림)
   for(const sx of [-1,1]) push(darks, GV.cover, sx*0.132, 0, 0, 1, 1, 1);
@@ -1636,19 +1681,17 @@ SR.Actors.buildBike = function(color, accent){
   const under = new THREE.Mesh(UPLANE, new THREE.MeshBasicMaterial({map:T.pool('#5ce1e6'), color:accent, transparent:true, opacity:0.55, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   under.rotation.x = -Math.PI/2; under.scale.set(2.2, 3.6, 1); under.position.y = 0.04; g.add(under);
 
-  // ---------- ② 배달통 (boxMats() 재사용 · BOX_H 0.68 · 리어 캐리어 위 장착) ----------
+  // ---------- 배달통 (boxMats() 재사용 · BOX_H 0.68 · 리어 캐리어 위 장착 · v56 디테일 파츠 공유) ----------
   const boxG = new THREE.Group(); boxG.position.set(0, RACK_Y + 0.58*BOX_H*0.5, BOX_Z); g.add(boxG);
   const boxMesh = new THREE.Mesh(UBOX, bm); boxMesh.rotation.y = Math.PI; boxG.add(boxMesh);
-  const bdark = [], brefl = [];
-  for(const sgn of [-1,1]){
-    push(bdark, UBOX, 0, 0.505, sgn*0.497, 1.035, 0.035, 0.045);
-    push(bdark, UBOX, 0, 0.505, 0, 0.045, 0.035, 1.035);
-  }
-  push(brefl, UBOX, 0, -0.295, 0.503, 0.86, 0.085, 0.012);
-  for(const sx of [-1,1]) push(brefl, UBOX, sx*0.503, -0.295, 0, 0.012, 0.085, 0.86);
-  for(const sz of [-0.41, 0.41]) push(bdark, UBOX, 0, 0.503, sz, 1.01, 0.02, 0.05);
+  const bd = boxDetailSpecs(), bdark = [], brefl = [], bacc = [];
+  for(const sp of bd.dark) push(bdark, UBOX, sp[0],sp[1],sp[2],sp[3],sp[4],sp[5],sp[6],sp[7],sp[8]);
+  for(const sp of bd.refl) push(brefl, UBOX, sp[0],sp[1],sp[2],sp[3],sp[4],sp[5],sp[6],sp[7],sp[8]);
+  for(const sp of bd.accent) push(bacc, UBOX, sp[0],sp[1],sp[2],sp[3],sp[4],sp[5],sp[6],sp[7],sp[8]);
   boxMesh.add(new THREE.Mesh(mergeParts(bdark), blackMat));
   boxMesh.add(new THREE.Mesh(mergeParts(brefl), reflMat));
+  const boxAccentMat = boxAccentMaterial();
+  boxMesh.add(new THREE.Mesh(mergeParts(bacc), boxAccentMat));
 
   // ---------- 숨김 박스 라이더 (호환용 — 3D 리깅 아바타가 표시 · applyRiderOutfit/applyGender refs 유지) ----------
   const rk = mkRiderCore('tuck'); rk.rider.position.set(0, 0.72, -0.24); g.add(rk.rider);
@@ -1662,7 +1705,7 @@ SR.Actors.buildBike = function(color, accent){
   const sCy = (n, a, b, r)=>SOL.push({n:n, t:'cyl', a:a, b:b, r:r});
   const sEx = (n, info, cx)=>SOL.push({n:n, t:'ex', prof:info.prof, hw:info.hw, kz:info.kz, ky:info.ky, cx:(cx||0)});
   sEx('tank', GV.info.tank); sEx('tail', GV.info.tail); sEx('cowl', GV.info.cowl);
-  sEx('shroudL', GV.info.shroud, 0.156); sEx('shroudR', GV.info.shroud, -0.156);
+  sEx('shroudL', GV.info.shroud, GV.shroudCX); sEx('shroudR', GV.info.shroud, -GV.shroudCX);
   sEx('coverL', GV.info.cover, 0.132); sEx('coverR', GV.info.cover, -0.132);
   sEx('belly', GV.info.belly); sEx('eng', GV.info.eng);
   sBx('cyl', -0.13, 0.40, 0.20, 0.13, 0.655, 0.42);
@@ -1702,7 +1745,7 @@ SR.Actors.buildBike = function(color, accent){
     seatTopY:0.82, handlebarY:1.045, gripX:0.30, v53:true, v54:true,
     tailMat:tailMat, tailGlow:tailGlow, tailHalo:tailHalo, tailStreak:tailStreak, under:under, beamPool:beamPool, spot:spot, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rk.rider, rider:rk.refs, rMirrorParts:rMirrorParts,
-    boxMesh:boxMesh, boxG:boxG, boxMats:bm, boxMat:boxMat, rackTopY:RACK_Y, boxZ:BOX_Z,
+    boxMesh:boxMesh, boxG:boxG, boxMats:bm, boxMat:boxMat, boxAccentMat:boxAccentMat, rackTopY:RACK_Y, boxZ:BOX_Z,
     pegs:[{x:0.262, y:0.334, z:0.238}, {x:-0.262, y:0.334, z:0.238}], solids:SOL };
   g.userData.refs = refs;
   SR.Actors.applyBikeLook(g, 1);
@@ -1715,6 +1758,7 @@ SR.Actors.applyBikeLook = function(g, boxLv){
   const r = g && g.userData && g.userData.refs; if(!r || !r.boxMesh) return;
   const D = SR.DATA; const bl = D.boxLevels[U.clamp(boxLv || 1, 1, 4) - 1];
   if(r.boxMats) for(const m of r.boxMats){ if(m && m.color) m.color.set(bl.color).convertSRGBToLinear(); }
+  if(r.boxAccentMat){ const ac = bl.accent || bl.color; r.boxAccentMat.color.set(ac).convertSRGBToLinear(); if(r.boxAccentMat.emissive) r.boxAccentMat.emissive.set(ac).convertSRGBToLinear(); }
   const sz = bl.size, h = sz * BOX_H;
   r.boxMesh.scale.set(sz, h, sz);
   r.boxG.position.set(0, r.rackTopY + h * 0.5, r.boxZ);

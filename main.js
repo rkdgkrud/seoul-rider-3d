@@ -2001,14 +2001,19 @@ function openHomes(){
   h += '<div class="note">🏠 같은 집에서 월세 → 전세 → 자가로 갈아탈 때는 이전 보증금이 환급되어 새 계약에 보태져요. 전세·자가는 월세 0 — 관리비만 일할로 나가고, <b>자가 주택담보대출(매매가 60%)</b>은 30일마다 <b>원리금 균등 상환</b>(신용 연동 연 ' + (D.mortgage.goodApr * 100).toFixed(1) + '~' + (D.mortgage.badApr * 100).toFixed(1) + '% · ' + D.mortgage.monthOptions.join('/') + '개월 · 기본 ' + D.mortgage.months + '개월)으로 원금이 진짜 줄어요. ' + D.homeMarket.cycleDays + '일마다 <b>주택 시세</b>가 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(지수 ' + D.homeMarket.minIndex + '~' + D.homeMarket.maxIndex + ' · 금리 속보 연동)하고, 팔 때 시세 − 중개수수료 2% − <b>양도세</b>(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 22%) − 주담대 잔액으로 정산해요. 연체 1회 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매(시세 ' + Math.round(D.mortgage.auctionRate * 100) + '%) · 중도상환수수료 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%. 보유 집은 실제 3D 인테리어로 들어가 침대에서 <b>휴식</b>하면 기력이 100까지 차고, 집 등급·계약 단계마다 <b>수면 속도 버프</b>가 길어져요. 🏦 전세 카드의 <b>전세자금대출</b>은 기준금리 속보 연동 <b>변동금리</b>·<b>저금리 대환</b>(잔액 0.5% 수수료)·<b>월세 전환</b>(보증금 차액 반환 → 대출 선순위 상환)까지 한 카드에서 처리해요.</div>';
   openSheet('🏢 한빛부동산', h, 'homes');
 }
+/* 🏠 v56 다음 시세·납부일 표기 가드 — 자가 미보유 센티널 등 비현실적 미래 날짜(>= DAY_SANE_MAX)를 UI에 노출하지 않는다 */
+const DAY_SANE_MAX = 9999;
+function daySane(d){ const n = Number(d); return isFinite(n) && n > 0 && n < DAY_SANE_MAX; }
+function dayDN(day, dLeft){ return 'Day ' + Math.round(Number(day)) + ' (D-' + Math.max(0, Math.round(dLeft)) + ')'; }
 /* 🏠 v30 보유 부동산 평가 — 예적금 탭 · 가계부 공용 (시세 합계·평가손익·다음 시세 갱신 D-N·양도세/비과세) */
 function homeMarketHtml(secCls){
   const H = D.homeMarket, HM = G.homeMarket || homeMarketDefaults(), won = U.won;
   const ids = Object.keys(G.housing || {}).filter(id => G.housing[id] && G.housing[id].stage === 'own');
   const dLeft = Math.max(0, (HM.nextCycleDay || 0) - G.day);
+  const cycleSane = daySane(HM.nextCycleDay);
   let h = '<div class="' + (secCls || 'sec-title') + '">🏠 보유 부동산 평가</div>';
   if(!ids.length){
-    return h + '<div class="hm-card off"><div class="hm-off-tx">보유 중인 자가 없음</div><div class="hm-note">한빛부동산에서 자가 매수(매매가 60% 대출) → 자가 시세가 ' + H.cycleDays + '게임일마다 −' + Math.round(-H.minDelta * 100) + '%~+' + Math.round(H.maxDelta * 100) + '% 변동해요 · 다음 시세 갱신 Day ' + HM.nextCycleDay + ' (D-' + dLeft + ')</div></div>';
+    return h + '<div class="hm-card off"><div class="hm-off-tx">보유 중인 자가 없음</div><div class="hm-note">한빛부동산에서 자가 매수(매매가 60% 대출) → 자가 시세가 ' + H.cycleDays + '게임일마다 −' + Math.round(-H.minDelta * 100) + '%~+' + Math.round(H.maxDelta * 100) + '% 변동해요 · <b>자가 매수 후 ' + H.cycleDays + '게임일마다 갱신</b></div></div>';
   }
   let valSum = 0, boughtSum = 0, rows = '';
   for(const id of ids){
@@ -2025,7 +2030,7 @@ function homeMarketHtml(secCls){
   const gainSum = valSum - boughtSum, sumPct = boughtSum > 0 ? gainSum / boughtSum * 100 : 0;
   const sumCls = gainSum > 0 ? 'up' : gainSum < 0 ? 'down' : '';
   const sumTxt = (gainSum > 0 ? '+' : gainSum < 0 ? '−' : '') + won(Math.abs(gainSum)) + ' (' + (sumPct > 0 ? '+' : sumPct < 0 ? '−' : '') + Math.abs(sumPct).toFixed(1) + '%)';
-  h += '<div class="hm-card"><div class="hm-top"><span class="hm-ic">🏠</span><b>보유 자가 ' + ids.length + '채</b><em>다음 시세 갱신 Day ' + HM.nextCycleDay + ' (D-' + dLeft + ') · ' + H.cycleDays + '일마다</em></div>'
+  h += '<div class="hm-card"><div class="hm-top"><span class="hm-ic">🏠</span><b>보유 자가 ' + ids.length + '채</b><em>' + (cycleSane ? '다음 시세 갱신 ' + dayDN(HM.nextCycleDay, dLeft) : '시세 갱신 대기') + ' · ' + H.cycleDays + '일마다</em></div>'
     + '<div class="hm-total"><b>' + won(valSum) + '</b><small>현재 시세 합계 · 평가손익 <b class="' + sumCls + '">' + sumTxt + '</b></small></div>'
     + rows
     + '<div class="hm-note">' + H.cycleDays + '게임일마다 시세가 −' + Math.round(-H.minDelta * 100) + '%~+' + Math.round(H.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑). 매도 정산 = 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + H.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(H.capitalTaxRate * 100) + '%) − 주담대 잔액. 현재 시세가 순자산의 <b>자가 시세</b>에 반영돼요.</div></div>';
@@ -2720,7 +2725,7 @@ function cardHtml(){
   const upct = lim > 0 ? clamp(Math.round(debt / lim * 100), 0, 100) : 0;
   let h = '<div class="sec-title">💳 신용카드 & 할부</div>';
   h += '<div class="cd-card">'
-    + '<div class="cd-top"><span class="cd-ic">💳</span><b>신용카드</b><em>결제일 Day ' + CD.nextBillDay + ' · D-' + dleft + '</em></div>'
+    + '<div class="cd-top"><span class="cd-ic">💳</span><b>신용카드</b><em>' + (daySane(CD.nextBillDay) ? '결제일 Day ' + Math.round(Number(CD.nextBillDay)) + ' · D-' + dleft : '결제일 —') + '</em></div>'
     + '<div class="cd-lim"><b>한도 ' + won(lim) + '</b><small>신용 ' + sc + '점 연동 · 700↑ ₩100만 / 500↑ ₩50만 / 그 밑 ₩25만</small></div>'
     + '<div class="cd-bar"><i style="width:' + upct + '%"></i></div>'
     + '<div class="cd-sub">사용액 <b>' + won(debt) + '</b> · 여유 <b>' + won(room) + '</b></div>'
@@ -2730,7 +2735,7 @@ function cardHtml(){
       + '<span>미납 이월 <b' + ((CD.unpaid || 0) > 0 ? ' class="bad"' : '') + '>' + won(CD.unpaid || 0) + '</b></span>'
     + '</div>'
     + '<div class="cd-bill"><span>다음 결제일 예상 청구액</span><b>' + won(pv.bill) + '</b></div>'
-    + '<div class="cd-bill-sub">일시불 ' + won(pv.balance) + ' + 할부 회차 ' + won(pv.instSum) + ' + 미납 ' + won(pv.unpaid) + ' · Day ' + CD.nextBillDay + ' 정산 때 자동 출금</div>';
+    + '<div class="cd-bill-sub">일시불 ' + won(pv.balance) + ' + 할부 회차 ' + won(pv.instSum) + ' + 미납 ' + won(pv.unpaid) + ' · ' + (daySane(CD.nextBillDay) ? 'Day ' + Math.round(Number(CD.nextBillDay)) + ' 정산 때 자동 출금' : '결제일 도래 시 정산 때 자동 출금') + '</div>';
   if(CD.installments.length){
     h += '<div class="cd-inst-title">진행 중 할부 ' + CD.installments.length + '건</div>';
     for(const it of CD.installments){
@@ -3212,10 +3217,10 @@ function taxLifeHtml(){
     + '</div>'
     + '<div class="tx-rows">'
       + '<div class="tx-row"><span>🏥 지역 건강보험료 (다음 납부)</span><b>' + won(nv.amount) + '</b></div>'
-      + '<div class="tx-sub">납부일 Day ' + TL.nextNhiDay + ' (D-' + nv.dLeft + ') · ' + T.nhi.cycleDays + '일마다(월 1회) · 기본 ' + won(T.nhi.base) + ' + 월소득 3.5% + 재산 0.05% (하한 ' + won(T.nhi.min) + ' · 상한 ' + won(T.nhi.max) + ')</div>'
+      + '<div class="tx-sub">' + (daySane(TL.nextNhiDay) ? '납부일 ' + dayDN(TL.nextNhiDay, nv.dLeft) + ' · ' : '') + T.nhi.cycleDays + '일마다(월 1회) · 기본 ' + won(T.nhi.base) + ' + 월소득 3.5% + 재산 0.05% (하한 ' + won(T.nhi.min) + ' · 상한 ' + won(T.nhi.max) + ')</div>'
       + (nightNhi ? '<div class="tx-warn">⏰ 오늘 자정 정산 때 지역 건강보험료 ' + won(nv.amount) + '도 자동 출금돼요 (생활비 다음 순서 · 카드 청구서 전)</div>' : '')
       + '<div class="tx-row"><span>🧾 종합소득세 ' + (pv.settle < 0 ? '예상 환급' : pv.settle > 0 ? '예상 추가 납부' : '예상 정산') + '</span><b class="' + (pv.settle < 0 ? 'good' : pv.settle > 0 ? 'bad' : '') + '">' + (pv.settle < 0 ? '+' + won(pv.refund) : won(pv.due)) + '</b></div>'
-      + '<div class="tx-sub">납부일 Day ' + TL.nextTaxDay + ' (D-' + pv.dLeft + ') · ' + T.incomeTax.cycleDays + '일마다(연 1회 · 5월) · 산출세액 ' + won(pv.gross) + ' (과세표준 ' + won(pv.taxable) + ' × 6%/15%) − 기납부 ' + won(pv.withheld) + '</div>'
+      + '<div class="tx-sub">' + (daySane(TL.nextTaxDay) ? '납부일 ' + dayDN(TL.nextTaxDay, pv.dLeft) + ' · ' : '') + T.incomeTax.cycleDays + '일마다(연 1회 · 5월) · 산출세액 ' + won(pv.gross) + ' (과세표준 ' + won(pv.taxable) + ' × 6%/15%) − 기납부 ' + won(pv.withheld) + '</div>'
       + (nightTax ? '<div class="tx-warn">⏰ 오늘 자정 정산 때 종합소득세 정산이 들어와요 (' + (pv.settle < 0 ? '환급 +' + won(pv.refund) : '추가 납부 ' + won(pv.due)) + ')</div>' : '')
     + '</div>'
     + '<div class="tx-unpaid">' + (unpaid > 0
@@ -3317,10 +3322,10 @@ function propertyTaxHtml(){
   if(!pv.count){
     h += '<div class="tx-row"><span>🏠 예상 연세액 (자가 없음)</span><b>₩0</b></div>'
       + '<div class="tx-sub">보유 중인 자가 없어요 — <b>전세·월세는 보유세 0원</b>. 자가를 매수하면 매년 1회(365일) 재산세가 부과돼요.</div>'
-      + '<div class="tx-sub">공정시장가액비율 · 1주택 특례 ' + Math.round(P.fairRatioSingle * 100) + '% / 다주택 ' + Math.round(P.fairRatio * 100) + '% · 세율 0.10~0.40% 누진 · 다음 납부일 Day ' + PT.nextDueDay + ' (D-' + pv.dLeft + ')</div>';
+      + '<div class="tx-sub">공정시장가액비율 · 1주택 특례 ' + Math.round(P.fairRatioSingle * 100) + '% / 다주택 ' + Math.round(P.fairRatio * 100) + '% · 세율 0.10~0.40% 누진' + (daySane(PT.nextDueDay) ? ' · 다음 납부일 ' + dayDN(PT.nextDueDay, pv.dLeft) : '') + '</div>';
   } else {
     h += '<div class="tx-row"><span>🏠 예상 연세액 (' + (pv.single ? '1주택 특례 ' + Math.round(P.fairRatioSingle * 100) + '%' : '다주택 ' + Math.round(P.fairRatio * 100) + '%') + ')</span><b>' + won(pv.total) + '</b></div>'
-      + '<div class="tx-sub">납부일 Day ' + PT.nextDueDay + ' (D-' + pv.dLeft + ') · ' + P.cycleDays + '일마다(연 1회) · 자가 ' + pv.count + '채' + (pv.unpaid > 0 ? ' · 미납 이월 ' + won(pv.unpaid) : '') + '</div>'
+      + '<div class="tx-sub">' + (daySane(PT.nextDueDay) ? '납부일 ' + dayDN(PT.nextDueDay, pv.dLeft) + ' · ' : '') + P.cycleDays + '일마다(연 1회) · 자가 ' + pv.count + '채' + (pv.unpaid > 0 ? ' · 미납 이월 ' + won(pv.unpaid) : '') + '</div>'
       + '<div class="tx-rows">'
         + '<div class="tx-row"><span>과세표준 (시세 ' + won(pv.value) + ' × ' + Math.round(pv.fairRatio * 100) + '%)</span><b>' + won(pv.taxable) + '</b></div>'
         + '<div class="tx-row"><span>재산세 본세 (0.10~0.40% 누진)</span><b>' + won(pv.base) + '</b></div>'
@@ -7175,7 +7180,7 @@ function openLedger(){
     const CDc = G.card || cardDefaults(), pv = cardBillPreview(), dleft = Math.max(0, CDc.nextBillDay - G.day);
     const tonight = (G.day + 1 >= CDc.nextBillDay), stk = CDc.cleanStreakDays || 0;
     h += '<div class="lg-cb"><div class="lg-cb-top"><span>💳 카드 청구서</span><b>' + U.won(pv.bill) + '</b></div>'
-      + '<div class="lg-cb-sub">일시불 ' + U.won(pv.balance) + ' + 할부 회차 ' + U.won(pv.instSum) + ' + 미납 ' + U.won(pv.unpaid) + ' · 결제일 Day ' + CDc.nextBillDay + ' (D-' + dleft + ')</div>'
+      + '<div class="lg-cb-sub">일시불 ' + U.won(pv.balance) + ' + 할부 회차 ' + U.won(pv.instSum) + ' + 미납 ' + U.won(pv.unpaid) + ' · ' + (daySane(CDc.nextBillDay) ? '결제일 ' + dayDN(CDc.nextBillDay, dleft) : '결제일 —') + '</div>'
       + (CDc.installments.length ? '<div class="lg-cb-sub">진행 중 할부 ' + CDc.installments.length + '건 · 남은 원금 ' + U.won(cardInstRemain()) + '</div>' : '')
       + '<div class="lg-cb-clean"><span>🛡️ 무연체 회복 <b>' + stk + '/' + D.card.cleanDays + '일</b></span><div class="lg-cb-bar"><i style="width:' + Math.round(stk / D.card.cleanDays * 100) + '%"></i></div><small>30일 달성 시 신용 +' + D.card.cleanBonus + '</small></div>'
       + (tonight && pv.bill > 0 ? '<div class="lg-cb-warn">⏰ 오늘 자정 정산 때 카드 청구서 ' + U.won(pv.bill) + '도 함께 자동 출금돼요 (생활비 정산 후 남은 현금에서)</div>' : '')
@@ -7218,7 +7223,7 @@ function openLedger(){
       const dl = Math.max(0, (CLt.nextTaxDay || 0) - G.day), ctTonight = (G.day + 1 >= CLt.nextTaxDay);
       const parts = D.carLife.eligible.filter(id => G.vehicles.indexOf(id) >= 0 && (D.carLife.tax[id] || 0) > 0).map(id => { const vv = vehById(id); return (vv ? vv.icon + ' ' : '') + U.won(D.carLife.tax[id]); });
       h += '<div class="lg-ct"><div class="lg-ct-top"><span>🚗 다음 자동차세</span><b>' + U.won(tdue) + '</b></div>'
-        + '<div class="lg-ct-sub">납부일 Day ' + CLt.nextTaxDay + ' (D-' + dl + ') · ' + D.carLife.taxCycleDays + '일마다(연 2회) · ' + parts.join(' + ') + '</div>'
+        + '<div class="lg-ct-sub">' + (daySane(CLt.nextTaxDay) ? '납부일 ' + dayDN(CLt.nextTaxDay, dl) + ' · ' : '') + D.carLife.taxCycleDays + '일마다(연 2회) · ' + parts.join(' + ') + '</div>'
         + (ctTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 자동차세 ' + U.won(tdue) + '도 함께 부과돼요 (생활비 정산과 같은 단계 · 현금에서 차감)</div>' : '')
         + '</div>';
     }
@@ -7228,18 +7233,18 @@ function openLedger(){
     const TLl = G.taxLife || taxLifeDefaults(), nv = nhiPreview(), pvT = incomeTaxPreview();
     const dN = nv.dLeft, dT = pvT.dLeft, nTonight = (G.day + 1 >= TLl.nextNhiDay), tTonight = (G.day + 1 >= TLl.nextTaxDay);
     h += '<div class="lg-tx"><div class="lg-ct-top"><span>🏥 지역 건강보험료</span><b>' + U.won(nv.amount) + '</b></div>'
-      + '<div class="lg-ct-sub">납부일 Day ' + TLl.nextNhiDay + ' (D-' + dN + ') · ' + D.taxLife.nhi.cycleDays + '일마다 · 기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% (하한 ' + U.won(D.taxLife.nhi.min) + ' · 상한 ' + U.won(D.taxLife.nhi.max) + ')</div>'
+      + '<div class="lg-ct-sub">' + (daySane(TLl.nextNhiDay) ? '납부일 ' + dayDN(TLl.nextNhiDay, dN) + ' · ' : '') + D.taxLife.nhi.cycleDays + '일마다 · 기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% (하한 ' + U.won(D.taxLife.nhi.min) + ' · 상한 ' + U.won(D.taxLife.nhi.max) + ')</div>'
       + (nTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 지역 건강보험료 ' + U.won(nv.amount) + '도 자동 출금 (생활비 다음 → 카드 청구서 전)</div>' : '')
       + '</div>';
     h += '<div class="lg-tx"><div class="lg-ct-top"><span>🧾 종합소득세 (' + (pvT.settle < 0 ? '예상 환급' : pvT.settle > 0 ? '예상 추가 납부' : '예상 정산') + ')</span><b class="' + (pvT.settle < 0 ? 'good' : '') + '">' + (pvT.settle < 0 ? '+' : '') + U.won(Math.abs(pvT.settle)) + '</b></div>'
-      + '<div class="lg-ct-sub">납부일 Day ' + TLl.nextTaxDay + ' (D-' + dT + ') · ' + D.taxLife.incomeTax.cycleDays + '일마다(연 1회) · 산출세액 ' + U.won(pvT.gross) + ' (과세표준 ' + U.won(pvT.taxable) + ' × 6%/15%) − 기납부 원천징수 3.3% ' + U.won(pvT.withheld) + '</div>'
+      + '<div class="lg-ct-sub">' + (daySane(TLl.nextTaxDay) ? '납부일 ' + dayDN(TLl.nextTaxDay, dT) + ' · ' : '') + D.taxLife.incomeTax.cycleDays + '일마다(연 1회) · 산출세액 ' + U.won(pvT.gross) + ' (과세표준 ' + U.won(pvT.taxable) + ' × 6%/15%) − 기납부 원천징수 3.3% ' + U.won(pvT.withheld) + '</div>'
       + (tTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 종합소득세 정산 (' + (pvT.settle < 0 ? '환급 +' + U.won(pvT.refund) : '추가 납부 ' + U.won(pvT.due)) + ') 들어와요</div>' : '')
       + '</div>';
     // 🏠 v32 재산세 (연 1회) — 다음 납부 D-N · 예상 연세액 · 공시비율/1주택 특례
     {
       const PTl = propertyTaxOf(), pvp = propertyTaxPreview(), dP = pvp.dLeft, pTonight = (G.day + 1 >= PTl.nextDueDay);
       h += '<div class="lg-tx"><div class="lg-ct-top"><span>🏠 재산세 (연 1회)</span><b>' + U.won(pvp.total + pvp.unpaid) + '</b></div>'
-        + '<div class="lg-ct-sub">납부일 Day ' + PTl.nextDueDay + ' (D-' + dP + ') · ' + D.propertyTax.cycleDays + '일마다(연 1회) · '
+        + '<div class="lg-ct-sub">' + (daySane(PTl.nextDueDay) ? '납부일 ' + dayDN(PTl.nextDueDay, dP) + ' · ' : '') + D.propertyTax.cycleDays + '일마다(연 1회) · '
         + (pvp.count ? '자가 ' + pvp.count + '채 시세 ' + U.won(pvp.value) + ' × 공정시장가액비율 ' + Math.round(pvp.fairRatio * 100) + '%' + (pvp.single ? ' (1주택 특례)' : ' (다주택)') + ' = 과세표준 ' + U.won(pvp.taxable) + ' · 본세 ' + U.won(pvp.base) + ' + 도시지역분 ' + U.won(pvp.cityArea) + ' + 지방교육세 ' + U.won(pvp.edu) : '자가 없음 — 보유세 0원 (전세·월세는 0원)')
         + (pvp.unpaid > 0 ? ' · 미납 이월 ' + U.won(pvp.unpaid) : '') + '</div>'
         + (pTonight ? '<div class="lg-ct-warn">⏰ 오늘 자정 정산 때 재산세 ' + U.won(pvp.total + pvp.unpaid) + '도 자동 출금' + (pvp.count ? ' (주담대 다음 ⑦ 순서)' : '') + '</div>' : '')
