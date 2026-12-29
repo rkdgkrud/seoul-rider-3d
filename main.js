@@ -902,17 +902,27 @@ const AV3_VEH = {
   }
   AV3.preload();   // 여/남 GLB 1회 비동기 로드(준비 전엔 2.5D 빗보드 폴백)
 })();
+/* v64 — 3D 의상 GLB 스왑: 현재 성별의 착용 아이템이 3D 의상 GLB(OUTFIT_FILES)를 가진 경우 그 id · 아니면 ''(기본 리깅 모델) */
+function activeOutfitId(g){
+  try{
+    g = (g === 'f') ? 'f' : 'm';
+    if(g !== 'f') return '';   // 3D 의상 GLB는 현재 여성 코디(female_outfit_black)만 존재
+    const id = AVA.equippedId(g);
+    return (AV3.outfitFile && AV3.outfitFile(id)) ? id : '';
+  }catch(e){ return ''; }
+}
 function refreshGlobalAvatars(){
   const g = (G.gender === 'female') ? 'f' : 'm';
+  const outfitId = activeOutfitId(g);   // v64 — female_outfit_black 장착 시 캐릭터·탈것 3D 아바타를 코디 리깅 GLB로 진짜 교체
   const cr = charG.userData.refs;
   if(cr.avatarSprite) AVA.applySprite(cr.avatarSprite, { g:g, h:AVCHAR_H, x:0, y:0, z:0 });
-  if(cr.avatar3d) AV3.setParams(cr.avatar3d, { g:g, h:AV3_CHAR.h, x:AV3_CHAR.x, y:AV3_CHAR.y, z:AV3_CHAR.z });
+  if(cr.avatar3d) AV3.setParams(cr.avatar3d, { g:g, h:AV3_CHAR.h, x:AV3_CHAR.x, y:AV3_CHAR.y, z:AV3_CHAR.z, outfitId:outfitId });
   for(const k in VROOT){
     const r = VROOT[k].userData.refs, an = AV_VEH[k];
     if(r && r.avatarSprite && an) AVA.applySprite(r.avatarSprite, { g:g, h:an.h, x:an.x, y:an.y, z:an.z });
     if(r && r.avatar3d && AV3_VEH[k]){
       const a3 = AV3_VEH[k];
-      AV3.setParams(r.avatar3d, { g:g, h:a3.h, x:a3.x, y:a3.y, z:a3.z });
+      AV3.setParams(r.avatar3d, { g:g, h:a3.h, x:a3.x, y:a3.y, z:a3.z, outfitId:outfitId });
       AV3.pose(r.avatar3d, { rotX:a3.tilt || 0 });
     }
   }
@@ -10593,7 +10603,7 @@ function boot(){
         if(inst.mesh){ inst.mesh.traverse(o=>{ if(o.isMesh && o.geometry){ const gm = o.geometry; tris += gm.index ? Math.floor(gm.index.count/3) : Math.floor((gm.attributes.position ? gm.attributes.position.count : 0)/3); } }); }
         let fwd = null, wp = null;
         try{ if(inst.mesh){ inst.mesh.updateWorldMatrix(true, false); inst.mesh.getWorldQuaternion(_q); _v.set(0,0,1).applyQuaternion(_q); const l = Math.hypot(_v.x, _v.z) || 1; fwd = [+(_v.x/l).toFixed(3), +(_v.y).toFixed(3), +(_v.z/l).toFixed(3)]; _w.setFromMatrixPosition(inst.mesh.matrixWorld); wp = [+_w.x.toFixed(2), +_w.y.toFixed(2), +_w.z.toFixed(2)]; } }catch(e){}
-        return { ready:!!inst.ready, failed:!!inst.failed, g:inst.g, h:inst.h, x:inst.x, y:inst.y, z:inst.z, ry:inst.ry, rotX:+(inst.rotX||0).toFixed(3), rotZ:+(inst.rotZ||0).toFixed(3), bobY:+(inst.bobY||0).toFixed(3),
+        return { ready:!!inst.ready, failed:!!inst.failed, g:inst.g, outfit:inst.outfit || '', mk:inst._mk || '', h:inst.h, x:inst.x, y:inst.y, z:inst.z, ry:inst.ry, rotX:+(inst.rotX||0).toFixed(3), rotZ:+(inst.rotZ||0).toFixed(3), bobY:+(inst.bobY||0).toFixed(3),
           visible:!!inst.group.visible, want:!!inst.visibleWant, hasMesh:!!inst.mesh, hostVisible: inst.host ? !!inst.host.visible : null,
           scale: inst.mesh ? [+inst.mesh.scale.x.toFixed(3), +inst.mesh.scale.y.toFixed(3), +inst.mesh.scale.z.toFixed(3)] : null, tris:tris, fwd:fwd, worldPos:wp,
           motion: inst.motion || '', anim: SR.Avatar3D.motionInfo ? SR.Avatar3D.motionInfo(inst) : null };
@@ -10612,7 +10622,7 @@ function boot(){
       else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }
       else if(which && which.indexOf('veh_') === 0){ const k = which.slice(4); const r = (VROOT[k] && VROOT[k].userData.refs) || null; inst = r ? r.avatar3d : null; }
       if(!inst) return null;
-      return { info: SR.Avatar3D.motionInfo(inst), bones: SR.Avatar3D.boneInfo(inst), x:inst.x, y:inst.y, z:inst.z, tilt:+(inst.rotX||0).toFixed(3), h:inst.h, g:inst.g, visible:!!inst.group.visible, hostVisible: inst.host ? !!inst.host.visible : null };
+      return { info: SR.Avatar3D.motionInfo(inst), bones: SR.Avatar3D.boneInfo(inst), x:inst.x, y:inst.y, z:inst.z, tilt:+(inst.rotX||0).toFixed(3), h:inst.h, g:inst.g, outfit:inst.outfit || '', mk:inst._mk || '', visible:!!inst.group.visible, hostVisible: inst.host ? !!inst.host.visible : null };
     },
     setCharSpeedMul: (x)=>{ avCharSpeedMul = Number(x) || 1; return avCharSpeedMul; },
     avatar3dRide: (which)=>{ let inst = null;
