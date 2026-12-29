@@ -471,6 +471,7 @@ function loadState(){
       MC.count = Math.max(0, Math.floor(Number(mc.count) || 0));
       MC.lastHomeId = (typeof mc.lastHomeId === 'string') ? mc.lastHomeId.slice(0, 32) : '';
       MC.lastStage = (mc.lastStage === 'jeonse' || mc.lastStage === 'monthly') ? mc.lastStage : '';
+      MC.remindDay = Math.max(0, Math.round(Number(mc.remindDay) || 0));   // 🛎️ v72 체크리스트 D-1/D-0 리마인드 마지막 표시일
       if(MC.active){
         if(!(MC.deadlineDay > 0) && MC.startDay > 0) MC.deadlineDay = MC.startDay + D.moveChecklist.deadlineDays;
         const rec = G.housing && G.housing[MC.homeId];
@@ -508,6 +509,7 @@ function loadState(){
       MB.lastMoveDay = Math.max(0, Math.round(Number(mb.lastMoveDay) || 0));
       MB.lastCost = Math.max(0, Math.round(Number(mb.lastCost) || 0));
       MB.downgraded = mb.downgraded === true;
+      MB.remindDay = Math.max(0, Math.round(Number(mb.remindDay) || 0));   // 🛎️ v72 이사 예약 D-1/D-0 리마인드 마지막 표시일
       if(MB.active){
         const hmB = D.homes.find(h => h.id === MB.homeId);
         if(!C.quotes.some(q => q.id === MB.quoteId)) MB.quoteId = C.defaultQuoteId;
@@ -745,7 +747,8 @@ function saveProfile(){
       done:{resident:Math.round(dd.resident || 0), stamp:Math.round(dd.stamp || 0), snap:Math.round(dd.snap || 0), utility:Math.round(dd.utility || 0)},
       stampPaid:Math.round(MC.stampPaid || 0), allClearDay:Math.round(MC.allClearDay || 0),
       missed:!!MC.missed, missedDay:Math.round(MC.missedDay || 0), disputeApplied:!!MC.disputeApplied, disputeDay:Math.round(MC.disputeDay || 0), disputeCount:Math.floor(MC.disputeCount || 0),
-      count:Math.floor(MC.count || 0), lastHomeId:(typeof MC.lastHomeId === 'string' ? MC.lastHomeId : ''), lastStage:(MC.lastStage === 'jeonse' || MC.lastStage === 'monthly') ? MC.lastStage : ''});
+      count:Math.floor(MC.count || 0), lastHomeId:(typeof MC.lastHomeId === 'string' ? MC.lastHomeId : ''), lastStage:(MC.lastStage === 'jeonse' || MC.lastStage === 'monthly') ? MC.lastStage : '',
+      remindDay:Math.max(0, Math.round(MC.remindDay || 0))});
   }
   // 🏦 v35/v36 전세자금대출 저장 (sr3d.jeonseLoan v1 — principal · rate · homeId · nextPayDay · overdueCount · totalInterestPaid · v36 baseApr/rateType/refi/conv)
   if(G.jeonseLoan){
@@ -4075,7 +4078,7 @@ function moveChecklistDefaults(){
   return {v:1, active:false, homeId:'', stage:'', name:'', startDay:0, deadlineDay:0,
     done:{resident:0, stamp:0, snap:0, utility:0}, stampPaid:0, allClearDay:0,
     missed:false, missedDay:0, disputeApplied:false, disputeDay:0, disputeCount:0,
-    count:0, lastHomeId:'', lastStage:''};
+    count:0, lastHomeId:'', lastStage:'', remindDay:0};
 }
 function moveChecklistOf(){ return G.moveChecklist || (G.moveChecklist = moveChecklistDefaults()); }
 function moveChecklistDoneCount(MC){
@@ -4249,7 +4252,7 @@ function moveChecklistInlineHtml(homeId){
 function moveBookingDefaults(){
   return {v:1, active:false, homeId:'', homeName:'', stage:'', quoteId:'', quoteName:'', dateId:'',
     bookDay:0, moveDay:0, cost:0, settledDay:0, status:'', count:0, cancelCount:0,
-    penaltyPaid:0, damagePaid:0, lastHomeId:'', lastStage:'', lastQuoteId:'', lastMoveDay:0, lastCost:0, downgraded:false};
+    penaltyPaid:0, damagePaid:0, lastHomeId:'', lastStage:'', lastQuoteId:'', lastMoveDay:0, lastCost:0, downgraded:false, remindDay:0};
 }
 function moveBookingOf(){ return G.moveBooking || (G.moveBooking = moveBookingDefaults()); }
 function moveBookingSaveObj(){
@@ -4260,7 +4263,7 @@ function moveBookingSaveObj(){
     settledDay:Math.round(M.settledDay || 0), status:(typeof M.status === 'string' ? M.status : ''), count:Math.floor(M.count || 0), cancelCount:Math.floor(M.cancelCount || 0),
     penaltyPaid:Math.round(M.penaltyPaid || 0), damagePaid:Math.round(M.damagePaid || 0),
     lastHomeId:(typeof M.lastHomeId === 'string' ? M.lastHomeId : ''), lastStage:(M.lastStage || ''), lastQuoteId:(typeof M.lastQuoteId === 'string' ? M.lastQuoteId : ''),
-    lastMoveDay:Math.round(M.lastMoveDay || 0), lastCost:Math.round(M.lastCost || 0), downgraded:!!M.downgraded};
+    lastMoveDay:Math.round(M.lastMoveDay || 0), lastCost:Math.round(M.lastCost || 0), downgraded:!!M.downgraded, remindDay:Math.max(0, Math.round(M.remindDay || 0))};
 }
 function moveBookingStageName(stage){ return stage === 'jeonse' ? '전세' : stage === 'own' ? '자가' : '월세'; }
 function moveBookingQuoteById(id){
@@ -4332,7 +4335,7 @@ function moveBookingBook(homeId, stage, quoteId, dateId){
   if(days === 0) return moveBookingDoSettle(moveDay, {immediate:true, homeId:homeId, stage:stage, quote:quote, date:date});   // 즉시 이사 = 지금 바로 계약·입주·이사비 정산
   MB.active = true; MB.homeId = homeId; MB.homeName = tgt.homeName; MB.stage = stage;
   MB.quoteId = quote.id; MB.quoteName = quote.name; MB.cost = quote.cost;
-  MB.dateId = date.id; MB.bookDay = G.day; MB.moveDay = moveDay; MB.settledDay = 0; MB.status = 'booked';
+  MB.dateId = date.id; MB.bookDay = G.day; MB.moveDay = moveDay; MB.settledDay = 0; MB.status = 'booked'; MB.remindDay = 0;
   G.mbArm = '';
   saveProfile(); updateHUD(); SR.Audio.sfx('ok'); haptic(15);
   if(G.started){
@@ -4437,6 +4440,56 @@ function moveBookingSettle(newDay){
   if(!(due > 0) || newDay < due) return null;
   if(MB.settledDay > 0) return null;
   return moveBookingDoSettle(newDay, {});
+}
+/* ============ 🛎️ v72 이사 예약 D-1/D-0 · 입주 체크리스트 D-1/D-0 리마인드 ============
+   settleLedgerDay 하루 전환 때 1회 멱등(같은 날 중복 0) · D-0 이사 예약은 moveBookingSettle 직전에 안내
+   · 토스트는 기존 toast() 사용 → v70 탭 닫기 · v71 Enter/Space/Escape 닫기 · 최대 3장 캡 그대로 */
+function moveBookingReminderOnDay(newDay){
+  const MB = G.moveBooking; if(!MB || !MB.active) return null;
+  const moveDay = Math.max(0, Math.round(MB.moveDay || 0)); if(!(moveDay > 0)) return null;
+  const dayKey = Math.max(0, Math.round(Number(newDay) || 0));
+  const dLeft = moveDay - dayKey;
+  if(dLeft !== 1 && dLeft !== 0) return null;
+  if(MB.remindDay === dayKey) return null;   // 같은 날 재호출 중복 0
+  const C = D.moveBooking, cost = Math.max(0, Math.round(MB.cost || 0));
+  const rate = dLeft >= 1 ? C.penaltyD1 : C.penaltySame;
+  const penalty = r100(cost * rate);
+  const home = MB.homeName || MB.homeId || '새 집';
+  const stage = moveBookingStageName(MB.stage);
+  MB.remindDay = dayKey;
+  let msg;
+  if(dLeft === 1){
+    msg = '🚚 내일 이사 예정! 무료 취소·변경 마감 확인<br><small>' + home + ' ' + stage + ' · 입주일 Day ' + moveDay + ' (내일) · 지금 변경·취소하면 위약금 ' + Math.round(rate * 100) + '%' + (penalty > 0 ? ' · ' + U.won(penalty) : '') + ' · 한빛부동산에서 예약·무료 취소 마감 확인</small>';
+  } else {
+    msg = '🚚 오늘 이사 예정! 이사비 정산·입주 체크리스트 자동 오픈<br><small>' + home + ' ' + stage + ' · Day ' + moveDay + ' · 오늘 정산 때 이사비 ' + U.won(cost) + ' 자동 출금 → 계약·입주 전환 + 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 시작 · 변경·취소 위약금 ' + Math.round(rate * 100) + '%</small>';
+  }
+  if(G.started) toast(msg, dLeft === 1 ? 'gold' : 'warn', 5200);
+  return {kind:'moveBooking', dLeft:dLeft, day:dayKey, moveDay:moveDay, penalty:penalty};
+}
+function moveChecklistReminderOnDay(newDay){
+  const MC = G.moveChecklist; if(!MC || !MC.active) return null;
+  const P = D.moveChecklist;
+  const doneCount = moveChecklistDoneCount(MC), total = P.items.length;
+  if(doneCount >= total) return null;   // 전체 완료 시 미노출
+  const rec = G.housing && G.housing[MC.homeId];
+  if(!rec || (rec.stage !== 'jeonse' && rec.stage !== 'monthly')) return null;
+  const due = Math.max(0, Math.round(MC.deadlineDay || 0)); if(!(due > 0)) return null;
+  const dayKey = Math.max(0, Math.round(Number(newDay) || 0));
+  const dLeft = due - dayKey;
+  if(dLeft !== 1 && dLeft !== 0) return null;
+  if(MC.remindDay === dayKey) return null;   // 같은 날 재호출 중복 0
+  const left = total - doneCount;
+  const leftNames = P.items.filter(it => !(MC.done && MC.done[it.id] > 0)).map(it => it.name).join(' · ');
+  MC.remindDay = dayKey;
+  const msg = '📋 입주 체크리스트 마감 임박! 미완료 ' + left + '건<br><small>' + (MC.name || '내 집') + ' · ' + (dLeft === 1 ? '내일 D-1' : '오늘 D-0') + ' 마감 (Day ' + due + ') · 미완료: ' + leftNames + ' · 예적금 🛡️ 카드·한빛부동산에서 1탭 완료 (확정일자 ₩' + P.stampCost + ')</small>';
+  if(G.started) toast(msg, 'warn', 5200);
+  return {kind:'checklist', dLeft:dLeft, day:dayKey, deadlineDay:due, left:left};
+}
+function moveRemindersOnDay(newDay){
+  const out = {day:Math.max(0, Math.round(Number(newDay) || 0)), booking:null, checklist:null};
+  try{ out.booking = moveBookingReminderOnDay(newDay); }catch(e){}
+  try{ out.checklist = moveChecklistReminderOnDay(newDay); }catch(e){}
+  return out;
 }
 /* 🗑️ 예약 해제 공통 — D-2 이상 무료 · D-1 위약금 20% · 당일 30% (이미 현금 차감 → today.moveCost 선불 · 이중 차감 0) */
 function moveBookingRelease(mode){
@@ -7482,6 +7535,8 @@ function settleLedgerDay(newDay){
   try { jeonseMoveAutoSettle(newDay); } catch(e){}
   // 🚨 v49 전세대출 기한이익상실(EOD) D-0 — 기한 도과 시 강제 퇴거(비파괴 · ledgerTotals 이전이라 이사·비용 선불 정합 · 멱등)
   let eodRes = null; try { eodRes = jeonseLoanEodSettle(newDay); } catch(e){ eodRes = null; }
+  // 🛎️ v72 이사 예약 D-1/D-0 · 입주 체크리스트 D-1/D-0 리마인드 — 하루 전환 1회 멱등 · D-0 이사 정산 안내 직전
+  let remRes = null; try { remRes = moveRemindersOnDay(newDay); } catch(e){ remRes = null; }
   // 🚚 v59 이사 예약 입주일(D-0) 정산 — 이사비 1회 멱등 출금 → 계약·입주 전환 → 📋 v45 체크리스트 자동 오픈 (ledgerTotals 이전 · 선불 정합)
   let mbRes = null; try { mbRes = moveBookingSettle(newDay); } catch(e){ mbRes = null; }
   // 📋 v45 입주 체크리스트 D+7 마감 — 미완료 상태로 경과하면 ⚠️ 대항력 미확보 경고(1회 멱등 · 소급 0)
@@ -10873,6 +10928,7 @@ function boot(){
     jeonseRecoveryHistAll:jeonseRecoveryHistAll, jeonseRecoveryHistSummary:jeonseRecoveryHistSummary, jeonseRecoveryHistText:jeonseRecoveryHistText, jeonseRecoveryHistSheetHtml:jeonseRecoveryHistSheetHtml, jeonseRecoveryCopyHist:jeonseRecoveryCopyHist, openJrHistSheet:openJrHistSheet, closeJrHistSheet:closeJrHistSheet, jeonseRecoveryRefundKey:jeonseRecoveryRefundKey, jeonseRecoveryRefundPreview:jeonseRecoveryRefundPreview, jeonseRecoveryRefundLast:()=>JR_REFUND_LAST,
     jeonseMoveBrokerRate:jeonseMoveBrokerRate, jeonseMoveBrokerFee:jeonseMoveBrokerFee, jeonseMoveBrokerActive:jeonseMoveBrokerActive, jeonseMovePkgById:jeonseMovePkgById, jeonseMovePkgCost:jeonseMovePkgCost, jeonseMoveBrokerQuote:jeonseMoveBrokerQuote, jeonseMoveDowngradePlan:jeonseMoveDowngradePlan, jeonseMoveQuote:jeonseMoveQuote, jeonseMoveOut:jeonseMoveOut, jeonseMoveAutoSettle:jeonseMoveAutoSettle, jeonseMoveBoxHtml:jeonseMoveBoxHtml, jeonseMoveInlineHtml:jeonseMoveInlineHtml,
     moveChecklistDefaults:moveChecklistDefaults, moveChecklistOf:moveChecklistOf, moveChecklistQuote:moveChecklistQuote, moveChecklistStart:moveChecklistStart, moveChecklistComplete:moveChecklistComplete, moveChecklistPenaltyApply:moveChecklistPenaltyApply, moveChecklistOnHousingGone:moveChecklistOnHousingGone, moveChecklistSettle:moveChecklistSettle, moveChecklistBoxHtml:moveChecklistBoxHtml, moveChecklistHtml:moveChecklistHtml, moveChecklistInlineHtml:moveChecklistInlineHtml,
+    moveRemindersOnDay:moveRemindersOnDay, moveBookingReminderOnDay:moveBookingReminderOnDay, moveChecklistReminderOnDay:moveChecklistReminderOnDay,
     moveBookingDefaults:moveBookingDefaults, moveBookingOf:moveBookingOf, moveBookingSaveObj:moveBookingSaveObj, moveBookingStageName:moveBookingStageName, moveBookingQuoteById:moveBookingQuoteById, moveBookingDateById:moveBookingDateById, moveBookingRoll:moveBookingRoll, moveBookingTarget:moveBookingTarget, moveBookingQuote:moveBookingQuote, moveBookingPreview:moveBookingPreview, moveBookingBook:moveBookingBook, moveBookingDoSettle:moveBookingDoSettle, moveBookingSettle:moveBookingSettle, moveBookingRelease:moveBookingRelease, moveBookingCancel:moveBookingCancel, moveBookingChange:moveBookingChange, moveBookingUiState:moveBookingUiState, moveBookingHtml:moveBookingHtml, moveBookingCfg:()=>D.moveBooking,
     mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
     homeMarketDefaults:homeMarketDefaults, homeMarketEligible:homeMarketEligible, homeMarketIndex:homeMarketIndex, homeMarketValue:homeMarketValue, homeBoughtPrice:homeBoughtPrice, homeMarketDelta:homeMarketDelta, homeMarketBias:homeMarketBias, homeMarketTick:homeMarketTick, homeSaleQuote:homeSaleQuote, homeMarketHtml:homeMarketHtml, homeCardMarketHtml:homeCardMarketHtml, homeMarketChgText:homeMarketChgText,

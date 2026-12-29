@@ -2132,6 +2132,14 @@ body.gl-lost .dt-wrap.dt-scene .dt-bg{opacity:1 !important;}
 /* 로비 헤더 버튼 묶음 */
 .dt-lobby-hbtns{display:flex; align-items:center; gap:6px;}
 .dt-lobby-hbtns .dt-x{font-size:12px; white-space:nowrap;}
+/* v72 — 로비 내 매칭/지난 매칭 배지 분리: 활성 0·지난 1+일 때 혼동 0 (터치 타깃은 .dt-x 44px 유지) */
+.dt-lobby-hbtns .dt-mmb{display:inline-flex; align-items:center; gap:3px;}
+.dt-lobby-hbtns .dt-mmb b{font-weight:900;}
+.dt-lobby-hbtns .dt-mmb.act b{color:#ffe066;}
+.dt-lobby-hbtns .dt-mmb.past{color:rgba(244,246,255,.72);}
+.dt-lobby-hbtns .dt-mmb.past b{color:#ffd0dc;}
+.dt-lobby-hbtns .dt-mmb-sep{color:var(--muted); margin:0 1px;}
+.dt-lobby-hbtns .dt-x.past-only{background:rgba(255,255,255,.035); border-color:rgba(255,255,255,.16); color:rgba(244,246,255,.74);}
 body.dt-open #toasts{z-index:76;}
 /* v61 — 소개팅(라운드·애프터) 진행 중 부족 모달에서 연 메인 💎 다이아 상점 시트를 소개팅·피팅룸(z 72/74) 위에 띄운다 */
 body.dt-gemshop #sheetWrap{z-index:80;}
@@ -2209,6 +2217,21 @@ body.dt-gemshop #toasts{z-index:82;}
 .dt-wallet-badge{min-height:44px; min-width:44px; padding:0 9px; border-radius:13px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto;
   background:linear-gradient(135deg, rgba(255,209,102,.22), rgba(255,166,28,.14)); border:1px solid rgba(255,209,102,.55); color:#ffe9a8; font-size:12.5px; font-weight:800; white-space:nowrap;}
 .dt-wallet-badge:active{transform:scale(.96);}
+/* v72 — 💎 지갑 잔액 변화 피드백: 짧은 골드 팝 + +N💎 미니 플래시 (prefers-reduced-motion 존중) */
+.dt-gem-badge{position:relative;}
+#dtWalletBal.dt-gem-badge, .dt-gift-bal.dt-gem-badge{display:inline-block; transform-origin:center;}
+@keyframes dtGemPop{0%{transform:scale(1);}30%{transform:scale(1.16);}55%{transform:scale(.98);}100%{transform:scale(1);}}
+@keyframes dtGemFlash{0%{opacity:0; transform:translate(-50%,6px) scale(.82);}25%{opacity:1; transform:translate(-50%,-2px) scale(1.08);}100%{opacity:0; transform:translate(-50%,-16px) scale(1);}}
+.dt-gem-badge.is-pop, #fitBal.is-pop{animation:dtGemPop .62s cubic-bezier(.2,.9,.3,1.25) both;}
+.dt-gem-flash{position:absolute; left:50%; top:-15px; transform:translate(-50%,0); pointer-events:none; user-select:none; white-space:nowrap;
+  font-size:11px; line-height:1; font-weight:900; color:#ffe066; text-shadow:0 0 8px rgba(255,209,102,.85), 0 1px 2px rgba(0,0,0,.65); z-index:6;
+  animation:dtGemFlash .72s ease-out both;}
+.dt-gem-flash.minus{color:#ffb3c1; text-shadow:0 0 8px rgba(255,120,150,.75), 0 1px 2px rgba(0,0,0,.65);}
+#fitBal .dt-gem-flash{top:auto; bottom:-17px;}
+@media (prefers-reduced-motion: reduce){
+  .dt-gem-badge.is-pop, #fitBal.is-pop{animation:none;}
+  .dt-gem-flash{animation:none; opacity:1; transform:translate(-50%,-4px);}
+}
 .dt-testbadge{align-self:center; font-size:10.5px; font-weight:800; color:#ffe066; background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.4); border-radius:999px; padding:4px 10px; text-align:center;}
 .dt-wallet-bal{display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:14px; background:rgba(255,209,102,.1); border:1px solid rgba(255,209,102,.35);}
 .dt-wallet-bal span{font-size:11.5px; color:var(--muted); font-weight:700;}

@@ -80,6 +80,39 @@ function realToday(){ const d = new Date(); return d.getFullYear() + '-' + Strin
 const WD = Object.assign({ v:1, initGrant:30, dailyFree:10, adReward:10, adMaxPerDay:3, adSec:3 }, (DT && DT.wallet) || {});
 const W = { v:1, bal:0, init:false, migratedToMain:false, dailyDay:'', adDay:'', adCount:0, extendAdDay:'', events:{}, log:[], updatedAt:0 };
 const fmtG = (n)=> (SR.U && SR.U.fmt) ? SR.U.fmt(Math.max(0, Math.floor(Number(n) || 0))) : String(Math.max(0, Math.floor(Number(n) || 0)));
+/* ---------- v72 💎 지갑 잔액 변화 피드백 — 짧은 골드 팝 + +N💎 미니 플래시 ---------- */
+let gemPrevBal = null, gemPending = null;
+function gemFlashText(delta){ const n = Math.max(0, Math.floor(Math.abs(Number(delta) || 0))); return (delta < 0 ? '−' : '+') + fmtG(n) + '💎'; }
+function setGemText(el, txt){
+  if(!el) return;
+  const lab = el.querySelector('.dt-gem-txt');
+  if(lab){ lab.textContent = txt; return; }
+  const fl = el.querySelector('.dt-gem-flash');
+  el.textContent = txt;
+  if(fl) el.appendChild(fl);
+}
+function gemPop(el, delta){
+  if(!el || !Number(delta)) return;
+  if(el.classList && !el.classList.contains('dt-gem-badge')) el.classList.add('dt-gem-badge');
+  if(el.classList) el.classList.remove('is-pop');
+  const old = el.querySelector('.dt-gem-flash'); if(old) old.parentNode.removeChild(old);
+  try{ void el.offsetWidth; }catch(e){}   // 리스타트용 리플로우(짧은 간격 연속 보상도 재생)
+  if(el.classList) el.classList.add('is-pop');
+  try{ el.setAttribute('data-gem-delta', String(Math.floor(Number(delta) || 0))); }catch(e){}
+  const fl = document.createElement('span');
+  fl.className = 'dt-gem-flash' + (delta < 0 ? ' minus' : ' plus');
+  fl.setAttribute('aria-hidden', 'true');
+  fl.textContent = gemFlashText(delta);
+  el.appendChild(fl);
+  clearTimeout(el._gemPopTo);
+  el._gemPopTo = setTimeout(()=>{ try{ el.classList.remove('is-pop'); if(fl.parentNode) fl.parentNode.removeChild(fl); }catch(e){} }, 760);
+}
+function gemPopAll(delta){
+  const seen = [];
+  const add = (el)=>{ if(el && seen.indexOf(el) < 0){ seen.push(el); gemPop(el, delta); } };
+  document.querySelectorAll('#datingWrap .dt-gem-badge, #datingWrap [data-dt=walletOpen]').forEach(add);
+  const fb = $('fitBal'); if(fb) add(fb);
+}
 function gemsApi(){ return (window.SR && SR.gems) ? SR.gems : null; }
 function wBal(){ const g = gemsApi(); if(g) return g.get(); const G = window.SR && SR.G; return (G && Number(G.gems)) || 0; }
 function wAdd(n, reason){ const g = gemsApi(); if(g) return g.add(n, reason || 'dating'); const G = window.SR && SR.G; if(G){ G.gems = Math.max(0, (Number(G.gems) || 0) + Math.floor(Number(n) || 0)); if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); } return wBal(); }
@@ -133,15 +166,24 @@ function wAdLeft(){ return Math.max(0, WD.adMaxPerDay - wAdUsed()); }
 function wAdDayRoll(){ const today = realToday(); if(W.adDay !== today){ W.adDay = today; W.adCount = 0; saveW(); } }
 function walletBadgeHtml(){
   const cur = wBal();
-  return '<button class="dt-wallet-badge" type="button" data-dt="walletOpen" aria-label="내 다이아(공용) · 보유 ' + fmtG(cur) + '">💎 ' + fmtG(cur) + '</button>';
+  return '<button class="dt-wallet-badge dt-gem-badge" type="button" data-dt="walletOpen" aria-label="내 다이아(공용) · 보유 ' + fmtG(cur) + '"><span class="dt-gem-txt">💎 ' + fmtG(cur) + '</span></button>';
 }
 function updateWalletBadges(){
   const cur = wBal(), txt = '💎 ' + fmtG(cur);
+  let delta = 0;
+  if(gemPrevBal != null && cur !== gemPrevBal) delta = cur - gemPrevBal;
+  gemPrevBal = cur;
   const nodes = document.querySelectorAll('#datingWrap [data-dt=walletOpen]');
-  for(const el of nodes){ el.textContent = txt; el.setAttribute('aria-label', '내 다이아(공용) · 보유 ' + fmtG(cur)); }
-  const gb = $('dtGiftBal'); if(gb) gb.textContent = txt;
-  const wb = $('dtWalletBal'); if(wb) wb.textContent = txt;
+  for(const el of nodes){ setGemText(el, txt); el.setAttribute('aria-label', '내 다이아(공용) · 보유 ' + fmtG(cur)); }
+  const gb = $('dtGiftBal'); if(gb) setGemText(gb, txt);
+  const wb = $('dtWalletBal'); if(wb) setGemText(wb, txt);
   const fb = document.querySelector('#fitBal b'); if(fb) fb.textContent = fmtG(cur);
+  if(delta){
+    let reason = '';
+    try{ const l = SR.gems && SR.gems.log; const x = l && l[l.length - 1]; reason = (x && x.reason) || ''; }catch(e){}
+    gemPending = {delta:delta, at:Date.now(), reason:reason};
+    gemPopAll(delta);
+  }
 }
 /* v61 — 부족 모달에서 메인 HUD 의 💎 다이아 상점으로 막힘 없이 이동
    · 피팅룸(게임 화면): 피팅룸만 닫고 바로 상점 시트를 연다
@@ -163,11 +205,12 @@ function jumpGemShop(){
   }catch(e){ return false; }
 }
 function openWalletSheet(){
+  if(gemPrevBal == null) gemPrevBal = wBal();   // v72 — 첫 보상 전 기준 잔액 확보
   wAdDayRoll();
   const daily = wDailyDone(), used = wAdUsed(), left = wAdLeft(), ev = W.events || {}, cur = wBal();
   let h = '<div class="dt-modal-t">💎 내 다이아 (공용)</div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
-  h += '<div class="dt-wallet-bal"><span>보유 다이아</span><b id="dtWalletBal">💎 ' + fmtG(cur) + '</b></div>';
+  h += '<div class="dt-wallet-bal"><span>보유 다이아</span><b id="dtWalletBal" class="dt-gem-badge"><span class="dt-gem-txt">💎 ' + fmtG(cur) + '</span></b></div>';
   h += '<div class="dt-wallet-note">' + esc(DT.copy.walletNote) + '</div>';
   h += '<button class="dt-mrow' + (daily ? ' done' : '') + '" type="button" data-dt="walletDaily"' + (daily ? ' disabled' : '') + '>📅 오늘의 무료 출석 · 💎 ' + WD.dailyFree + (daily ? ' <i>오늘 완료 · 내일 또</i>' : ' 받기 <i>하루 1회</i>') + '</button>';
   h += '<button class="dt-mrow" type="button" data-dt="walletAd"' + (left <= 0 ? ' disabled' : '') + '>📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + used + '/' + WD.adMaxPerDay + (left <= 0 ? ' · 내일 다시' : '') + '</i></button>';
@@ -177,6 +220,9 @@ function openWalletSheet(){
   h += '<button class="dt-mrow shop" type="button" data-dt="openGemShop" id="dtWalletShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
   openModal(h);
+  /* v72 — 보상 직후 새로 그린 지갑 시트 잔액에도 같은 팝·미니 플래시를 이어서 재생 */
+  const wb = $('dtWalletBal');
+  if(wb && gemPending && (Date.now() - gemPending.at) < 1500) gemPop(wb, gemPending.delta);
 }
 function walletClaimDaily(){
   if(wDailyDone()){ toast('📅 오늘 출석 보상은 이미 받았어요 — 내일 또 받을 수 있어요', '', 2200); return; }
@@ -1055,7 +1101,14 @@ function updateLobbyDom(){
   if(mine) mine.textContent = '내 오늘 매칭 ' + (matchingToday()) + '쌍 · 세션 ' + (P.stats.sessions || 0);
   updateMyAvatarCard();
   const mm = $('dtMyMatches');
-  if(mm){ const nm = activeMatches().length, pm = expiredMatches().length; mm.classList.toggle('hidden', !(nm || pm)); mm.textContent = nm ? ('💬 내 매칭 ' + nm) : ('💬 지난 매칭 ' + pm); }
+  if(mm){ const nm = activeMatches().length, pm = expiredMatches().length; mm.classList.toggle('hidden', !(nm || pm));
+  mm.classList.toggle('past-only', !nm && pm > 0);
+  mm.setAttribute('data-active', String(nm)); mm.setAttribute('data-past', String(pm));
+  if(nm && pm) mm.innerHTML = '<span class="dt-mmb act" data-match-badge="active">💬 내 매칭 <b>' + nm + '</b></span><span class="dt-mmb-sep">·</span><span class="dt-mmb past" data-match-badge="past">🕓 <b>' + pm + '</b></span>';
+  else if(nm) mm.innerHTML = '<span class="dt-mmb act" data-match-badge="active">💬 내 매칭 <b>' + nm + '</b></span>';
+  else if(pm) mm.innerHTML = '<span class="dt-mmb past" data-match-badge="past">🕓 지난 매칭 <b>' + pm + '</b></span>';
+  else mm.textContent = '';
+  mm.setAttribute('aria-label', (nm || pm) ? ((nm ? '진행 중인 내 매칭 ' + nm + '건' : '진행 중인 매칭 0건') + (pm ? ' · 만료된 지난 매칭 ' + pm + '건' : '') + ' — 내 매칭 목록 열기') : '내 매칭 목록 열기'); }
 }
 function matchingToday(){
   const rd = P.rewardDay || {};
@@ -2468,7 +2521,7 @@ function openGiftSheet(){
   if(!ctx){ toast('지금은 선물을 보낼 수 없어요', 'warn', 2200); return; }
   wAdDayRoll();
   const cur = wBal();
-  let h = '<div class="dt-gift-head"><div class="dt-modal-t">🎁 매너 선물 보내기</div><span class="dt-gift-bal" id="dtGiftBal">💎 ' + fmtG(cur) + '</span></div>';
+  let h = '<div class="dt-gift-head"><div class="dt-modal-t">🎁 매너 선물 보내기</div><span class="dt-gift-bal dt-gem-badge" id="dtGiftBal"><span class="dt-gem-txt">💎 ' + fmtG(cur) + '</span></span></div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
   h += '<div class="dt-gift-grid">';
   for(const g of (DT.gifts || [])){
@@ -4192,7 +4245,7 @@ function updateWardrobeDom(){
     c.setAttribute('aria-pressed', it.id === sel.id ? 'true' : 'false');
     const be = c.querySelector('.dt-wd-bdg'); if(be){ be.className = 'dt-wd-bdg ' + bd.cls; be.textContent = bd.txt; }
   });
-  const wb = box.querySelector('[data-dt=walletOpen]'); if(wb) wb.textContent = '💎 ' + fmtG(wBal());
+  const wb = box.querySelector('[data-dt=walletOpen]'); if(wb) setGemText(wb, '💎 ' + fmtG(wBal()));
 }
 function showWardrobe(from){
   ensureDom();
@@ -4426,7 +4479,7 @@ function ensureFitDom(){
         '<button class="fit-gbtn f" type="button" data-fit="gender" data-g="f" aria-pressed="false">👩 여자</button>' +
         '<button class="fit-gbtn m" type="button" data-fit="gender" data-g="m" aria-pressed="false">👨 남자</button>' +
       '</div>' +
-      '<div class="fit-bal" id="fitBal" aria-label="보유 다이아">💎 <b>0</b></div>' +
+      '<div class="fit-bal dt-gem-badge" id="fitBal" aria-label="보유 다이아">💎 <b>0</b></div>' +
     '</div>' +
     '<div class="fit-ctx" id="fitCtx">🌃 서울 거리</div>' +
     '<button class="fit-close" id="fitClose" type="button" data-fit="close" aria-label="피팅룸 닫기 · 저장하지 않고 나가기">✕</button>' +
@@ -5385,6 +5438,7 @@ function isOpen(){ return !!(wrap && !wrap.classList.contains('hidden') && st.op
 loadP();
 loadW();
 loadAV();
+gemPrevBal = wBal();   // v72 — 첫 잔액 변화에서도 팝 애니메이션이 뜨도록 기준 잔액 초기화
 st.profile = P.profile;
 st.gateStep = 0;
 
@@ -5476,6 +5530,8 @@ SR.Dating = {
     wallet: ()=>W,
     saveW: saveW,
     walletAdd: (n)=>{ const v = Number(n) || 0; const cur = v < 0 ? (wSpend(-v, 'debug_walletAdd') ? wBal() : wBal()) : wAdd(v, 'debug_walletAdd'); return cur; },
+    gemFlash: ()=>gemPending,   // v72 QA — 마지막 잔액 변화 피드백 {delta, at, reason}
+    openWallet: openWalletSheet,
     doExtend: doExtend,
     adoptExtend: adoptExtend,
     afterTrack: ()=>{ afterTrack(); },
