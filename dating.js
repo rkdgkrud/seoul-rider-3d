@@ -4332,16 +4332,22 @@ const FIT_PATCH_BASE = {
    · mx/my = 각 코디 초상화의 실제 입술 무게중심(붉은기 가중 centroid) 실측값 → 입술 스탬프(중심=앵커로 재빌드)가 원래 입술 위에 1:1 정합 */
 const FIT_FACE_CAL = {
   female_outfit_red_dress:    { cx:271.25, ey:138.75, ed:37.5, mx:270.1, my:164.2, mw:26.0 },
-  female_outfit_rider_jacket: { cx:270.75, ey:140.65, ed:38.5, mx:270.8, my:165.0, mw:26.0 },
-  female_outfit_denim_y2k:    { cx:271.4,  ey:148.2,  ed:37.8, mx:269.5, my:171.4, mw:26.0 },
-  female_outfit_suit_emerald: { cx:270.4,  ey:141.0,  ed:34.8, mx:269.8, my:164.7, mw:24.0 },
+  /* v69 — 여성 신규 3종 눈·입술 정밀 실측(540×720 초상화 아이리스 중심 교차선 T=120 서브픽셀 실측 · v66 은 눈 간격 3.8~7.3px 과대)
+     rider  L(254.61,142.12) R(285.84,142.14) → cx 270.22 ey 142.13 ed 31.23 (v66 38.5) · 입술 붉은기 무게중심(3창 평균 + female_base 앵커 보정) 270.85,164.54
+     denim  L(254.60,149.12) R(285.77,149.12) → cx 270.19 ey 149.12 ed 31.17 (v66 37.8) · 입술 269.20,170.98
+     emerald L(254.65,141.57) R(285.83,141.56) → cx 270.24 ey 141.56 ed 31.19 (v66 34.8) · 입술 269.58,164.19
+     · 세 코디 모두 눈선 기울기 rot 0 (수평) · mw 는 v67 튜닝값(오리입 제거) 유지 */
+  female_outfit_rider_jacket: { cx:270.22, ey:142.13, ed:31.23, mx:270.85, my:164.54, mw:26.0 },
+  female_outfit_denim_y2k:    { cx:270.19, ey:149.12, ed:31.17, mx:269.2,  my:170.98, mw:26.0 },
+  female_outfit_suit_emerald: { cx:270.24, ey:141.56, ed:31.19, mx:269.58, my:164.19, mw:24.0 },
   /* v68 — 남성 신규 3종 눈 캘리브레이션 정밀 실측(276×720 초상화 아이리스 중심 교차선 실측 + 6~10° 눈선 기울기 rot)
      navy   L(106.4,71.9) R(137.6,68.8) → cx 122.0 ey 70.35 ed 31.35 rot −5.67°   (v67 121.25/67.85/32.5 → 눈보다 2.5px 위·기울기 무시)
      varsity L(109.2,82.3) R(140.3,79.0) → cx 124.75 ey 80.65 ed 31.27 rot −6.06°  (v67 124.25/79.65/34.5 → 간격 10% 과대)
      beige  L(115.0,82.0) R(143.0,77.1) → cx 129.0 ey 79.55 ed 28.43 rot −9.93°   (v67 125.0/78.65/36.0 → 중심 −4px·간격 27% 과대)
      · rot = 눈선 기울기(deg, CSS 회전·음수=오른쪽 눈이 위) → 눈 레이어를 앵커(cx,ey) 축으로 회전해 좌·우 눈동자 1:1 정합
      · 머리 기울기가 큰 코디의 좌우 2.5px 위·아래 어긋남(지우침) 제거 */
-  male_outfit_navy_suit:      { cx:122.0,  ey:70.35, ed:31.35, rot:-5.67, mx:123.2, my:99.0,  mw:18.0, tint:'fitTintWarm' },
+  /* v69 — navy 입술 앵커 my 99.0 → 98.26 (실측 붉은기 무게중심 97.75 + male_base 캘리브레이션 오프셋 0.51 = 98.26 · 0.74px 미세 보정) */
+  male_outfit_navy_suit:      { cx:122.0,  ey:70.35, ed:31.35, rot:-5.67, mx:123.2, my:98.26, mw:18.0, tint:'fitTintWarm' },
   male_outfit_varsity:        { cx:124.75, ey:80.65, ed:31.27, rot:-6.06, mx:125.8, my:104.1, mw:22.5, tint:'fitTintWarm' },
   male_outfit_beige_coat:     { cx:129.0,  ey:79.55, ed:28.43, rot:-9.93, mx:129.5, my:103.4, mw:22.5, tint:'fitTintWarm' }
 };

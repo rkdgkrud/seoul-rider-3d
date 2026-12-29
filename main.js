@@ -10653,6 +10653,19 @@ function boot(){
       inst.mesh.traverse(o=>{ if(o.isSkinnedMesh){ skinned++; if(o.frustumCulled) culled++; } });
       return { skinned:skinned, culled:culled };
     },
+    /* v69 — QA 전용: 지정 정점 인덱스의 스킨 적용 월드 좌표 (네이비 수트 오른손목 스파이크 제거 실측) */
+    avatar3dSkin: (which, idxs)=>{ let inst = null;
+      if(which === 'char') inst = charG.userData.refs.avatar3d;
+      else if(which === 'veh'){ const vid = vehKind(activeVehId()); const r = (VROOT[vid] && VROOT[vid].userData.refs) || null; inst = r ? r.avatar3d : null; }
+      else if(which && which.indexOf('veh_') === 0){ const k = which.slice(4); const r = (VROOT[k] && VROOT[k].userData.refs) || null; inst = r ? r.avatar3d : null; }
+      if(!inst || !inst.mesh) return null;
+      let sk = null; inst.mesh.updateWorldMatrix(true, true);
+      inst.mesh.traverse(o=>{ if(o.isSkinnedMesh && !sk) sk = o; });
+      if(!sk || !sk.boneTransform) return null;
+      const pos = sk.geometry.attributes.position, v = new THREE.Vector3(), out = [];
+      for(let q = 0; q < idxs.length; q++){ const i = idxs[q]; v.fromBufferAttribute(pos, i); sk.boneTransform(i, v); v.applyMatrix4(sk.matrixWorld); out.push([+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)]); }
+      return out;
+    },
     openMinigame(id){ if(SR.MG) SR.MG.open(id); }, layoutModePill };
 }
 window.addEventListener('error', e=>{
