@@ -1068,6 +1068,10 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-daylbl{flex:1; text-align:center; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9.5px; color:var(--muted); white-space:nowrap;}
 .lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
 .lg-week b{color:var(--txt); font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
+/* v73 — 📊 가계부 주간 영수증 구상권 상환 합계 1줄(0원이면 숨김) */
+.lg-week.lg-week-jr{margin-top:4px; padding-top:6px; border-top:1px dashed rgba(255,209,102,.24); color:#ffe9c2;}
+.lg-week.lg-week-jr small{font-size:10px; font-weight:600; color:var(--muted);}
+.lg-week.lg-week-jr b{color:#ffe066;}
 /* v16 — 🧾 1버튼 추가(가시 9버튼: 기본 8 + 주행 중 📱 핸들 뷰)에도 빠른바·가속 버튼 겹침 0 유지 — 설계서 §3.5 폴백 */
 .hud-right{gap:5px;}
 .hud-btns{gap:1px;}
@@ -2249,6 +2253,16 @@ body.dt-gemshop #toasts{z-index:82;}
 .dt-ad-prog{height:8px; border-radius:999px; background:rgba(255,255,255,.1); overflow:hidden;}
 .dt-ad-prog i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#ffd166,#ff7a45); transition:width .2s linear;}
 .dt-ad-note{font-size:11px; color:rgba(244,246,255,.86); line-height:1.5; text-align:center;}
+/* v73 — 📺 지갑 시트 보상형 광고 게이지(●○○ 1/3 ~ ●●● 3/3) + 3초 모달 접근성 */
+.dt-mrow.dt-ad-row{display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:4px; padding:8px 14px; min-height:52px;}
+.dt-ad-row-t{display:block;}
+.dt-ad-row-b{display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:20px;}
+.dt-ad-row-b > i{margin-left:0;}
+.dt-ad-gauge{display:inline-flex; align-items:center; gap:2px; line-height:1;}
+.dt-ad-gauge i{font-style:normal; font-size:12px; margin-left:0; color:rgba(255,255,255,.26);}
+.dt-ad-gauge i.on{color:#ffe066; text-shadow:0 0 6px rgba(255,209,102,.65);}
+.dt-ad-gauge-n{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; font-weight:800; color:#ffe066; margin-left:3px;}
+.dt-modal-card.dt-ad-dialog:focus{outline:none;}
 /* 매너 선물 시트 */
 .dt-gift-head{display:flex; align-items:center; justify-content:space-between; gap:8px;}
 .dt-gift-bal{font-size:13px; font-weight:800; color:#ffe066; background:rgba(255,209,102,.14); border:1px solid rgba(255,209,102,.4); border-radius:999px; padding:5px 10px; white-space:nowrap;}
