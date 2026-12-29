@@ -2619,3 +2619,41 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .hh-due.warn b{color:#ffd166;}
 .hh-due.none{color:var(--muted); font-weight:700;}
 .hh-due.none small{font-style:normal;}
+
+/* 🚚 v59 이사 예약 — 포장이사 견적 3종 · 입주일 D-N · D-0 자동 정산 → v45 체크리스트 자동 오픈 (한빛부동산 상단 카드 · 44px) */
+.mb-card{margin:6px 0 8px; border-radius:14px; padding:9px 10px; background:linear-gradient(160deg, rgba(120,150,255,.12), rgba(255,209,102,.05)); border:1px solid rgba(140,180,255,.44); display:flex; flex-direction:column; gap:5px; min-width:0;}
+.mb-card.active{border-color:rgba(255,150,110,.7); background:linear-gradient(160deg, rgba(255,110,80,.14), rgba(255,209,102,.05));}
+.mb-top{display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:800; color:#eef2ff; min-width:0;}
+.mb-top span{flex:1 1 auto; min-width:0; word-break:keep-all;}
+.mb-badge{flex:0 0 auto; font-style:normal; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px; color:#fff3d0; background:rgba(255,209,102,.18); border:1px solid rgba(255,209,102,.55); white-space:nowrap;}
+.mb-badge.off{color:var(--muted); background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.16);}
+.mb-sub{font-size:10px; line-height:1.45; color:#cfd8ee; word-break:keep-all;}
+.mb-sub b{color:#fff3d0;}
+.mb-lbl{font-size:10px; font-weight:800; color:#ffe9b0; letter-spacing:.02em; margin-top:1px;}
+.mb-chips{display:flex; flex-wrap:wrap; gap:4px; min-width:0;}
+.mb-chip{flex:1 1 auto; min-width:0; min-height:44px; padding:4px 7px; border-radius:11px; font-size:10.5px; font-weight:800; line-height:1.25; color:#dfe8ff; background:rgba(120,150,255,.12); border:1px solid rgba(140,165,255,.4); word-break:keep-all; transition:transform .07s;}
+.mb-chip small{display:block; font-size:9px; font-weight:600; color:var(--muted);}
+.mb-chip.on{color:#fff; background:rgba(255,209,102,.2); border-color:rgba(255,209,102,.75);}
+.mb-chip.on small{color:#ffe9b0;}
+.mb-chip:active{transform:scale(.98);}
+.mb-chip[disabled]{opacity:.36; pointer-events:none;}
+.mb-dates{display:grid; grid-template-columns:repeat(4,1fr); gap:4px;}
+.mb-pkgs{display:grid; grid-template-columns:repeat(3,1fr); gap:4px; min-width:0;}
+.mb-pkg{min-width:0; min-height:70px; padding:5px 4px; border-radius:11px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:1px; font-size:10px; font-weight:800; line-height:1.25; color:#e7edff; background:rgba(120,150,255,.12); border:1px solid rgba(140,165,255,.4); word-break:keep-all; transition:transform .07s;}
+.mb-pkg .mb-pkg-ic{font-size:15px; line-height:1.1;}
+.mb-pkg b{font-size:10px; color:#fff;}
+.mb-pkg .mb-pkg-cost{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12.5px; color:#fff3d0; letter-spacing:.01em; white-space:nowrap;}
+.mb-pkg small{font-size:8.5px; font-weight:700; color:var(--muted); line-height:1.3;}
+.mb-pkg.on{color:#fff; background:rgba(255,209,102,.2); border-color:rgba(255,209,102,.75);}
+.mb-pkg.on small{color:#ffe9b0;}
+.mb-pkg:active{transform:scale(.98);}
+.mb-sum{padding:6px 8px; border-radius:10px; font-size:10px; line-height:1.45; color:#dfe8ff; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14); word-break:keep-all;}
+.mb-sum b{color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; letter-spacing:.01em;}
+.mb-warn{padding:6px 8px; border-radius:10px; font-size:10px; font-weight:800; line-height:1.45; color:#ffd9d0; background:rgba(255,90,110,.14); border:1px solid rgba(255,120,120,.55); word-break:keep-all;}
+.mb-go{width:100%; min-height:48px; border-radius:12px; font-size:12px; font-weight:800; line-height:1.3; color:#1b1405; background:linear-gradient(135deg,#ffd166,#ffb347); border:1px solid rgba(255,209,102,.9); word-break:keep-all;}
+.mb-go[disabled]{opacity:.4; pointer-events:none; filter:grayscale(.4);}
+.mb-btns{display:grid; grid-template-columns:1fr 1fr; gap:5px;}
+.mb-btn{min-width:0; min-height:46px; padding:5px 7px; border-radius:11px; font-size:10.5px; font-weight:800; line-height:1.3; color:#dfe8ff; background:rgba(120,150,255,.14); border:1px solid rgba(140,165,255,.45); word-break:keep-all;}
+.mb-btn small{display:block; font-size:9px; font-weight:700; color:var(--muted);}
+.mb-btn.danger{color:#ffd9d0; background:rgba(255,90,110,.14); border-color:rgba(255,120,120,.55);}
+.mb-note{font-size:9.5px; line-height:1.45; color:var(--muted); word-break:keep-all;}
