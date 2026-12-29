@@ -535,10 +535,26 @@ SR.Actors.buildScooter = function(){
   // 리어 허거 (뒷바퀴 위 아치) · 머드플랩
   push(darks, GEO.hugger, 0, 0.27, -0.66, 1.70, 1, 1);
   push(darks, UBOX, 0, 0.215, -0.945, 0.115, 0.085, 0.02, 0.25, 0, 0);
-  // 짐받이 레일 + 받침 플레이트 (배달통 받침 y 0.848) + 지지 스트럿
-  for(const sx of [-1,1]) push(darks, UBOX, sx*0.155, 0.84, -1.00, 0.03, 0.03, 0.56);
-  push(darks, UBOX, 0, 0.835, -1.00, 0.34, 0.022, 0.52);
-  for(const sx of [-1,1]) strut(darks, [sx*0.14, 0.70, -0.80], [sx*0.155, 0.83, -0.86], 0.014);
+  // ---------- v60 — 리어 스틸 캐리어 받침 · 고정 브래킷 (배달통 바닥 y 0.848 · Lv1 x ±0.29 · z −1.29~−0.71) ----------
+  // 받침 플레이트 (상단 0.848 = 배달통 바닥 밀착 · x ±0.26 · z −1.27~−0.73)
+  push(darks, UBOX, 0, 0.842, -1.00, 0.52, 0.012, 0.54);
+  // 좌우 스틸 레일 (x ±0.272 · y 0.826~0.848 · z −1.29~−0.71) + 하부 크로스바 3열
+  for(const sx of [-1,1]) push(alloys, UBOX, sx*0.272, 0.837, -1.00, 0.024, 0.022, 0.58);
+  for(const zz of [-1.265, -1.00, -0.735]) push(alloys, UBOX, 0, 0.830, zz, 0.54, 0.016, 0.022);
+  // 리어 범퍼 크로스바 (배달통 뒤 하단 · z −1.313~−1.291 · y 0.825~0.847 · x ±0.28)
+  push(alloys, UBOX, 0, 0.836, -1.302, 0.56, 0.022, 0.022);
+  // 모서리 고정 브래킷 4개 — 배달통 모서리 보호대(±0.270~0.306) 바깥 클램프 + 풋 + 볼트
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    const cz = -1.00 + sz*0.288;
+    push(alloys, UBOX, sx*0.314, 0.872, cz, 0.012, 0.052, 0.052);                       // 클램프 수직 플레이트 (x 0.308~0.320 · y 0.846~0.898)
+    push(alloys, UBOX, sx*0.292, 0.842, cz, 0.040, 0.010, 0.052);                       // 클램프 풋 (레일↔브래킷 · y 0.837~0.847)
+    push(alloys, UCYL, sx*0.324, 0.878, cz, 0.007, 0.008, 0.007, 0, 0, Math.PI/2);      // 볼트 헤드 (x 0.320~0.328)
+  }
+  // 지지 스트럿 2쌍 — 앞(시트 하부→캐리어) · 뒤(테일 프레임→캐리어 후방)
+  for(const sx of [-1,1]){
+    strut(alloys, [sx*0.135, 0.70, -0.80], [sx*0.262, 0.826, -0.86], 0.013);
+    strut(alloys, [sx*0.155, 0.70, -0.895], [sx*0.262, 0.826, -1.22], 0.012);
+  }
   // 테일램프 하우징 · 번호판 브래킷/프레임
   push(darks, UBOX, 0, 0.665, -0.895, 0.30, 0.065, 0.045);
   push(darks, UBOX, 0, 0.555, -0.905, 0.055, 0.10, 0.035);
@@ -725,6 +741,7 @@ SR.Actors.buildScooter = function(){
     phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts, reflMat:reflMat, muffler:muffler,
     steerG:steerG, steerAxis:steerAxis, steerAmp:0.26, gripL:gripL, gripR:gripR,
     deckTopY:0.342, seatTopY:0.794, handlebarY:1.03, gripX:0.295, wheelR:0.27, v52:true, v53:true, fairing:!!SC_FAIR_GEO,
+    v60Rack:{ plate:{x:0.26, z0:-1.27, z1:-0.73, top:0.848}, railX:0.272, clampX:0.314, barZ:-1.302, barY:0.836, struts:4, boxBottom:0.848 },
     rider:{jacket:rJacket, pants:rPants, helmet:rHelmet, torso:rTorso, coat:rCoat, hood:rHood,
       helm:rHelm, dome:rHelm.userData.shell, visor:rHelm.userData.shield, chin:rHelm.userData.chin,
       peak:rHelm.userData.peak, strap:rHelm.userData.strap,
@@ -796,10 +813,12 @@ SR.Actors.applyVehicleVariant = function(g, v){
       const halo = SR.glowSprite(T.glow('#ffe08a'), 0xffe08a, 1.5, 0.28); halo.position.set(0, 1.5, 0.1); grp.add(halo);
       const pool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ffcf4d'), color:0xffcf4d, transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
       pool.rotation.x = -Math.PI/2; pool.scale.set(4.0, 7.0, 1); pool.position.y = 0.045; grp.add(pool);
-      for(const s of [-1, 1]){
-        const trim = new THREE.Mesh(G.box, neon(0xffe28a));
-        trim.scale.set(0.035, 0.05, 3.6); trim.position.set(s*1.015, 0.47, 0.05); grp.add(trim);
+      // v60 — 골드 한정판 트림: v58 곡면 사이드 포드·스커트·리어 윙·프론트 스플리터 실측 밀착 리본 (1메시 병합 · 관통 0 · 들뜸 0)
+      if(!r.goldTrimMesh){
+        r.goldTrimMesh = new THREE.Mesh(superGoldTrimGeo(), new THREE.MeshBasicMaterial({color:0xffe28a, fog:false, toneMapped:false, side:THREE.DoubleSide}));
+        r.goldTrimMesh.name = 'goldTrim'; r.goldTrimMesh.frustumCulled = false; r.goldTrimMesh.userData.parts = SV_GOLD_TRIM_PARTS;
       }
+      grp.add(r.goldTrimMesh);
     } else if(want === 'cyber' && kind === 'bike'){
       const trail = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#ff2fd0'), color:0xff2fd0, transparent:true, opacity:0.6, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
       trail.rotation.x = -Math.PI/2; trail.scale.set(1.15, 4.4, 1); trail.position.set(0, 0.05, -2.1); grp.add(trail);
@@ -1893,6 +1912,169 @@ function superGeo(){
   return SV_GEO;
 }
 
+/* ============================================================
+   v60 — 슈퍼카 골드 한정판 트림 리본 (v58 곡면 포드·스커트·리어 윙·프론트 스플리터 실측 밀착)
+   v58 직선 박스(x±1.015 · y0.47 · z±1.8)는 곡면 포드 외곽(0.958~0.993)과 간격 0.005~0.04 로 들뜨고
+   휠 아치 컷아웃 위를 가로질러 떠 보였다. v58 지오메트리에서 표면을 삼각형 투영으로 실측해
+   표면 위 3mm · 두께 8mm 리본을 만들고 1메시로 병합한다 (관통 0 · 들뜸 0 · 드로우콜 2→1).
+   ============================================================ */
+let SV_GOLD_TRIM = null, SV_GOLD_TRIM_PARTS = null, SV_SCREEN_TEX = null;
+function svSurfMax(geo, axis, u, v, wantMin){
+  // axis 0:x(나머지 y,z) · 2:z(나머지 x,y) — 라인 (u,v) 가 지오메트리 표면과 만나는 가장 바깥쪽 좌표 (wantMin=뒤쪽 −z 외곽)
+  const p = geo.attributes ? geo.attributes.position.array : geo;
+  const iu = axis === 0 ? 1 : 0, iv = axis === 0 ? 2 : 1;
+  let best = wantMin ? 1e9 : -1e9;
+  for(let o = 0; o < p.length; o += 9){
+    const u0 = p[o+iu], v0 = p[o+iv], u1 = p[o+3+iu], v1 = p[o+3+iv], u2 = p[o+6+iu], v2 = p[o+6+iv];
+    const d = (v1-v2)*(u0-u2) + (u2-u1)*(v0-v2);
+    if(Math.abs(d) < 1e-12) continue;
+    const a = ((v1-v2)*(u-u2) + (u2-u1)*(v-v2)) / d;
+    const b = ((v2-v0)*(u-u2) + (u0-u2)*(v-v2)) / d;
+    const c = 1 - a - b;
+    if(a < -1e-6 || b < -1e-6 || c < -1e-6) continue;
+    const x = a*p[o+axis] + b*p[o+3+axis] + c*p[o+6+axis];
+    if(wantMin ? (x < best) : (x > best)) best = x;
+  }
+  return wantMin ? (best < 1e8 ? best : null) : (best > -1e8 ? best : null);
+}
+function svRibbonPush(tri, rings){
+  // rings[k] = {iA,oA,iB,oB} — 내부면(iA-iB)·외부면(oA-oB)·하단(iA-oA)·상단(iB-oB) + 양 끝 캡
+  const q = (a,b,c,d)=>{ tri.push(a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2], a[0],a[1],a[2], c[0],c[1],c[2], d[0],d[1],d[2]); };
+  for(let k = 0; k < rings.length - 1; k++){
+    const A = rings[k], B = rings[k+1];
+    q(A.iA, A.iB, B.iB, B.iA); q(A.oA, B.oA, B.oB, A.oB);
+    q(A.iA, B.iA, B.oA, A.oA); q(A.iB, A.oB, B.oB, B.iB);
+  }
+  const F = rings[0], L = rings[rings.length-1];
+  q(F.iA, F.oA, F.oB, F.iB); q(L.iA, L.iB, L.oB, L.oA);
+}
+function superGoldTrimGeo(){
+  if(SV_GOLD_TRIM) return SV_GOLD_TRIM;
+  const GV = superGeo();
+  const podP = GV.pod.attributes.position.array;
+  const tri = []; const parts = {};
+  const GAP = 0.003, THK = 0.008;   // 표면 위 3mm · 두께 8mm
+  const mark = (name, fn)=>{ const a = tri.length / 3; fn(); parts[name] = [a, tri.length / 3 - a]; };
+  // ① 사이드 포드 도어 벨트라인 리본 — y 0.445~0.495 · 휠 아치 사이 솔리드 구간만 실측
+  const Y0 = 0.445, Y1 = 0.495;
+  let zLo = null, zHi = null;
+  for(let z = -0.99; z <= 1.011; z += 0.01){
+    const s0 = svSurfMax(podP, 0, Y0, z), s1 = svSurfMax(podP, 0, Y1, z);
+    const ok = s0 != null && s1 != null && s0 > 0.12 && s1 > 0.12;   // 포드 캡 표면(≈0.17) · 아치 컷아웃(내벽 −0.19) 제외
+    if(ok){ if(zLo == null) zLo = z; zHi = z; } else if(zLo != null) break;
+  }
+  const pz0 = zLo + 0.015, pz1 = zHi - 0.015, pn = Math.max(8, Math.ceil((pz1 - pz0) / 0.04));
+  for(const sx of [-1, 1]){
+    mark('pod' + (sx > 0 ? 'R' : 'L'), ()=>{
+      const rings = [];
+      for(let k = 0; k <= pn; k++){
+        const z = pz0 + (pz1 - pz0) * k / pn;
+        const s0 = svSurfMax(podP, 0, Y0, z) + 0.81, s1 = svSurfMax(podP, 0, Y1, z) + 0.81;
+        rings.push({ iA:[sx*(s0+GAP), Y0, z], oA:[sx*(s0+GAP+THK), Y0, z], iB:[sx*(s1+GAP), Y1, z], oB:[sx*(s1+GAP+THK), Y1, z] });
+      }
+      svRibbonPush(tri, rings);
+    });
+  }
+  // ② 사이드 스커트 실 (평면 외곽 x ±1.020 · y 0.21~0.24 · z −0.92~0.96)
+  const skOut = 0.945 + biHalfW(GV.skirt);
+  for(const sx of [-1, 1]){
+    mark('skirt' + (sx > 0 ? 'R' : 'L'), ()=>{
+      const yA = 0.210, yB = 0.240, zA = -0.92, zB = 0.96;
+      svRibbonPush(tri, [
+        { iA:[sx*(skOut+GAP), yA, zA], oA:[sx*(skOut+GAP+THK), yA, zA], iB:[sx*(skOut+GAP), yB, zA], oB:[sx*(skOut+GAP+THK), yB, zA] },
+        { iA:[sx*(skOut+GAP), yA, zB], oA:[sx*(skOut+GAP+THK), yA, zB], iB:[sx*(skOut+GAP), yB, zB], oB:[sx*(skOut+GAP+THK), yB, zB] }
+      ]);
+    });
+  }
+  // ③ 리어 윙 트레일링 엣지 (뒤쪽 −z 외곽 · x −0.84~0.84 · y 1.298~1.338 5행)
+  mark('wing', ()=>{
+    const wp = GV.wing.attributes.position.array;
+    const YS = [1.298, 1.306, 1.314, 1.322, 1.330, 1.338], nW = 28;
+    const cols = [];
+    for(let k = 0; k <= nW; k++){
+      const x = -0.84 + 1.68 * k / nW;
+      cols.push({ x:x, rows: YS.map(y=>svSurfMax(wp, 2, x, y, true)) });   // 뒤쪽 −z 외곽 = 최소 z
+    }
+    for(let r = 0; r < YS.length - 1; r++){
+      const rings = [];
+      for(const c of cols){
+        const sA = c.rows[r], sB = c.rows[r+1];
+        if(sA == null || sB == null) continue;
+        rings.push({ iA:[c.x, YS[r], sA-GAP], oA:[c.x, YS[r], sA-GAP-THK], iB:[c.x, YS[r+1], sB-GAP], oB:[c.x, YS[r+1], sB-GAP-THK] });
+      }
+      if(rings.length > 1) svRibbonPush(tri, rings);
+    }
+  });
+  // ④ 프론트 스플리터 리딩 엣지 (앞쪽 +z 외곽 · x −0.54~0.54 · y 0.228~0.296 8행)
+  mark('splitter', ()=>{
+    const sp = GV.splitter.attributes.position.array;
+    const YS = [0.228, 0.238, 0.248, 0.258, 0.268, 0.278, 0.288, 0.296], nS = 18;
+    const cols = [];
+    for(let k = 0; k <= nS; k++){
+      const x = -0.54 + 1.08 * k / nS;
+      cols.push({ x:x, rows: YS.map(y=>svSurfMax(sp, 2, x, y)) });
+    }
+    for(let r = 0; r < YS.length - 1; r++){
+      const rings = [];
+      for(const c of cols){
+        const sA = c.rows[r], sB = c.rows[r+1];
+        if(sA == null || sB == null) continue;
+        rings.push({ iA:[c.x, YS[r], sA+GAP], oA:[c.x, YS[r], sA+GAP+THK], iB:[c.x, YS[r+1], sB+GAP], oB:[c.x, YS[r+1], sB+GAP+THK] });
+      }
+      if(rings.length > 1) svRibbonPush(tri, rings);
+    }
+  });
+  const geo3 = new THREE.BufferGeometry();
+  geo3.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+  geo3.computeVertexNormals(); geo3.computeBoundingSphere();
+  SV_GOLD_TRIM = geo3; SV_GOLD_TRIM_PARTS = parts;
+  return geo3;
+}
+/* v60 — 슈퍼카 실내 스크린 아틀라스 (계기판 클러스터 640×192 · 인포테인먼트 384×152 · 1텍스처 1메시) */
+function superScreenTex(){
+  if(SV_SCREEN_TEX) return SV_SCREEN_TEX;
+  const W = 1024, H = 256; const {c, x} = T.cnv(W, H);
+  x.fillStyle = '#04070d'; x.fillRect(0, 0, W, H);
+  // ① 계기판 클러스터 (0,32 · 640×192)
+  { const cx = 0, cy = 32, cw = 640, ch = 192;
+    const g1 = x.createLinearGradient(0, cy, 0, cy + ch); g1.addColorStop(0, '#0b1c30'); g1.addColorStop(1, '#040b14');
+    x.fillStyle = g1; x.fillRect(cx, cy, cw, ch);
+    x.strokeStyle = 'rgba(110,220,255,.55)'; x.lineWidth = 4; x.strokeRect(cx + 3, cy + 3, cw - 6, ch - 6);
+    x.textBaseline = 'middle';
+    x.textAlign = 'left'; x.fillStyle = '#8fe9ff'; x.font = '800 22px ' + U.BFONT; x.fillText('SPEED', cx + 26, cy + 30);
+    x.fillStyle = '#e9fbff'; x.shadowColor = '#4fd8ff'; x.shadowBlur = 22; x.font = '900 108px ' + U.BFONT; x.fillText('287', cx + 20, cy + 104);
+    x.shadowBlur = 0; x.fillStyle = '#6fd0ea'; x.font = '800 24px ' + U.BFONT; x.fillText('km/h', cx + 194, cy + 132);
+    x.textAlign = 'center'; x.fillStyle = '#ffd257'; x.shadowColor = '#ffb300'; x.shadowBlur = 18; x.font = '900 100px ' + U.BFONT; x.fillText('7', cx + 360, cy + 100);
+    x.shadowBlur = 0; x.fillStyle = '#8fe9ff'; x.font = '800 19px ' + U.BFONT; x.fillText('V12 · CORSA', cx + 360, cy + 162);
+    x.textAlign = 'left'; x.fillStyle = '#8fe9ff'; x.font = '800 19px ' + U.BFONT; x.fillText('RPM', cx + 448, cy + 28);
+    for(let i = 0; i < 16; i++){
+      const on = i < 12;
+      x.fillStyle = i >= 13 ? (on ? '#ff5a4a' : 'rgba(255,90,74,.22)') : (i >= 9 ? (on ? '#ffd257' : 'rgba(255,210,87,.20)') : (on ? '#5ce1e6' : 'rgba(92,225,230,.16)'));
+      x.fillRect(cx + 448 + i * 10, cy + 44, 7, 70);
+    }
+    x.fillStyle = 'rgba(143,233,255,.26)'; x.fillRect(cx + 448, cy + 142, 160, 10);
+    x.fillStyle = '#5ce1e6'; x.fillRect(cx + 448, cy + 142, 118, 10);
+    x.fillStyle = '#6fd0ea'; x.font = '800 18px ' + U.BFONT; x.fillText('FUEL 74%', cx + 448, cy + 172);
+  }
+  // ② 센터 인포테인먼트 미니 스크린 (640,52 · 384×152)
+  { const ix = 640, iy = 52, iw = 384, ih = 152;
+    x.fillStyle = '#08131f'; x.fillRect(ix, iy, iw, ih);
+    x.strokeStyle = 'rgba(110,220,255,.45)'; x.lineWidth = 3; x.strokeRect(ix + 2, iy + 2, iw - 4, ih - 4);
+    x.strokeStyle = 'rgba(90,140,190,.30)'; x.lineWidth = 1;
+    for(let i = 1; i < 5; i++){ x.beginPath(); x.moveTo(ix + 12 + i * 20, iy + 10); x.lineTo(ix + 12 + i * 20, iy + ih - 10); x.stroke(); }
+    for(let i = 1; i < 4; i++){ x.beginPath(); x.moveTo(ix + 10, iy + 10 + i * 22); x.lineTo(ix + 128, iy + 10 + i * 22); x.stroke(); }
+    x.strokeStyle = '#5ce1e6'; x.lineWidth = 4; x.beginPath(); x.moveTo(ix + 22, iy + 120); x.lineTo(ix + 52, iy + 84); x.lineTo(ix + 86, iy + 70); x.lineTo(ix + 110, iy + 34); x.stroke();
+    x.fillStyle = '#ffd257'; x.beginPath(); x.arc(ix + 110, iy + 34, 6, 0, Math.PI * 2); x.fill();
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    x.fillStyle = '#8fe9ff'; x.font = '800 20px ' + U.KFONT; x.fillText('NAVI · 명동칼국수', ix + 142, iy + 34);
+    x.fillStyle = '#e9fbff'; x.shadowColor = '#4fd8ff'; x.shadowBlur = 14; x.font = '900 54px ' + U.BFONT; x.fillText('2.1', ix + 142, iy + 82);
+    x.shadowBlur = 0; x.fillStyle = '#6fd0ea'; x.font = '800 22px ' + U.BFONT; x.fillText('km', ix + 206, iy + 94);
+    x.fillStyle = '#ffd257'; x.font = '800 20px ' + U.KFONT; x.fillText('배달 1건 · 21:40', ix + 142, iy + 122);
+  }
+  const tex = T.tex(c); tex.anisotropy = 4;
+  SV_SCREEN_TEX = tex; return tex;
+}
+
 /* ---------- 불로 SVJ (람보르기니 스타일 V12 슈퍼카) — 정면 +z · v58 실사 곡면 에어로 쿠페 ---------- */
 SR.Actors.buildSupercar = function(color, accent){
   color = color || 0xa8e619; accent = accent || 0xd8ff3c;
@@ -2020,6 +2202,21 @@ SR.Actors.buildSupercar = function(color, accent){
   push(blacks, new THREE.TorusGeometry(0.135, 0.020, 8, 20), -0.36, 0.800, 0.50, 1, 1, 1, 0.42, 0, 0);   // 스티어링 휠
   strut(blacks, [-0.36, 0.79, 0.52], [-0.36, 0.74, 0.68], 0.022);        // 스티어링 컬럼
 
+  // ---------- v60 — 실내 디테일: 발광 디지털 계기판 · 센터 인포테인먼트 · 패들시프트 (머티리얼 병합) ----------
+  const CL = { cx:-0.36, cy:0.945, cz:0.560, tilt:0.30, w:0.25,  h:0.075 };   // 계기판 클러스터 (스티어링 휠 림 위 · 루프 underside 1.145 아래)
+  const IN = { cx:0.00,  cy:0.897, cz:0.604, tilt:0.30, w:0.215, h:0.085 };  // 센터 인포테인먼트 미니 스크린
+  const nCL = { y:Math.sin(CL.tilt), z:-Math.cos(CL.tilt) }, uCL = { y:Math.cos(CL.tilt), z:Math.sin(CL.tilt) };
+  const nIN = { y:Math.sin(IN.tilt), z:-Math.cos(IN.tilt) };
+  // ① 클러스터 베젤 + 후드 (black 병합)
+  push(blacks, UBOX, CL.cx, CL.cy - nCL.y*0.011, CL.cz - nCL.z*0.011, 0.27, 0.095, 0.020, CL.tilt, 0, 0);
+  push(blacks, UBOX, CL.cx, CL.cy + uCL.y*0.0495 + nCL.y*0.012, CL.cz + uCL.z*0.0495 + nCL.z*0.012, 0.28, 0.010, 0.052, CL.tilt, 0, 0);
+  // ② 센터 스크린 베젤 (대시보드 상단 중앙 · black 병합)
+  push(blacks, UBOX, IN.cx, IN.cy - nIN.y*0.011, IN.cz - nIN.z*0.011, 0.235, 0.105, 0.020, IN.tilt, 0, 0);
+  // ③ 대시보드 후면 앰비언트 라인 (하단 · 차량 accent 색 발광 · accent 메시에 병합 — 스크린 시야 아래)
+  push(accents, UBOX, 0, 0.715, 0.4975, 1.00, 0.010, 0.006);
+  // ④ 스티어링 패들시프트 2개 (휠 뒤 9·3시 방향 · 크롬 메시에 병합 — 대시보드 z≥0.50 밖으로 빼고 림 안쪽 8mm 시야 확보)
+  for(const sx of [-1, 1]) push(chromes, UBOX, -0.36 + sx*0.100, 0.795, 0.476, 0.048, 0.085, 0.012, 0.42, 0, sx*(-0.10));
+
   const paintMesh = mkMerged(paints, paint, g);
   const blackMesh = mkMerged(blacks, blackMat, g);
   const glassMesh = mkMerged(glasses, glassMat, g);
@@ -2027,6 +2224,21 @@ SR.Actors.buildSupercar = function(color, accent){
   const chromeMesh = mkMerged(chromes, chromeMat, g);
   const headMesh = mkMerged(heads, headMat, g);
   const tailMesh = mkMerged(tails, tailMat, g);
+
+  // ---------- v60 — 발광 스크린 1메시 (계기판 클러스터 + 센터 인포테인먼트 아틀라스 · MeshBasic 무광원 발광) ----------
+  const screens = [];
+  const addScr = (o, rect)=>{
+    const pl = new THREE.PlaneGeometry(o.w, o.h);
+    const uv = pl.attributes.uv; const u0 = rect[0], v0 = rect[1], u1 = rect[2], v1 = rect[3];
+    for(let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+    screens.push({ geo:pl, m:new THREE.Matrix4().compose(new THREE.Vector3(o.cx, o.cy, o.cz), new THREE.Quaternion().setFromEuler(new THREE.Euler(o.tilt, Math.PI, 0, 'XYZ')), new THREE.Vector3(1, 1, 1)) });
+  };
+  addScr(CL, [0, 0.125, 0.625, 0.875]);
+  addScr(IN, [0.625, 0.203125, 1, 0.796875]);
+  const screenMat = new THREE.MeshBasicMaterial({map:superScreenTex(), fog:false, toneMapped:false});
+  const screenMesh = mkMerged(screens, screenMat, g); screenMesh.name = 'cockpitScreens'; screenMesh.frustumCulled = false;
+  const clusterGlow = SR.glowSprite(T.glow('#6fe4ff'), 0x6fe4ff, 0.46, 0.18);
+  clusterGlow.position.set(CL.cx, CL.cy + nCL.y*0.07, CL.cz + nCL.z*0.07); g.add(clusterGlow);
 
   // 번호판 (리어 그릴 중앙)
   const plate = new THREE.Mesh(UPLANE, new THREE.MeshBasicMaterial({map:T.plate('3726', '서울'), fog:false}));
@@ -2074,7 +2286,9 @@ SR.Actors.buildSupercar = function(color, accent){
 
   const refs = { g:g, bodyMat:paint, accentMat:accentMat, wheels:wheels, wheelR:0.375, frontWheel:null,
     tailMat:tailMat, tailGlow:tailGlow, tailHalo:tailHalo, flames:flames, under:under, beamPool:beamPool, spot:spot, shadow:shadow, rider:rk.refs,
-    v58:true, solids:SOL, glassMesh:glassMesh, paintMesh:paintMesh, blackMesh:blackMesh,
+    v58:true, solids:SOL, glassMesh:glassMesh, paintMesh:paintMesh, blackMesh:blackMesh, chromeMesh:chromeMesh,
+    v60:true, screenMesh:screenMesh, clusterGlow:clusterGlow,
+    v60Info:{ cluster:CL, info:IN, paddles:[[-0.36-0.100, 0.795, 0.476], [-0.36+0.100, 0.795, 0.476]], screenTex:[1024, 256], atlas:{ cluster:[0, 0.125, 0.625, 0.875], info:[0.625, 0.203125, 1, 0.796875] } },
     dims:{ roofUnder:1.145, roofTop:1.205, glassTop:1.185, beltY:0.845, skirtBottom:0.16, floorTop:0.19, seatTop:0.44,
            halfW:1.00, zMin:-2.39, zMax:2.36, wheelF:{x:0.85,y:0.365,z:1.42,r:0.365}, wheelR:{x:0.845,y:0.385,z:-1.38,r:0.385} } };
   g.userData.refs = refs;
