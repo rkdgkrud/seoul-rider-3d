@@ -1036,13 +1036,36 @@ function onResize(){
 window.addEventListener('resize', onResize);
 
 /* ============ UI 헬퍼 ============ */
+/* v62 — 토스트 동시 스택 캡: 최대 3장 + 좌하단 채팅 FAB(#chatFab) 침범 시 가장 오래된 것부터 자연 페이드 제거 → 390×844 겹침 0px */
+const TOAST_MAX = 3;
+function toastDismiss(el){
+  if(!el || el.classList.contains('capped')) return;
+  el.classList.add('capped');   // .toast.capped — 레이아웃에서 즉시 접히며 opacity 페이드 아웃 → 380ms 뒤 DOM 제거
+  setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 380);
+}
+function toastCap(box){
+  const live = ()=> Array.from(box.children).filter(c=> c.classList && c.classList.contains('toast') && !c.classList.contains('capped'));
+  while(live().length > TOAST_MAX) toastDismiss(live()[0]);
+  const fab = document.getElementById('chatFab');
+  if(!fab) return;
+  const fr = fab.getBoundingClientRect();
+  if(!(fr.width > 4 && fr.height > 4)) return;      // 숨김(display:none) 상태면 무시
+  const limit = fr.top - 6;                         // 채팅 FAB 상단 - 6px 안전 간격
+  let arr = live();
+  while(arr.length > 1){
+    const last = arr[arr.length - 1];
+    if(last.getBoundingClientRect().bottom <= limit) break;
+    toastDismiss(arr[0]);                          // 가장 오래된 토스트부터 정리
+    arr = live();
+  }
+}
 function toast(msg, kind, ms){
-  const box = $('toasts');
+  const box = $('toasts'); if(!box) return;
   const el = document.createElement('div');
   el.className = 'toast' + (kind ? ' '+kind : '');
   el.innerHTML = msg;
   box.appendChild(el);
-  while(box.children.length > 4) box.removeChild(box.firstChild);
+  toastCap(box);
   setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 380); }, ms || 2300);
 }
 function flash(){
