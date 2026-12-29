@@ -208,7 +208,8 @@ body.filming .speedo{opacity:0;}
 .pill.sm{height:34px; padding:0 12px; font-size:12px;}
 
 /* ---------- toasts ---------- */
-#toasts{position:fixed; left:0; right:0; top:31%; z-index:62; display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; padding:0 16px;}
+/* v61 — 토스트는 우측 핵심 3버튼(🗺️ 이동 289~333 · ☰ 메뉴 341~385 · 🧘 393~437) 아래 안전 밴드(448px↑)에 띄운다 → 390×844 겹침 0px · pointer-events:none 유지 */
+#toasts{position:fixed; left:0; right:0; top:calc(var(--safe-t) + 448px); z-index:62; display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; padding:0 16px;}
 .toast{max-width:88vw; padding:9px 15px; border-radius:16px; background:rgba(8,10,24,.82); border:1px solid rgba(255,255,255,.16);
   font-size:13px; font-weight:600; text-align:center; line-height:1.45; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
   word-break:keep-all; overflow-wrap:anywhere;
@@ -696,7 +697,7 @@ body.filming .zone-badge, body.filming .zone-banner, body.filming .hud-sub-row{o
 .mood-chip .mc-ico{font-size:10px; line-height:1;}
 .mood-chip[data-mood="sunset"]{border-color:rgba(255,178,110,.72); box-shadow:0 0 12px rgba(255,150,90,.3), 0 4px 12px rgba(0,0,0,.35); color:#ffe6cf;}
 .mood-chip[data-mood="rain"]{border-color:rgba(140,190,255,.72); box-shadow:0 0 12px rgba(110,170,255,.32), 0 4px 12px rgba(0,0,0,.35); color:#dcecff;}
-.zone-banner{position:absolute; top:31%; left:50%; transform:translate(-50%,-50%) scale(.9); opacity:0; pointer-events:none; display:flex; align-items:center; gap:8px;
+.zone-banner{position:absolute; top:calc(var(--safe-t) + 482px); left:50%; transform:translate(-50%,-50%) scale(.9); opacity:0; pointer-events:none; display:flex; align-items:center; gap:8px;
   padding:10px 20px 10px 14px; border-radius:999px; background:rgba(6,9,22,.74); border:1.5px solid var(--zc, #ffd166);
   box-shadow:0 0 34px rgba(255,209,102,.34), inset 0 0 18px rgba(255,255,255,.08); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); white-space:nowrap;}
 .zone-banner .zb-ico{font-size:26px;}
@@ -2072,6 +2073,9 @@ body.gl-lost .dt-wrap.dt-scene .dt-bg{opacity:1 !important;}
 .dt-lobby-hbtns{display:flex; align-items:center; gap:6px;}
 .dt-lobby-hbtns .dt-x{font-size:12px; white-space:nowrap;}
 body.dt-open #toasts{z-index:76;}
+/* v61 — 소개팅(라운드·애프터) 진행 중 부족 모달에서 연 메인 💎 다이아 상점 시트를 소개팅·피팅룸(z 72/74) 위에 띄운다 */
+body.dt-gemshop #sheetWrap{z-index:80;}
+body.dt-gemshop #toasts{z-index:82;}
 
 /* ⏰ 정각 타임 배지 (로비 하단) */
 .dt-slot-badge{display:flex; align-items:center; gap:7px; min-height:44px; padding:6px 11px; border-radius:15px;
@@ -2586,6 +2590,7 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .fit-mbtn{flex:1; min-height:46px; border-radius:13px; border:1px solid rgba(255,255,255,.16); font-size:12.5px; font-weight:800;
   background:rgba(255,255,255,.06); color:#fff;}
 .fit-mbtn.buy{background:linear-gradient(135deg,#7b5cff,#4f8bff); border-color:transparent; color:#fff;}
+.fit-mbtn.shop{background:linear-gradient(135deg,#c88a1e,#ffd166); border-color:transparent; color:#241a02;}
 .fit-mbtn[disabled]{opacity:.45; pointer-events:none;}
 
 /* 🏠 v50 주거 현황 한눈에 허브 — 현재 주거 형태 · 월 고정비 · 다음 핵심 마감 1개 · 보증 상태 배지 (1~2줄 압축 스트립 · 신규 HUD 버튼 0) */

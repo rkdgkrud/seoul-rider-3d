@@ -768,6 +768,44 @@ function saveStock(id){
 function saveAllStocks(){ for(const d of D.stocks) saveStock(d.id); }
 function saveAll(){ saveProfile(); saveAllStocks(); }
 
+/* ============ 💎 v61 공용 다이아 지갑 (단일 원천 = G.gems) ============
+   main.js(HUD·상점·탈것·퀘스트·출석·광고) + dating.js(3D 피팅룸·옷장·소개팅 선물·애프터 연장)가
+   모두 이 창구(SR.gems)로만 다이아를 읽고 쓴다.
+   · spend/add/set → saveProfile() + updateHUD() + dating.js 배지(syncWallet) 즉시 반영
+   · reason 은 G.stats.gemsLog(영속 집계) 와 SR.gems.log(최근 40건 메모리)에 남긴다 (새 저장 키 0) */
+function gemSyncDating(){ try{ if(window.SR && SR.Dating && SR.Dating.syncWallet) SR.Dating.syncWallet(); }catch(e){} }
+const GEMS_API = {
+  log: [],
+  get(){ return G.gems; },
+  has(amount){ return G.gems >= Math.max(0, Math.floor(Number(amount) || 0)); },
+  spend(amount, reason){
+    const n = Math.floor(Number(amount) || 0);
+    if(!isFinite(n) || n < 0 || G.gems < n) return false;
+    G.gems -= n;
+    if(n > 0){ const k = 'spend:' + (reason || 'unknown'); G.stats.gemsLog = (G.stats.gemsLog && typeof G.stats.gemsLog === 'object') ? G.stats.gemsLog : {}; G.stats.gemsLog[k] = (Math.floor(G.stats.gemsLog[k]) || 0) + n; GEMS_API.log.push({t:Date.now(), op:'spend', n:n, reason:reason || '', bal:G.gems}); if(GEMS_API.log.length > 40) GEMS_API.log.shift(); }
+    saveProfile(); updateHUD(); gemSyncDating();
+    return true;
+  },
+  add(amount, reason){
+    const n = Math.floor(Number(amount) || 0);
+    if(!isFinite(n) || n <= 0) return G.gems;
+    G.gems += n;
+    const k = 'add:' + (reason || 'unknown'); G.stats.gemsLog = (G.stats.gemsLog && typeof G.stats.gemsLog === 'object') ? G.stats.gemsLog : {}; G.stats.gemsLog[k] = (Math.floor(G.stats.gemsLog[k]) || 0) + n; GEMS_API.log.push({t:Date.now(), op:'add', n:n, reason:reason || '', bal:G.gems}); if(GEMS_API.log.length > 40) GEMS_API.log.shift();
+    saveProfile(); updateHUD(); gemSyncDating();
+    return G.gems;
+  },
+  set(amount, reason){
+    const n = Math.max(0, Math.floor(Number(amount) || 0));
+    if(!isFinite(n)) return G.gems;
+    G.gems = n;
+    GEMS_API.log.push({t:Date.now(), op:'set', n:n, reason:reason || '', bal:G.gems}); if(GEMS_API.log.length > 40) GEMS_API.log.shift();
+    saveProfile(); updateHUD(); gemSyncDating();
+    return G.gems;
+  },
+  sync(){ G.gems = Math.max(0, Math.floor(Number(G.gems) || 0)); updateHUD(); gemSyncDating(); return G.gems; }
+};
+SR.gems = GEMS_API;
+
 /* ============ 렌더러 · 씬 ============ */
 const canvas = $('gl');
 let renderer;
@@ -1022,6 +1060,7 @@ function openSheet(title, html, sheetId){
 }
 function closeSheet(){
   $('sheetWrap').classList.add('hidden');
+  if(document.body.classList.contains('dt-gemshop')) document.body.classList.remove('dt-gemshop');   // v61 — 소개팅 위에 띄운 메인 다이아 상점 레이어 해제
   if(G.sheetId === 'event') G.event = null;   // 🎭 v19 선택하지 않고 닫은 이벤트는 버린다
   G.sheetId = null;
   G.savingsArm = false;                        // 🏦 v23 적금 중도해지 2단계 확인 리셋
@@ -6278,7 +6317,8 @@ function buyVehicle(id){
       SR.Audio.sfx('err');
       return;
     }
-    G.gems -= v.gems; G.stats.gemSpent = (G.stats.gemSpent || 0) + v.gems;
+    G.stats.gemSpent = (G.stats.gemSpent || 0) + v.gems;
+    SR.gems.spend(v.gems, 'vehicle:' + v.id);
     G.vehicles.push(id); G.vehicle = id;
     if(G.trial && G.trial.id === id) G.trial = null;
     renderTrialBar(); refreshLooks(); syncVehicleVisual(); saveProfile(); updateHUD();
@@ -6446,7 +6486,7 @@ function claimDailyAdGem(){
     G.dailyAdBusy = false;
     if(!ok){ toast('📺 광고를 끝까지 봐야 보상을 받을 수 있어요', null, 2200); renderDailyAdButtonState(); return; }
     if(dailyAdClaimed()){ renderDailyAdButtonState(); return; }
-    G.dailyAdGemDate = todayStr(); G.gems += 5; G.stats.adGems = (G.stats.adGems || 0) + 5;
+    G.dailyAdGemDate = todayStr(); G.stats.adGems = (G.stats.adGems || 0) + 5; SR.gems.add(5, 'daily_ad');
     saveProfile(); updateHUD(); SR.Audio.sfx('cash'); haptic(25);
     toast('📺 일일 무료 광고 보상 <b>+5💎</b> 지급! <small>(오늘 1회 완료 · 테스트 광고)</small>', 'gold', 2600);
     renderDailyAdButtonState();
@@ -6471,7 +6511,7 @@ function claimAttendance(){
   const rw = (D.attendance || []).find(a=>a.day === day); if(!rw) return;
   const parts = [];
   if(rw.type === 'cash'){ G.cash += rw.amount; G.stats.attendEarned = (G.stats.attendEarned || 0) + rw.amount; parts.push('+' + U.won(rw.amount)); }
-  else if(rw.type === 'gem'){ G.gems += rw.amount; G.stats.attendGems = (G.stats.attendGems || 0) + rw.amount; parts.push('+' + rw.amount + '💎'); }
+  else if(rw.type === 'gem'){ G.stats.attendGems = (G.stats.attendGems || 0) + rw.amount; SR.gems.add(rw.amount, 'attendance'); parts.push('+' + rw.amount + '💎'); }
   let skinGot = null;
   if(rw.skin){
     const sk = (D.seasonOutfits || []).find(s=>s.id === rw.skin);
@@ -6557,9 +6597,9 @@ function buyGemStore(id){
   if(pk.once && G.starterPack){ toast('🎁 스타터팩은 1회 한정이에요 · 이미 구매 완료!', null, 2200); return; }
   SR.Audio.unlock();
   // 🧪 테스트 결제 모드: 실제 카드 청구 없음 — 체험 지급만
-  G.gems += pk.gems;
   G.stats.gemTestCharged = (G.stats.gemTestCharged || 0) + pk.gems;
   G.stats.testPurchases = (G.stats.testPurchases || 0) + 1;
+  SR.gems.add(pk.gems, 'gemstore:' + pk.id);
   if(pk.adFree){ G.adFree = true; G.starterPack = true; }
   if(pk.welcomeBadge) G.welcomeBadge = true;
   saveProfile(); updateHUD(); SR.Audio.sfx('cash'); SR.Audio.sfx('buy'); haptic(30);
@@ -6570,7 +6610,8 @@ function buyGemStore(id){
 function chargeGemTest(amount){
   amount = parseInt(amount, 10);
   if(!(amount > 0)) return;
-  G.gems += amount; G.stats.gemTestCharged = (G.stats.gemTestCharged || 0) + amount;
+  G.stats.gemTestCharged = (G.stats.gemTestCharged || 0) + amount;
+  SR.gems.add(amount, 'test_charge');
   saveProfile(); updateHUD(); SR.Audio.sfx('cash');
   toast('🧪 <b>체험용 +' + amount + '💎</b> 충전 완료! <small>(테스트 모드 · 실제 결제 없음)</small>', 'gold', 2400);
   if(G.sheetId === 'gemshop') openGemShop(true); else reopenAfterStore();
@@ -9819,7 +9860,7 @@ function claimQuest(id){
   if(q.daily) G.quests.claimedDaily[id] = true; else G.quests.claimed5 = true;
   G.cash += q.reward; G.stats.questEarned = (G.stats.questEarned || 0) + q.reward;
   const gem = q.gem || 0;
-  if(gem){ G.gems += gem; G.stats.questGems = (G.stats.questGems || 0) + gem; }
+  if(gem){ G.stats.questGems = (G.stats.questGems || 0) + gem; SR.gems.add(gem, 'quest:' + id); }
   saveProfile(); updateHUD(); updateQuestBadge();
   SR.Audio.sfx('cash'); SR.Audio.sfx('complete'); haptic(25);
   toast('📜 퀘스트 보상! <b>' + q.name + '</b> +' + U.won(q.reward) + (gem ? ' + 💎' + gem : ''), 'gold', 2600);
@@ -10460,7 +10501,7 @@ function boot(){
   };
   requestAnimationFrame(ms=>{ lastT = ms/1000; frame(ms); });
   // 디버그/테스트 훅
-  SR.debug = {G:G, I:I, W:W, worldScene:worldScene, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
+  SR.debug = {G:G, I:I, W:W, gems:GEMS_API, worldScene:worldScene, openStocks:openStocks, openElevator:openElevator, openHomes:openHomes, enterPortal:enterPortal, exitInterior:exitInterior,
     openInventory:openInventory, openGemShop:openGemShop, chargeGemTest:chargeGemTest, invGoto:invGoto, wearOutfitInv:wearOutfitInv, unequipOutfitInv:unequipOutfitInv, toggleFurniturePlace:toggleFurniturePlace, quickDeptFloor:quickDeptFloor, closeSheet:closeSheet, openSheet:openSheet, toast:toast, groundY:groundY, vehKind:vehKind, applyActiveVehLook:applyActiveVehLook, saveProfile:saveProfile,
     goFloor:goFloor, enterHome:enterHome, dismount:dismount, mountIfNear:mountIfNear, makeCall:makeCall, acceptCall:acceptCall, completeDelivery:completeDelivery, updateDelivery:updateDelivery, dismissCall:dismissCall,
     buyOrWearOutfit:buyOrWearOutfit, tryOnOutfit:tryOnOutfit, buyOutfit:buyOutfit, clearTryOn:clearTryOn, toggleCosmetic:toggleCosmetic,

@@ -71,17 +71,27 @@ function newMsgId(){ return 'm' + Date.now().toString(36) + Math.floor(Math.rand
 function realToday(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 /* ====================================================================
- *  v31 P2 — 가상 테스트 다이아 지갑 (sr3d.wallet v1 · 실제 결제/과금 0)
- *  초기 체험 💎30(1회) · 일일 무료 출석 💎10 · 보상형 광고 테스트 3초 시뮬 💎10(하루 3회)
+ *  v61 — 💎 공용 다이아 지갑 단일화 (단일 원천 = main.js G.gems · 공용 창구 SR.gems)
+ *  · 소개팅·피팅룸·옷장·선물·연장 모두 메인 HUD 와 같은 지갑(G.gems)을 읽고 쓴다.
+ *  · sr3d.wallet 은 일일 출석·광고 횟수·이벤트 로그만 보관하는 기록부가 된다. 잔액(W.bal)은 항상 0.
+ *  · v31 P2 레거시 잔액(W.bal > 0 · 미이관)은 로드 시 딱 1회 G.gems 로 합산 후 migratedToMain:true (새로고침 이중 합산 0)
+ *  · 일일 무료 출석 💎10 · 보상형 광고 테스트 3초 시뮬 💎10(하루 3회) · 실제 결제/과금 0
  * ==================================================================== */
 const WD = Object.assign({ v:1, initGrant:30, dailyFree:10, adReward:10, adMaxPerDay:3, adSec:3 }, (DT && DT.wallet) || {});
-const W = { v:1, bal:0, init:false, dailyDay:'', adDay:'', adCount:0, extendAdDay:'', events:{}, log:[], updatedAt:0 };
-function wEvents0(){ return { init_grant:0, daily_claim:0, wallet_ad_reward:0, reward_ad_test:0, gift_sent:0, gift_received:0, extend_used:0, extend_ad:0, extend_gems:0 }; }
+const W = { v:1, bal:0, init:false, migratedToMain:false, dailyDay:'', adDay:'', adCount:0, extendAdDay:'', events:{}, log:[], updatedAt:0 };
+const fmtG = (n)=> (SR.U && SR.U.fmt) ? SR.U.fmt(Math.max(0, Math.floor(Number(n) || 0))) : String(Math.max(0, Math.floor(Number(n) || 0)));
+function gemsApi(){ return (window.SR && SR.gems) ? SR.gems : null; }
+function wBal(){ const g = gemsApi(); if(g) return g.get(); const G = window.SR && SR.G; return (G && Number(G.gems)) || 0; }
+function wAdd(n, reason){ const g = gemsApi(); if(g) return g.add(n, reason || 'dating'); const G = window.SR && SR.G; if(G){ G.gems = Math.max(0, (Number(G.gems) || 0) + Math.floor(Number(n) || 0)); if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); } return wBal(); }
+function wSpend(n, reason){ const g = gemsApi(); if(g) return g.spend(n, reason || 'dating'); const G = window.SR && SR.G; const v = Math.floor(Number(n) || 0); if(!G || (Number(G.gems) || 0) < v) return false; G.gems -= v; if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); return true; }
+function wSet(n, reason){ const g = gemsApi(); if(g) return g.set(n, reason || 'dating'); const G = window.SR && SR.G; if(G){ G.gems = Math.max(0, Math.floor(Number(n) || 0)); if(SR.debug && SR.debug.updateHUD) SR.debug.updateHUD(); } return wBal(); }
+function wEvents0(){ return { init_grant:0, daily_claim:0, wallet_ad_reward:0, reward_ad_test:0, gift_sent:0, gift_received:0, extend_used:0, extend_ad:0, extend_gems:0, migrate_to_main:0, avatar_buy:0 }; }
 function wNorm(raw){
-  const o = { v:1, bal:0, init:false, dailyDay:'', adDay:'', adCount:0, extendAdDay:'', events:wEvents0(), log:[], updatedAt:0 };
+  const o = { v:1, bal:0, init:false, migratedToMain:false, dailyDay:'', adDay:'', adCount:0, extendAdDay:'', events:wEvents0(), log:[], updatedAt:0 };
   if(raw && typeof raw === 'object' && Number(raw.v) === 1){
     o.bal = Math.max(0, Math.floor(Number(raw.bal) || 0));
     o.init = raw.init === true;
+    o.migratedToMain = raw.migratedToMain === true;
     o.dailyDay = String(raw.dailyDay || '');
     o.adDay = String(raw.adDay || '');
     o.adCount = Math.max(0, Math.min(999, Math.floor(Number(raw.adCount) || 0)));
@@ -101,10 +111,18 @@ function loadW(){
   let raw = null; try{ raw = SR.store.get('wallet', null); }catch(e){}
   Object.assign(W, wNorm(raw));
   let ch = false;
-  if(!W.init){
-    W.init = true; W.bal += WD.initGrant; W.events.init_grant = (W.events.init_grant || 0) + 1;
-    wPushLog('init_grant', WD.initGrant, 'wallet'); ch = true;
+  /* v61 — 레거시 테스트 지갑 잔액(W.bal) → 메인 공용 지갑(G.gems) 안전 1회 이관. migratedToMain 이후 재합산 0 */
+  if(!W.migratedToMain){
+    const legacy = Math.max(0, Math.floor(Number(W.bal) || 0));
+    W.migratedToMain = true; W.bal = 0; W.init = true;
+    if(legacy > 0){
+      wAdd(legacy, 'wallet_migrate');
+      W.events.migrate_to_main = (W.events.migrate_to_main || 0) + 1;
+      wPushLog('migrate_to_main', legacy, 'gems');
+    }
+    ch = true;
   }
+  if(W.bal !== 0){ W.bal = 0; ch = true; }   // 단일 원천 = G.gems — W.bal 은 항상 0
   const today = realToday();
   if(W.adDay !== today){ W.adDay = today; W.adCount = 0; ch = true; }
   if(ch) saveW();
@@ -114,20 +132,42 @@ function wAdUsed(){ return W.adDay === realToday() ? (W.adCount || 0) : 0; }
 function wAdLeft(){ return Math.max(0, WD.adMaxPerDay - wAdUsed()); }
 function wAdDayRoll(){ const today = realToday(); if(W.adDay !== today){ W.adDay = today; W.adCount = 0; saveW(); } }
 function walletBadgeHtml(){
-  return '<button class="dt-wallet-badge" type="button" data-dt="walletOpen" aria-label="테스트 다이아 지갑 · 보유 ' + W.bal + '">💎 ' + W.bal + '</button>';
+  const cur = wBal();
+  return '<button class="dt-wallet-badge" type="button" data-dt="walletOpen" aria-label="내 다이아(공용) · 보유 ' + fmtG(cur) + '">💎 ' + fmtG(cur) + '</button>';
 }
 function updateWalletBadges(){
+  const cur = wBal(), txt = '💎 ' + fmtG(cur);
   const nodes = document.querySelectorAll('#datingWrap [data-dt=walletOpen]');
-  for(const el of nodes){ el.textContent = '💎 ' + W.bal; el.setAttribute('aria-label', '테스트 다이아 지갑 · 보유 ' + W.bal); }
-  const gb = $('dtGiftBal'); if(gb) gb.textContent = '💎 ' + W.bal;
-  const wb = $('dtWalletBal'); if(wb) wb.textContent = '💎 ' + W.bal;
+  for(const el of nodes){ el.textContent = txt; el.setAttribute('aria-label', '내 다이아(공용) · 보유 ' + fmtG(cur)); }
+  const gb = $('dtGiftBal'); if(gb) gb.textContent = txt;
+  const wb = $('dtWalletBal'); if(wb) wb.textContent = txt;
+  const fb = document.querySelector('#fitBal b'); if(fb) fb.textContent = fmtG(cur);
+}
+/* v61 — 부족 모달에서 메인 HUD 의 💎 다이아 상점으로 막힘 없이 이동
+   · 피팅룸(게임 화면): 피팅룸만 닫고 바로 상점 시트를 연다
+   · 소개팅 로비/대기실: 소개팅 오버레이를 닫고 상점을 연다
+   · 라운드·애프터 진행 중: 소개팅은 유지한 체 상점 시트를 위 레이어(dt-gemshop)로 띄운다 */
+function jumpGemShop(){
+  try{
+    if(FIT.open){
+      const from = FIT.from;
+      fitClose();
+      if(from === 'dating' && st.open) closeDating();
+    } else if(st.open){
+      if(st.modal) closeModal();
+      if(st.screen === 'lobby' || st.screen === 'waitroom' || st.screen === 'wardrobe') closeDating();
+      else document.body.classList.add('dt-gemshop');
+    }
+    if(SR.debug && SR.debug.openGemShop) SR.debug.openGemShop();
+    return true;
+  }catch(e){ return false; }
 }
 function openWalletSheet(){
   wAdDayRoll();
-  const daily = wDailyDone(), used = wAdUsed(), left = wAdLeft(), ev = W.events || {};
-  let h = '<div class="dt-modal-t">💎 테스트 다이아 지갑</div>';
+  const daily = wDailyDone(), used = wAdUsed(), left = wAdLeft(), ev = W.events || {}, cur = wBal();
+  let h = '<div class="dt-modal-t">💎 내 다이아 (공용)</div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
-  h += '<div class="dt-wallet-bal"><span>보유 다이아</span><b id="dtWalletBal">💎 ' + W.bal + '</b></div>';
+  h += '<div class="dt-wallet-bal"><span>보유 다이아</span><b id="dtWalletBal">💎 ' + fmtG(cur) + '</b></div>';
   h += '<div class="dt-wallet-note">' + esc(DT.copy.walletNote) + '</div>';
   h += '<button class="dt-mrow' + (daily ? ' done' : '') + '" type="button" data-dt="walletDaily"' + (daily ? ' disabled' : '') + '>📅 오늘의 무료 출석 · 💎 ' + WD.dailyFree + (daily ? ' <i>오늘 완료 · 내일 또</i>' : ' 받기 <i>하루 1회</i>') + '</button>';
   h += '<button class="dt-mrow" type="button" data-dt="walletAd"' + (left <= 0 ? ' disabled' : '') + '>📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + used + '/' + WD.adMaxPerDay + (left <= 0 ? ' · 내일 다시' : '') + '</i></button>';
@@ -138,16 +178,17 @@ function openWalletSheet(){
 }
 function walletClaimDaily(){
   if(wDailyDone()){ toast('📅 오늘 출석 보상은 이미 받았어요 — 내일 또 받을 수 있어요', '', 2200); return; }
-  W.dailyDay = realToday(); W.bal += WD.dailyFree;
+  W.dailyDay = realToday();
+  wAdd(WD.dailyFree, 'dating_daily');
   W.events.daily_claim = (W.events.daily_claim || 0) + 1; wPushLog('daily_claim', WD.dailyFree, 'daily'); saveW();
-  updateWalletBadges(); sfx('coin');
-  toast('📅 출석 보상 💎 +' + WD.dailyFree + ' 지급! (보유 💎 ' + W.bal + ')', 'gold', 2400);
+  sfx('coin');
+  toast('📅 출석 보상 💎 +' + WD.dailyFree + ' 지급! (보유 💎 ' + fmtG(wBal()) + ')', 'gold', 2400);
   openWalletSheet();
 }
 /* ====================================================================
  *  v31 P4 — 고퀄 2.5D 아바타 17종 · 꾸미기/옷장 · 💎 다이아 샵 (sr3d.avatar v1)
  *  · 기본(female_base·male_base) 0💎 · 헤어 30💎 · 코디 40~80💎 (D.avatarShop)
- *  · 구매는 기존 sr3d.wallet 테스트 다이아 차감(실제 결제 0) · 중복 차감 0
+ *  · 구매는 메인 공용 지갑(G.gems · SR.gems.spend) 차감(실제 결제 0) · 중복 차감 0
  *  · 착용 시 equipped[gender] 저장 + 와인바 라운지 lounge_pos.avatarId 브로드캐스트
  * ==================================================================== */
 const AVSHOP = (D && D.avatarShop) || { items: [], default: { f:'female_base', m:'male_base' } };
@@ -259,12 +300,12 @@ function finishAdTest(){
   if(ret === 'extend'){ doExtend('ad'); return; }
   wAdDayRoll();
   W.adCount = wAdUsed() + 1;
-  W.bal += WD.adReward;
+  wAdd(WD.adReward, 'dating_ad');
   W.events.wallet_ad_reward = (W.events.wallet_ad_reward || 0) + 1;
   W.events.reward_ad_test = (W.events.reward_ad_test || 0) + 1;
   wPushLog('reward_ad_test', WD.adReward, 'wallet_ad'); saveW();
-  updateWalletBadges(); sfx('coin');
-  toast('📺 테스트 광고 완료 — 💎 +' + WD.adReward + ' 지급! (보유 💎 ' + W.bal + ')', 'gold', 2600);
+  sfx('coin');
+  toast('📺 테스트 광고 완료 — 💎 +' + WD.adReward + ' 지급! (보유 💎 ' + fmtG(wBal()) + ')', 'gold', 2600);
   if(ret === 'gift') openGiftSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
 }
 
@@ -2198,7 +2239,7 @@ function dropMatch(uid){
   if(st.open) showMatches();
 }
 /* ====================================================================
- *  v31 P2 — 매너 선물 4종 (테스트 다이아 · 현금 환전 불가 · 매너/연출 전용)
+ *  v31 P2 — 매너 선물 4종 (내 다이아(공용) · 현금 환전 불가 · 매너/연출 전용)
  *  · 1:1 라운드 PAIR 토픽 / 애프터 톡 AFTER 토픽으로만 전송 → 다른 4탭 수신 0
  * ==================================================================== */
 function giftById(id){ return (DT.gifts || []).find(g=> g && g.id === id) || null; }
@@ -2292,11 +2333,12 @@ function openGiftSheet(){
   const ctx = giftCtx();
   if(!ctx){ toast('지금은 선물을 보낼 수 없어요', 'warn', 2200); return; }
   wAdDayRoll();
-  let h = '<div class="dt-gift-head"><div class="dt-modal-t">🎁 매너 선물 보내기</div><span class="dt-gift-bal" id="dtGiftBal">💎 ' + W.bal + '</span></div>';
+  const cur = wBal();
+  let h = '<div class="dt-gift-head"><div class="dt-modal-t">🎁 매너 선물 보내기</div><span class="dt-gift-bal" id="dtGiftBal">💎 ' + fmtG(cur) + '</span></div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
   h += '<div class="dt-gift-grid">';
   for(const g of (DT.gifts || [])){
-    const ok = W.bal >= g.gems;
+    const ok = cur >= g.gems;
     h += '<button class="dt-gift-item' + (ok ? '' : ' short') + '" type="button" data-dt="giftSend" data-gift="' + esc(g.id) + '" aria-label="' + esc(g.name + ' · ' + g.gems + ' 다이아') + '">' +
          '<span class="dt-gift-top"><span class="dt-gift-ico">' + g.icon + '</span><span class="dt-gift-cost">💎 ' + g.gems + '</span></span>' +
          '<span class="dt-gift-nm">' + esc(g.name) + '</span>' +
@@ -2316,18 +2358,20 @@ function sendGift(gid){
   const g = giftById(gid); if(!g) return;
   const now = Date.now();
   if(now < (st.giftLockUntil || 0)) return;
-  if(W.bal < g.gems){
+  const cur = wBal();
+  if(cur < g.gems){
     let h = '<div class="dt-modal-t">💎 다이아가 부족해요</div>';
-    h += '<div class="dt-modal-body">' + g.icon + ' ' + esc(g.name) + ' — 💎 ' + g.gems + ' 필요<br>내 테스트 다이아 <b>💎 ' + W.bal + '</b> · <b>💎 ' + (g.gems - W.bal) + '</b> 모자라요</div>';
+    h += '<div class="dt-modal-body">' + g.icon + ' ' + esc(g.name) + ' — 💎 ' + g.gems + ' 필요<br>내 다이아(공용) <b>💎 ' + fmtG(cur) + '</b> · <b>💎 ' + (g.gems - cur) + '</b> 모자라요</div>';
     h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
     h += '<button class="dt-mrow" type="button" data-dt="giftAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
+    h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
     h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="giftBack">← 선물 목록</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
     openModal(h);
-    toast('💎 다이아가 부족해요 — 테스트 광고로 💎 ' + WD.adReward + ' 받기', 'warn', 2400);
+    toast('💎 다이아가 부족해요 — 📺 테스트 광고 또는 💎 다이아 상점에서 채우세요', 'warn', 2400);
     return;
   }
   st.giftLockUntil = now + 700;
-  W.bal -= g.gems;
+  if(!wSpend(g.gems, 'gift:' + g.id)){ return; }
   W.events.gift_sent = (W.events.gift_sent || 0) + 1;
   wPushLog('gift_sent', -g.gems, g.id); saveW();
   P.stats.giftsSent = (P.stats.giftsSent || 0) + 1; saveP();
@@ -2340,7 +2384,7 @@ function sendGift(gid){
   closeModal();
   updateWalletBadges();
   sfx('coin');
-  toast('🎁 ' + g.name + ' 선물 전송! (-' + g.gems + '💎 · 상대 멘탈 +' + g.mental + ')', 'gold', 2400);
+  toast('🎁 ' + g.name + ' 선물 전송! (-' + g.gems + '💎 · 보유 💎 ' + fmtG(wBal()) + ' · 상대 멘탈 +' + g.mental + ')', 'gold', 2400);
   if(isAdminPreview()) adminEcho(ctx.mode === 'after' ? 'afterGift' : 'gift', g.id);
 }
 function receiveGift(gid, fromUid, mode, msgId){
@@ -2392,7 +2436,8 @@ function openExtendSheet(){
   const addMs = extendAddMs(), cap = extendCapFor(m);
   const newExp = Math.min(a.exp + addMs, cap);
   const adDone = W.extendAdDay === realToday();
-  const gemOk = W.bal >= DT.extend.gems;
+  const cur = wBal();
+  const gemOk = cur >= DT.extend.gems;
   const capLeftH = Math.max(0, Math.round((cap - a.exp) / 3600000));
   const capped = (newExp - a.exp) < 60000;
   let h = '<div class="dt-modal-t">⏳ 애프터 톡 +24시간 연장</div>';
@@ -2403,8 +2448,9 @@ function openExtendSheet(){
   } else {
     if(adDone) h += '<button class="dt-mrow" type="button" disabled>📺 보상형 광고(테스트)로 +24h <i>오늘 사용 완료 · 내일 다시</i></button>';
     else h += '<button class="dt-mrow" type="button" data-dt="extendAd">📺 보상형 광고(테스트)로 +24h <i>하루 1회 무료</i></button>';
-    if(gemOk) h += '<button class="dt-mrow" type="button" data-dt="extendGems">💎 ' + DT.extend.gems + '으로 +24h <i>보유 💎 ' + W.bal + '</i></button>';
-    else h += '<button class="dt-mrow" type="button" disabled>💎 ' + DT.extend.gems + '으로 +24h <i>보유 💎 ' + W.bal + ' · 부족</i></button>';
+    if(gemOk) h += '<button class="dt-mrow" type="button" data-dt="extendGems">💎 ' + DT.extend.gems + '으로 +24h <i>보유 💎 ' + fmtG(cur) + '</i></button>';
+    else h += '<button class="dt-mrow" type="button" disabled>💎 ' + DT.extend.gems + '으로 +24h <i>보유 💎 ' + fmtG(cur) + ' · 부족</i></button>';
+    if(!gemOk) h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   }
   h += '<div class="dt-gift-note">💡 연장하면 두 사람 모두의 만료 시간이 함께 늘어나요 · 현금 환전 불가 · 실제 결제 없음</div>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
@@ -2425,8 +2471,8 @@ function doExtend(source){
     W.events.extend_used = (W.events.extend_used || 0) + 1;
     wPushLog('extend_ad', 0, 'after'); saveW();
   } else if(source === 'gems'){
-    if(W.bal < DT.extend.gems){ toast('💎 테스트 다이아가 부족해요 (필요 💎 ' + DT.extend.gems + ')', 'warn', 2400); return false; }
-    W.bal -= DT.extend.gems;
+    if(wBal() < DT.extend.gems){ toast('💎 다이아가 부족해요 (필요 💎 ' + DT.extend.gems + ' · 보유 💎 ' + fmtG(wBal()) + ')', 'warn', 2400); return false; }
+    if(!wSpend(DT.extend.gems, 'after_extend')) return false;
     W.events.extend_gems = (W.events.extend_gems || 0) + 1;
     W.events.extend_used = (W.events.extend_used || 0) + 1;
     wPushLog('extend_gems', -DT.extend.gems, 'after'); saveW();
@@ -4007,7 +4053,7 @@ function updateWardrobeDom(){
     c.setAttribute('aria-pressed', it.id === sel.id ? 'true' : 'false');
     const be = c.querySelector('.dt-wd-bdg'); if(be){ be.className = 'dt-wd-bdg ' + bd.cls; be.textContent = bd.txt; }
   });
-  const wb = box.querySelector('[data-dt=walletOpen]'); if(wb) wb.textContent = '💎 ' + W.bal;
+  const wb = box.querySelector('[data-dt=walletOpen]'); if(wb) wb.textContent = '💎 ' + fmtG(wBal());
 }
 function showWardrobe(from){
   ensureDom();
@@ -4082,26 +4128,29 @@ function wdAction(){
   if(!it) return;
   if(avEquippedId(it.g) === it.id){ toast('이미 착용 중이에요 — 다른 아이템을 골라 보세요 👗', '', 1800); return; }
   if(avOwned(it.id)){ wdEquip(it.id, true); return; }
-  if(W.bal < it.price){ openWdBroke(it); return; }
+  if(wBal() < it.price){ openWdBroke(it); return; }
   openWdBuyConfirm(it);
 }
 function openWdBuyConfirm(it){
   const g = it.g === 'f' ? 'f' : 'm';
+  const cur = wBal();
   let h = '<div class="dt-modal-t">🛍️ 아바타 구매</div>';
   h += '<div class="dt-wd-buy"><span class="dt-wd-buyimg"><img src="' + esc(avFileUrl(it.id)) + '" alt=""></span><div><b>' + esc(it.name) + '</b><i>' + esc(it.desc || '') + '</i></div></div>';
-  h += '<div class="dt-modal-body">' + (g === 'f' ? '👩 여자' : '👨 남자') + ' · ' + wdCatLabel(it) + '<br>보유 <b>💎 ' + W.bal + '</b> → 구매 후 <b>💎 ' + (W.bal - it.price) + '</b></div>';
+  h += '<div class="dt-modal-body">' + (g === 'f' ? '👩 여자' : '👨 남자') + ' · ' + wdCatLabel(it) + '<br>보유 <b>💎 ' + fmtG(cur) + '</b> → 구매 후 <b>💎 ' + fmtG(Math.max(0, cur - it.price)) + '</b></div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
   h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="wdBuyYes" data-id="' + esc(it.id) + '">💎 ' + it.price + ' 구매하기</button></div>';
   openModal(h);
 }
 function openWdBroke(it){
+  const cur = wBal();
   let h = '<div class="dt-modal-t">💎 다이아가 부족해요</div>';
-  h += '<div class="dt-modal-body">👗 ' + esc(it.name) + ' — 💎 ' + it.price + ' 필요<br>내 테스트 다이아 <b>💎 ' + W.bal + '</b> · <b>💎 ' + (it.price - W.bal) + '</b> 모자라요</div>';
+  h += '<div class="dt-modal-body">👗 ' + esc(it.name) + ' — 💎 ' + it.price + ' 필요<br>내 다이아(공용) <b>💎 ' + fmtG(cur) + '</b> · <b>💎 ' + Math.max(0, it.price - cur) + '</b> 모자라요</div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
   h += '<button class="dt-mrow" type="button" data-dt="wdAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
+  h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="wdBrokeBack">← 옷장으로</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
   openModal(h);
-  toast('💎 다이아가 부족해요 — 테스트 광고로 💎 ' + WD.adReward + ' 받기', 'warn', 2400);
+  toast('💎 다이아가 부족해요 — 📺 테스트 광고 또는 💎 다이아 상점에서 채우세요', 'warn', 2400);
 }
 function doWdBuy(id){
   const now = Date.now();
@@ -4112,9 +4161,9 @@ function doWdBuy(id){
     toast('이미 보유 중인 아이템이에요 — 바로 착용했어요', '', 2000);
     return false;
   }
-  if(W.bal < it.price){ closeModal(); openWdBroke(it); return false; }
+  if(wBal() < it.price){ closeModal(); openWdBroke(it); return false; }
   st.wdLockUntil = now + 500;
-  W.bal -= it.price;
+  if(!wSpend(it.price, 'avatar_buy')){ closeModal(); openWdBroke(it); return false; }
   W.events.avatar_buy = (W.events.avatar_buy || 0) + 1;
   wPushLog('avatar_buy', -it.price, it.id); saveW();
   AV.owned.push(it.id);
@@ -4124,7 +4173,7 @@ function doWdBuy(id){
   applyMyAvatar(); updateWalletBadges();
   if(st.screen === 'wardrobe') updateWardrobeDom();
   sfx('coin'); haptic(12);
-  toast('🛍️ ' + it.name + ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + W.bal + ')', 'gold', 2600);
+  toast('🛍️ ' + it.name + ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + fmtG(wBal()) + ')', 'gold', 2600);
   return true;
 }
 
@@ -4272,7 +4321,7 @@ function renderFit(){
   const g = FIT.gender;
   fitWrap.querySelectorAll('.fit-tab').forEach(b=>{ const on = b.dataset.tab === FIT.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
   fitWrap.querySelectorAll('.fit-gbtn').forEach(b=>{ const on = b.dataset.g === g; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-  const bal = fitWrap.querySelector('#fitBal b'); if(bal) bal.textContent = String(W.bal);
+  const bal = fitWrap.querySelector('#fitBal b'); if(bal) bal.textContent = fmtG(wBal());
   const st0 = fitScroll ? fitScroll.scrollTop : 0;
   let h = '';
   if(FIT.tab === 'dress'){ h += fitSecHtml(g, 'hair') + fitSecHtml(g, 'face') + fitSecHtml(g, 'outfit'); }
@@ -4420,13 +4469,15 @@ function fitClose(){
 function fitModalClose(){ FIT.modal = false; if(fitModal){ fitModal.classList.add('hidden'); fitModal.innerHTML = ''; } }
 function openFitBuyModal(it){
   FIT.modal = true;
-  const short = W.bal < it.price;
+  const cur = wBal();
+  const short = cur < it.price;
   fitModal.innerHTML = '<div class="fit-modal-card">' +
     '<div class="fit-modal-t">🛍️ 구매하고 바로 입을까요?</div>' +
     '<div class="fit-modal-it"><img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false"><div><b>' + esc(it.name) + '</b><i>' + esc(it.desc || '') + '</i></div></div>' +
-    '<div class="fit-modal-bal"><span>보유 다이아</span><b>💎 ' + W.bal + '</b><span>→ 구매 후</span><b>💎 ' + Math.max(0, W.bal - it.price) + '</b></div>' +
-    (short ? '<div class="fit-modal-warn">💎 ' + (it.price - W.bal) + ' 부족해요 — 테스트 광고·출석으로 다이아를 모아 보세요</div>' : '') +
-    '<div class="fit-modal-test">실제 결제 없음 · 테스트 다이아 지갑</div>' +
+    '<div class="fit-modal-bal"><span>보유 다이아</span><b>💎 ' + fmtG(cur) + '</b><span>→ 구매 후</span><b>💎 ' + fmtG(Math.max(0, cur - it.price)) + '</b></div>' +
+    (short ? '<div class="fit-modal-warn">💎 ' + (it.price - cur) + ' 부족해요 — 📅 출석·📺 테스트 광고·💎 다이아 상점으로 다이아를 모아 보세요</div>' +
+             '<button class="fit-mbtn shop" type="button" data-fit="gemShop" id="fitGemShopBtn">💎 다이아 상점 열기</button>' : '') +
+    '<div class="fit-modal-test">실제 결제 없음 · 내 다이아(공용) · 메인 HUD 와 같은 지갑</div>' +
     '<div class="fit-modal-row"><button class="fit-mbtn ghost" type="button" data-fit="modalClose">취소</button>' +
     '<button class="fit-mbtn buy" type="button" data-fit="buyYes" id="fitBuyYes"' + (short ? ' disabled' : '') + '>💎 ' + it.price + ' 구매 &amp; 적용</button></div></div>';
   fitModal.classList.remove('hidden');
@@ -4440,17 +4491,17 @@ function fitCommitEquip(it, bought){
   try{ applyMyAvatar(); }catch(e){}
   updateWalletBadges();
   sfx(bought ? 'coin' : 'ok'); haptic(12);
-  toast((g === 'f' ? '👩 ' : '👨 ') + '👗 ' + it.name + (bought ? ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + W.bal + ')' : ' 착용 완료!'), 'gold', 2400);
+  toast((g === 'f' ? '👩 ' : '👨 ') + '👗 ' + it.name + (bought ? ' 구매 & 착용 완료! (-💎 ' + it.price + ' · 보유 💎 ' + fmtG(wBal()) + ')' : ' 착용 완료!'), 'gold', 2400);
   fitClose();
 }
 function fitBuyYes(){
   if(!FIT.modal) return;
   const now = Date.now(); if(now < (FIT.buyLock || 0)) return;
   const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(FIT.gender)); if(!it) return;
-  if(W.bal < it.price) return;
+  if(wBal() < it.price) return;
   FIT.buyLock = now + 500;
+  if(!wSpend(it.price, 'fit_avatar_buy')) return;   // 메인 공용 지갑(G.gems) 차감 + HUD·배지 즉시 동기화
   if(!avOwned(it.id)) AV.owned.push(it.id);
-  W.bal -= it.price;
   W.events.avatar_buy = (W.events.avatar_buy || 0) + 1;
   wPushLog('avatar_buy', -it.price, it.id); saveW();
   fitModalClose();
@@ -4482,6 +4533,7 @@ function onFitClick(e){
   if(act === 'face'){ fitPickFace(t.dataset.id); return; }
   if(act === 'apply'){ fitApply(); return; }
   if(act === 'buyYes'){ fitBuyYes(); return; }
+  if(act === 'gemShop'){ sfx('tap'); jumpGemShop(); return; }
   if(act === 'modalClose'){ sfx('tap'); fitModalClose(); return; }
 }
 /* v42 — 와인바 라운지 배경 위 실시간 피팅 렌더 (dating render() 에서 호출) */
@@ -4523,7 +4575,7 @@ function fitDebug(){
   const btns = Array.from(document.querySelectorAll('#fitWrap button')).filter(b=>{ const cs = getComputedStyle(b), r = b.getBoundingClientRect(); return cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }).map(b=>{ const r = b.getBoundingClientRect(); return { txt:(b.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 14), w:+r.width.toFixed(1), h:+r.height.toFixed(1) }; });
   const imgV = !!(fitImgWrap && !fitImgWrap.classList.contains('hidden') && fitImg && fitImg.getAttribute('src'));
   const out = { open:FIT.open, from:FIT.from, gender:FIT.gender, tab:FIT.tab, selType:FIT.selType, previewId:FIT.previewId, faceId:FIT.faceId, rotY:+FIT.rotY.toFixed(3),
-    bal:W.bal, owned:AV.owned.slice(), equipped:{ f:AV.equipped.f, m:AV.equipped.m }, hostGender:(window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : '',
+    bal:wBal(), owned:AV.owned.slice(), equipped:{ f:AV.equipped.f, m:AV.equipped.m }, hostGender:(window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : '',
     faceSaved:{ f:FACE.f, m:FACE.m },
     panel:rect(q('#fitPanel')), closeB:rect(q('#fitClose')), apply:rect(q('#fitApply')), quick:rect(q('#fitQuick')), ctx:rect(q('#fitCtx')), top:rect(q('.fit-top')), seg:rect(q('.fit-seg')), balR:rect(q('#fitBal')), hint:rect(q('.fit-drag-hint')),
     tabs:Array.from(document.querySelectorAll('#fitWrap .fit-tab')).map(b=>({ txt:(b.textContent || '').trim(), on:b.classList.contains('on'), r:rect(b) })),
@@ -4666,6 +4718,7 @@ function onClick(e){
     case 'walletOpen': openWalletSheet(); return;
     case 'walletDaily': walletClaimDaily(); return;
     case 'walletAd': openAdTestModal('wallet'); return;
+    case 'openGemShop': jumpGemShop(); return;   // v61 — 부족 모달에서 메인 💎 다이아 상점으로 이동
     case 'adCancel': {
       const ret = st.adTest ? st.adTest.returnTo : '';
       st.adTest = null;
@@ -5006,7 +5059,7 @@ function closeDating(){
   if(st.wd) st.wd.from = '';
   LB.active = false; lbStopInput();
   wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
-  document.body.classList.remove('dt-open');
+  document.body.classList.remove('dt-open', 'dt-gemshop');
   closeModal();
   hideScene();
   st.lobbyRaw = {}; st.lobbyNorm = {}; st.lobbyWaves = [];
@@ -5032,6 +5085,8 @@ SR.Dating = {
   get sess(){ return sess; },
   DT: DT,
   wallet: ()=>W,
+  gems: ()=>wBal(),                       // v61 — 메인 공용 지갑(G.gems) 잔액 · 단일 원천
+  syncWallet: ()=>{ try{ updateWalletBadges(); }catch(e){} },   // SR.gems.spend/add/sync → 소개팅·피팅룸 배지 즉시 동기화
   maskContact: maskContact,
   profileComplete: profileComplete,
   publicProfile: publicProfile,
@@ -5063,6 +5118,7 @@ SR.Dating = {
     /* v31 P4 — 아바타 · 옷장 */
     avatar: ()=>({ owned: AV.owned.slice(), equipped: { f: AV.equipped.f, m: AV.equipped.m }, myId: myAvatarId() }),
     wd: ()=>wdState(),
+    wdLegacy: { action: wdAction, confirm: openWdBuyConfirm, broke: openWdBroke, buy: doWdBuy, equip: wdEquip },   // v61 QA — 레거시 옷장 구매 경로(공용 지갑 전환 실측)
     wdItems: ()=>avShopItems(),
     avDims: (g, targetH)=>avSpriteDims(g === 'f' ? 'f' : 'm', targetH || LB_AV_H),
     lbAvatar: (uid)=>{ const id = uid || myUid(); const r = LB.remotes.get(id); const ent = (LB.me && LB.me.uid === id) ? LB.me : r; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { uid:id, hasSprite:!!sp, url: sp ? (LB.avatars[id] || '') : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, pos: sp ? [sp.position.x, sp.position.y, sp.position.z] : null, labelY: ent ? (ent.labelY || 0) : 0, hasMap: !!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0, avId: LB.avatarIds[id] || '' }; },
@@ -5085,7 +5141,7 @@ SR.Dating = {
     scAvatar3d: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return ent ? SR.Dating.debug.av3dump(ent.avatar3d) : null; },
     scBone: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return (ent && window.SR && SR.Avatar3D) ? SR.Avatar3D.boneInfo(ent.avatar3d) : null; },
     avReset: ()=>{ try{ delete localStorage['sr3d.avatar']; }catch(e){} Object.assign(AV, avNorm(null)); saveAV(); },
-    avGrant: (n)=>{ W.bal = Math.max(0, Math.floor(Number(n) || 0)); saveW(); updateWalletBadges(); if(st.screen === 'wardrobe') updateWardrobeDom(); return W.bal; },
+    avGrant: (n)=>{ const v = wSet(n, 'debug_avGrant'); if(st.screen === 'wardrobe') updateWardrobeDom(); return v; },
     reloadP: ()=>{ loadP(); st.profile = P.profile; },
     lobbyMembers: lobbyMembers,
     waitMembers: waitMembers,
@@ -5099,10 +5155,10 @@ SR.Dating = {
     showScreen: (n)=>{ if(n === 'lobby') enterLobby(); else if(n === 'profile') showProfile(); else if(n === 'gate') showGate(); },
     forceLeave: ()=>{ cleanupRoom(); },
     joinLobbyNow: ()=>{ if(st.open) { if(st.inLobby) { sock.leave(LOBBY); } enterLobby(); } },
-    /* v31 P2 — 테스트 지갑 · 선물 · 연장 · 관리자 미리보기 */
+    /* v31 P2 — 공용 지갑 · 선물 · 연장 · 관리자 미리보기 (v61 — G.gems 단일화) */
     wallet: ()=>W,
     saveW: saveW,
-    walletAdd: (n)=>{ W.bal = Math.max(0, W.bal + Math.floor(Number(n) || 0)); saveW(); updateWalletBadges(); return W.bal; },
+    walletAdd: (n)=>{ const v = Number(n) || 0; const cur = v < 0 ? (wSpend(-v, 'debug_walletAdd') ? wBal() : wBal()) : wAdd(v, 'debug_walletAdd'); return cur; },
     doExtend: doExtend,
     adoptExtend: adoptExtend,
     afterTrack: ()=>{ afterTrack(); },
