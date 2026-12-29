@@ -235,7 +235,7 @@ function openWalletSheet(){
   /* v62 — 지갑 시트 안에서도 바로 메인 💎 다이아 상점으로 (부족 모달 밖에서도 막힘 0) */
   h += '<button class="dt-mrow shop" type="button" data-dt="openGemShop" id="dtWalletShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h);
+  openModal(h, {key:'wallet', label:'지갑 시트'});
   /* v72 — 보상 직후 새로 그린 지갑 시트 잔액에도 같은 팝·미니 플래시를 이어서 재생 */
   const wb = $('dtWalletBal');
   if(wb && gemPending && (Date.now() - gemPending.at) < 1500) gemPop(wb, gemPending.delta);
@@ -417,7 +417,7 @@ function openAdTestModal(returnTo){
     '<div class="dt-ad-prog"><i id="dtAdProg"></i></div>' +
     '<div class="dt-ad-note">' + WD.adSec + '초 카운트다운이 끝나면 💎 ' + WD.adReward + ' 테스트 보상이 지급돼요<br>실제 광고·과금 아님 · 닫으면 보상 없어요 (Esc)</div>' +
     '<button class="dt-mrow ghost" type="button" data-dt="adCancel">✕ 중도 닫기 (보상 없음)</button>';
-  openModal(h);
+  openModal(h, {key:'ad', label:'3초 광고 테스트', nested:true});
   /* v73 — 모달 접근성: role=dialog · aria-modal=true · 포커스 가능 · Esc 닫기(보상 미지급 · 횟수 미차감) */
   const card = dtModal ? dtModal.querySelector('.dt-modal-card') : null;
   if(card){ card.id = 'dtAdDialog'; card.classList.add('dt-ad-dialog'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
@@ -435,10 +435,19 @@ function cancelAdTest(){
   if(ret === 'gift') openGiftSheet(); else if(ret === 'extend') openExtendSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
   return true;
 }
-/* v73 — Esc 키: 3초 광고 테스트 모달이 떠 있을 때만 중도 닫기(다른 모달·키 동작 불변) */
+/* v74 — Esc 키: 열린 소개팅 모달을 스택 순서대로 1회당 최상단 1개만 닫기
+   · 3초 광고 테스트 모달 → 보상 없이 중도 닫기(cancelAdTest → 부모 시트 복귀 · 보상 0 · 횟수 0)
+   · 지갑 시트 · 선물 시트 · 애프터 연장 모달 · 지난 매칭 삭제 확인 모달 · 더보기/신고 모달 등 → 최상단 pop
+     (이전 모달이 있으면 그 내용을 복원, 없으면 closeModal)
+   · window capture listener 로 처리하고 전파를 차단해 메인 게임 시트(document keydown)가 함께 닫히지 않게 한다
+   · 열린 모달이 없으면 키 동작 불변(그대로 통과) */
 function dtOnKeyDown(e){
-  if(!st.open || !e || e.key !== 'Escape') return;
-  if(st.adTest){ try{ e.preventDefault(); e.stopPropagation(); }catch(e2){} cancelAdTest(); }
+  if(!e || e.key !== 'Escape') return;
+  if(!st.open) return;
+  if(!dtModal || dtModal.classList.contains('hidden')) return;
+  try{ e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }catch(e2){}
+  if(st.adTest){ cancelAdTest(); return; }
+  dtModalPop();
 }
 function stopAdTest(){ st.adTest = null; }
 function tickAdTest(now){
@@ -883,7 +892,7 @@ function ensureDom(){
   wrap.addEventListener('submit', onSubmit);
   window.addEventListener('resize', ()=>{ if(SC.built && SC.cam){ sizeCam(); } });
   window.addEventListener('keydown', lbOnKeyDown);
-  window.addEventListener('keydown', dtOnKeyDown);
+  window.addEventListener('keydown', dtOnKeyDown, true);   // v74 — capture 단계(Esc 모달 스택 닫기 + 전파 차단)
   window.addEventListener('keyup', lbOnKeyUp);
   window.addEventListener('blur', ()=>{ LB.keys = {}; });
   /* WebGL 컨텍스트 복구 후 캔버스 텍스처(바닥·야경·네온·러그·얼굴) 재업로드 */
@@ -2428,7 +2437,7 @@ function openPastCleanConfirm(){
   const n = expiredMatches().length; if(!n) return;
   const act = activeMatches().length;
   openModal('<div class="dt-modal-t">🧹 지난 매칭 정리</div><div class="dt-modal-body">만료된 지난 매칭 <b>' + n + '건</b>을 목록에서 지울까요?<br>진행 중인 매칭 <b>' + act + '건</b>은 그대로 남아요.</div>' +
-    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="pastCleanYes">지난 매칭 정리</button></div>');
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="pastCleanYes">지난 매칭 정리</button></div>', {key:'pastClean', label:'지난 매칭 정리 확인'});
 }
 function cleanPastMatches(){
   const now = Date.now();
@@ -2447,7 +2456,7 @@ function openPastDelConfirm(uid){
   const m = expiredMatches().find(x=>x.uid === uid); if(!m) return;
   const rest = Math.max(0, expiredMatches().length - 1);
   openModal('<div class="dt-modal-t">🗑️ 지난 매칭 삭제</div><div class="dt-modal-body"><b>' + esc(m.nick) + '</b>님의 지난 매칭 기록 <b>1건</b>을 지울까요?<br>' + (rest > 0 ? '남은 지난 매칭 <b>' + rest + '건</b>과 ' : '') + '진행 중 매칭 <b>' + activeMatches().length + '건</b>은 그대로 남아요.</div>' +
-    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="pastDelYes" data-uid="' + esc(uid) + '">× 삭제</button></div>');
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="pastDelYes" data-uid="' + esc(uid) + '">× 삭제</button></div>', {key:'pastDel', label:'지난 매칭 삭제 확인'});
 }
 function removePastMatch(uid){
   if(!uid) return 0;
@@ -2573,7 +2582,7 @@ function openGiftSheet(){
   h += '<div class="dt-gift-note">' + esc(DT.copy.giftNote) + '</div>';
   h += '<button class="dt-mrow" type="button" data-dt="giftAd">📺 테스트 광고(3초)로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h);
+  openModal(h, {key:'gift', label:'선물 시트'});
 }
 function sendGift(gid){
   const ctx = giftCtx();
@@ -2589,7 +2598,7 @@ function sendGift(gid){
     h += '<button class="dt-mrow" type="button" data-dt="giftAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
     h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
     h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="giftBack">← 선물 목록</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
-    openModal(h);
+    openModal(h, {key:'giftShort', label:'다이아 부족', nested:true});
     toast('💎 다이아가 부족해요 — 📺 테스트 광고 또는 💎 다이아 상점에서 채우세요', 'warn', 2400);
     return;
   }
@@ -2677,7 +2686,7 @@ function openExtendSheet(){
   }
   h += '<div class="dt-gift-note">💡 연장하면 두 사람 모두의 만료 시간이 함께 늘어나요 · 현금 환전 불가 · 실제 결제 없음</div>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h);
+  openModal(h, {key:'extend', label:'애프터 연장'});
 }
 function doExtend(source){
   const a = st.after, m = myAfterMatch();
@@ -2736,21 +2745,21 @@ function openAfterMoreModal(){
   h += '<button class="dt-mrow" type="button" data-dt="afterLeaveOpen">🚪 대화 나가기 (매칭 삭제)</button>';
   if(isAdminPreview()) h += '<button class="dt-mrow" type="button" data-dt="adminExit">🛠️ 미리보기 종료 (로비로)</button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h);
+  openModal(h, {key:'afterMore', label:'애프터 메뉴'});
 }
 function openAfterReportModal(){
   let h = '<div class="dt-modal-t">🚨 신고 사유</div>';
   const why = [['abuse','욕설·괴롭힘'],['sexual','성적 발언'],['ad','광고·연락처 유도'],['scam','사기 의심'],['other','기타']];
   for(const w of why) h += '<button class="dt-mrow" type="button" data-dt="afterReportWhy" data-why="' + w[0] + '">' + w[1] + '</button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="afterMore">← 뒤로</button>';
-  openModal(h);
+  openModal(h, {key:'afterReport', label:'신고 사유', nested:true});
 }
 function doAfterReport(why){
   const a = st.after; if(!a) return;
   P.reports[a.uid] = {at: Date.now(), why: why || 'other'};
   const keys = Object.keys(P.reports); if(keys.length > DT.reportMax){ for(const k of keys.slice(0, keys.length - DT.reportMax)) delete P.reports[k]; }
   saveP();
-  openModal('<div class="dt-modal-t">🚨 신고 접수됨</div><div class="dt-modal-body">' + esc(a.nick) + '님을 신고 기록했어요. 운영자 확인 후 조치돼요.<br>신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div><button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>');
+  openModal('<div class="dt-modal-t">🚨 신고 접수됨</div><div class="dt-modal-body">' + esc(a.nick) + '님을 신고 기록했어요. 운영자 확인 후 조치돼요.<br>신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div><button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>', {key:'afterReported', label:'신고 접수'});
   toast('🚨 신고가 접수됐어요', '', 2400);
 }
 function doAfterBlock(){
@@ -2772,12 +2781,12 @@ function doAfterBlock(){
 }
 function openAfterLeaveConfirm(){
   openModal('<div class="dt-modal-t">🚪 대화 나가기</div><div class="dt-modal-body">나가면 이 매칭과 대화창이 삭제돼요. 정말 나갈까요?</div>' +
-    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="afterLeaveYes">나가기</button></div>');
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="afterLeaveYes">나가기</button></div>', {key:'afterLeave', label:'대화 나가기 확인', nested:true});
 }
 function openMatchDropConfirm(uid){
   const m = activeMatches().find(x=>x.uid === uid); if(!m) return;
   openModal('<div class="dt-modal-t">🚪 매칭 나가기</div><div class="dt-modal-body">' + esc(m.nick) + '님과의 매칭을 삭제할까요? 애프터 톡도 닫혀요.</div>' +
-    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="matchDropYes" data-uid="' + esc(uid) + '">나가기</button></div>');
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="matchDropYes" data-uid="' + esc(uid) + '">나가기</button></div>', {key:'matchDrop', label:'매칭 나가기 확인'});
 }
 
 /* ====================================================================
@@ -3599,7 +3608,7 @@ function openLoungeMore(){
     '<div class="dt-modal-body">로컬 미리보기 — 실제 로비·다른 기기로 패킷 0건</div>' +
     '<button class="dt-mrow" type="button" data-dt="adminRound">💬 1:1 촛불 테이블로 이동 <i>3D 카페 · 밸런스 · 리액션 · 🎁 선물</i></button>' +
     '<button class="dt-mrow" type="button" data-dt="adminResult">💖 매칭 결과 · 애프터 톡 미리보기 <i>24h · ⏳ +24h 연장</i></button>' +
-    '<button class="dt-mrow ghost" type="button" data-dt="adminExit">✕ 미리보기 종료 (로비로)</button>');
+    '<button class="dt-mrow ghost" type="button" data-dt="adminExit">✕ 미리보기 종료 (로비로)</button>', {key:'loungeAdmin', label:'관리자 테스트'});
 }
 
 /* ====================================================================
@@ -4108,8 +4117,42 @@ function updateScene(dt, t){
 /* ====================================================================
  *  더보기(···) · 신고/차단/중도 퇴장 · 모달
  * ==================================================================== */
-function openModal(html){ if(!dtModal) return; st.adTest = null; dtModal.innerHTML = '<div class="dt-modal-card">' + html + '</div>'; dtModal.classList.remove('hidden'); st.modal = true; }
-function closeModal(){ if(!dtModal) return; st.adTest = null; dtModal.classList.add('hidden'); dtModal.innerHTML = ''; st.modal = null; }
+/* v74 — ♿ 소개팅 모달 스택(1회당 최상단 1개 · Esc 닫기 통일)
+   · 루트 시트(wallet/gift/extend/pastDel/메뉴 등)는 openModal(html, {key}) 로 스택을 새로 시작
+   · 그 위에 뜨는 모달(ad · giftShort · report · 확인 등)은 {key, nested:true} 로 쌓는다
+   · dtModalPop(): 최상단 1개 pop → 이전 모달이 있으면 html 스냅샷 복원, 없으면 closeModal */
+function dtModalStack(){ if(!Array.isArray(st.modalStack)) st.modalStack = []; return st.modalStack; }
+function dtModalStackView(){ return dtModalStack().map(m=>({key:m.key, label:m.label})); }
+function dtModalTopKey(){ const s = dtModalStack(); return s.length ? s[s.length - 1].key : null; }
+function dtModalRender(entry){
+  if(!dtModal) return;
+  st.adTest = null;
+  dtModal.innerHTML = '<div class="dt-modal-card">' + entry.html + '</div>';
+  dtModal.classList.remove('hidden');
+  st.modal = true;
+  try{ dtModal.dataset.stackKey = entry.key; dtModal.dataset.stackDepth = String(dtModalStack().length); }catch(e){}
+}
+function openModal(html, opts){
+  if(!dtModal) return;
+  const o = opts || {}, s = dtModalStack();
+  const entry = {key:o.key || 'modal', label:o.label || o.key || 'modal', html:html};
+  if(o.nested && s.length) s.push(entry); else { s.length = 0; s.push(entry); }
+  dtModalRender(entry);
+}
+function closeModal(){
+  const s = dtModalStack(); s.length = 0;      // 닫기 버튼·확정 액션은 스택 전체 닫기
+  if(!dtModal) return;
+  st.adTest = null;
+  dtModal.classList.add('hidden'); dtModal.innerHTML = ''; st.modal = null;
+  try{ delete dtModal.dataset.stackKey; delete dtModal.dataset.stackDepth; }catch(e){}
+}
+function dtModalPop(){
+  const s = dtModalStack();
+  if(!s.length){ closeModal(); return null; }
+  s.pop();
+  if(s.length){ dtModalRender(s[s.length - 1]); return s[s.length - 1].key; }
+  closeModal(); return null;
+}
 function openMoreModal(){
   if(!sess){ return; }
   const inRound = st.screen === 'round' || st.screen === 'memo';
@@ -4127,14 +4170,14 @@ function openMoreModal(){
     h += '<button class="dt-mrow" type="button" data-dt="adminExit">🛠️ 미리보기 종료 (로비로)</button>';
   }
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h);
+  openModal(h, {key:'more', label:'더보기 메뉴'});
 }
 function openReportModal(){
   let h = '<div class="dt-modal-t">🚨 신고 사유</div>';
   const why = [['abuse','욕설·괴롭힘'],['sexual','성적 발언'],['ad','광고·연락처 유도'],['scam','사기 의심'],['other','기타']];
   for(const w of why) h += '<button class="dt-mrow" type="button" data-dt="reportWhy" data-why="' + w[0] + '">' + w[1] + '</button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="more">← 뒤로</button>';
-  openModal(h);
+  openModal(h, {key:'report', label:'신고 사유', nested:true});
 }
 function doReport(why){
   if(!sess || !sess.oppUid) return;
@@ -4142,7 +4185,7 @@ function doReport(why){
   const keys = Object.keys(P.reports); if(keys.length > DT.reportMax){ for(const k of keys.slice(0, keys.length - DT.reportMax)) delete P.reports[k]; }
   saveP();
   const nick = oppNick();
-  openModal('<div class="dt-modal-t">🚨 신고 접수됨</div><div class="dt-modal-body">' + esc(nick) + '님을 신고 기록했어요. 운영자 확인 후 조치돼요.<br>신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div><button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>');
+  openModal('<div class="dt-modal-t">🚨 신고 접수됨</div><div class="dt-modal-body">' + esc(nick) + '님을 신고 기록했어요. 운영자 확인 후 조치돼요.<br>신고·문의: <a href="mailto:rkdgkrud2@gmail.com">rkdgkrud2@gmail.com</a></div><button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>', {key:'reported', label:'신고 접수'});
   toast('🚨 신고가 접수됐어요', '', 2400);
 }
 function doBlock(){
@@ -4171,7 +4214,7 @@ function doBlock(){
 }
 function openLeaveConfirm(){
   openModal('<div class="dt-modal-t">🚪 중도 퇴장</div><div class="dt-modal-body">지금 나가면 남은 라운드가 <b>빈 의자</b>가 돼요. 정말 나갈까요?</div>' +
-    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="leaveNow">나가기</button></div>');
+    '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">계속하기</button><button class="dt-btn pink" type="button" data-dt="leaveNow">나가기</button></div>', {key:'leaveConfirm', label:'중도 퇴장 확인', nested:true});
 }
 function doLeaveRound(){
   if(!sess) return;
@@ -4367,7 +4410,7 @@ function openWdBuyConfirm(it){
   h += '<div class="dt-modal-body">' + (g === 'f' ? '👩 여자' : '👨 남자') + ' · ' + wdCatLabel(it) + '<br>보유 <b>💎 ' + fmtG(cur) + '</b> → 구매 후 <b>💎 ' + fmtG(Math.max(0, cur - it.price)) + '</b></div>';
   h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
   h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="closeModal">취소</button><button class="dt-btn pink" type="button" data-dt="wdBuyYes" data-id="' + esc(it.id) + '">💎 ' + it.price + ' 구매하기</button></div>';
-  openModal(h);
+  openModal(h, {key:'wdBuy', label:'아바타 구매 확인'});
 }
 function openWdBroke(it){
   const cur = wBal();
@@ -4377,7 +4420,7 @@ function openWdBroke(it){
   h += '<button class="dt-mrow" type="button" data-dt="wdAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
   h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="wdBrokeBack">← 옷장으로</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
-  openModal(h);
+  openModal(h, {key:'wdBroke', label:'다이아 부족'});
   toast('💎 다이아가 부족해요 — 📺 테스트 광고 또는 💎 다이아 상점에서 채우세요', 'warn', 2400);
 }
 function doWdBuy(id){
@@ -5569,6 +5612,11 @@ SR.Dating = {
     cancelAdTest: cancelAdTest,
     openAdTest: (ret)=>openAdTestModal(ret || 'wallet'),
     openWallet: openWalletSheet,
+    modalStack: dtModalStackView,   // v74 QA — 모달 스택 [{key,label}] · 최상단 1개 Esc 닫기 검증
+    modalTop: dtModalTopKey,
+    modalPop: dtModalPop,
+    openReport: openReportModal,
+    openMore: openMoreModal,
     doExtend: doExtend,
     adoptExtend: adoptExtend,
     afterTrack: ()=>{ afterTrack(); },

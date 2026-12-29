@@ -8308,11 +8308,21 @@ function openLedger(){
   h += '<div class="lg-week"><span>합계 매출 <b>' + U.won(wG) + '</b> · 합계 비용 <b>' + U.won(wC) + '</b></span>'
     + '<span>주간 순수익 <b>' + wonS(wN) + '</b></span>'
     + '<span>배달 ' + wD + '건 · 폭우 ' + wR + '건' + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : '') + '</span></div>';
-  /* v73 — 📊 구상권 주간 상환 합계 1줄(수동 조기 + 자동 월납 + 회수/즉시반환 자동 · 0원이면 숨김 · 이중 집계 0) */
+  /* v73 — 📊 구상권 주간 상환 합계 1줄(수동 조기 + 자동 월납 + 회수/즉시반환 자동 · 0원이면 숨김 · 이중 집계 0)
+     v74 — ♿ 3분류를 v71 .jr-hs-kindtag 와 통일된 플렉스 랩 칩(.lg-jr-chip · white-space:nowrap)으로 — 라벨↔금액 분리 줄바꿈 0 · 0원 항목은 흐리게 컴팩트(.zero) */
   const wjr = WS.jr;
   if(wjr && wjr.total > 0){
+    const jrChip = (kind, shortLbl, fullLbl, amt) => {
+      const a = Math.max(0, Math.round(Number(amt) || 0)), zero = !(a > 0);
+      return '<span class="lg-jr-chip' + (zero ? ' zero' : '') + '" role="listitem" data-kind="' + kind + '" data-amt="' + a + '"' + (zero ? ' data-zero="1"' : '')
+        + ' aria-label="' + fullLbl + ' 상환 ' + U.won(a) + (zero ? ' · 이번 주 없음' : '') + '"><span class="lg-jr-chip-l">' + shortLbl + '</span> <b>' + U.won(a) + '</b></span>';
+    };
     h += '<div class="lg-week lg-week-jr" data-lg-week-jr="1"><span>🆘 구상권 상환 <b>' + U.won(wjr.total) + '</b> <small>최근 7일' + (wjr.count > 0 ? ' · ' + wjr.count + '건' : '') + '</small></span>'
-      + '<span>수동 조기 <b>' + U.won(wjr.manual) + '</b> · 자동 월납 <b>' + U.won(wjr.auto) + '</b> · 회수/즉시반환 <b>' + U.won(wjr.recovery) + '</b></span></div>';
+      + '<div class="lg-jr-chips" data-lg-jr-chips="1" role="list" aria-label="구상권 상환 3분류">'
+      + jrChip('manual', '수동', '수동 조기', wjr.manual)
+      + jrChip('auto', '자동', '자동 월납', wjr.auto)
+      + jrChip('recovery', '회수·반환', '회수·즉시반환', wjr.recovery)
+      + '</div></div>';
   }
   // v17 — 이번 주 순수익으로 살 수 있는 주식
   {

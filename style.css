@@ -1072,6 +1072,17 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-week.lg-week-jr{margin-top:4px; padding-top:6px; border-top:1px dashed rgba(255,209,102,.24); color:#ffe9c2;}
 .lg-week.lg-week-jr small{font-size:10px; font-weight:600; color:var(--muted);}
 .lg-week.lg-week-jr b{color:#ffe066;}
+/* v74 — ♿ 주간 구상권 3분류 플렉스 랩 칩(v71 .jr-hs-kindtag 팔레트 통일 · white-space:nowrap 로 라벨↔금액 절대 분리 줄바꿈 0 · 0원은 흐리게 컴팩트) */
+.lg-jr-chips{display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-top:3px;}
+.lg-week.lg-week-jr .lg-jr-chip{display:inline-flex; align-items:baseline; gap:4px; flex:0 0 auto; max-width:100%; padding:2px 9px; border-radius:999px; font-size:10.5px; font-weight:800; line-height:1.35; color:#c9f7ff; background:rgba(92,225,230,.14); border:1px solid rgba(92,225,230,.5); white-space:nowrap; word-break:keep-all;}
+.lg-week.lg-week-jr .lg-jr-chip-l{white-space:nowrap;}
+.lg-week.lg-week-jr .lg-jr-chip b{font-size:12px; line-height:1.35; color:#fff3d0; font-family:"Barlow Condensed", Pretendard, sans-serif; white-space:nowrap;}
+.lg-week.lg-week-jr .lg-jr-chip[data-kind="auto"]{color:#fff3d0; background:rgba(255,209,102,.15); border-color:rgba(255,209,102,.55);}
+.lg-week.lg-week-jr .lg-jr-chip[data-kind="auto"] b{color:#ffe066;}
+.lg-week.lg-week-jr .lg-jr-chip[data-kind="recovery"]{color:#d8ffe2; background:rgba(105,219,124,.16); border-color:rgba(105,219,124,.6);}
+.lg-week.lg-week-jr .lg-jr-chip[data-kind="recovery"] b{color:#d8ffe2;}
+.lg-week.lg-week-jr .lg-jr-chip.zero{opacity:.55; padding:1px 7px; border-style:dashed; font-weight:700; background:rgba(255,255,255,.04); color:var(--muted); border-color:rgba(201,247,255,.3);}
+.lg-week.lg-week-jr .lg-jr-chip.zero b{font-size:11px; color:var(--muted);}
 /* v16 — 🧾 1버튼 추가(가시 9버튼: 기본 8 + 주행 중 📱 핸들 뷰)에도 빠른바·가속 버튼 겹침 0 유지 — 설계서 §3.5 폴백 */
 .hud-right{gap:5px;}
 .hud-btns{gap:1px;}
