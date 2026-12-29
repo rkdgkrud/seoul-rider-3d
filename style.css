@@ -2415,7 +2415,7 @@ body.dt-gemshop #toasts{z-index:82;}
 .dt-avth.fc{background:radial-gradient(110% 80% at 50% 22%, #52324a 0%, #2a1a36 55%, #1a1126 100%);}
 .dt-avth.fc > .fc-stage{position:absolute; top:0; left:0; display:block; overflow:hidden; pointer-events:none;}
 .dt-avth.fc .fc-base{position:absolute; inset:0; width:100%; height:100%; object-fit:fill; object-position:initial; display:block; pointer-events:none; user-select:none; -webkit-user-drag:none;}
-.dt-avth.fc .fc-face{position:absolute; display:block; width:auto; height:auto; object-fit:fill; object-position:initial; max-width:none; pointer-events:none; user-select:none; -webkit-user-drag:none;}
+.dt-avth.fc .fc-face,.dt-avth.fc .fc-lips{position:absolute; display:block; width:auto; height:auto; object-fit:fill; object-position:initial; max-width:none; pointer-events:none; user-select:none; -webkit-user-drag:none;}
 
 /* 로비 — 내 현재 착용 아바타 카드 (탭 → 👗 꾸미기 옷장) */
 .dt-meav{width:100%; display:flex; align-items:center; gap:10px; min-height:64px; padding:7px 10px 7px 8px; border-radius:18px; text-align:left;
@@ -2501,8 +2501,8 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 /* 2.5D 고퀄 아바타 미리보기 레이어 (3D 배경 위 · 보유 코디/헤어 선택 시) */
 .fit-imgwrap{position:absolute; inset:0; z-index:2; pointer-events:none;}
 .fit-img{position:absolute; display:block; max-width:none; height:auto; filter:drop-shadow(0 12px 22px rgba(0,0,0,.55)); transition:filter .22s;}
-/* v65 — 성형 얼굴 전용 투명 레이어(옷·헤어 위에 얼굴만 합성 · 그림자 없음) */
-.fit-facepatch{position:absolute; display:none; max-width:none; height:auto; z-index:2; pointer-events:none; user-select:none; -webkit-user-drag:none;}
+/* v66 — 성형 얼굴/입술 미니 스탬프 레이어(옷·헤어 위에 이목구비만 합성 · 그림자 없음) */
+.fit-facepatch,.fit-lippatch{position:absolute; display:none; max-width:none; height:auto; z-index:2; pointer-events:none; user-select:none; -webkit-user-drag:none;}
 
 /* 상단 좌측 — 성별 전환 미리보기 + 보유 다이아 */
 .fit-top{position:absolute; top:calc(var(--safe-t) + 6px); left:8px; z-index:4; display:flex; align-items:center; gap:6px; pointer-events:none;}

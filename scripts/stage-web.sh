@@ -57,9 +57,11 @@ av_need="female_base female_hair_straight female_hair_bun female_hair_ponytail \
          male_outfit_white_hoodie male_outfit_puffer male_outfit_allblack male_outfit_gray_cargo male_outfit_winebar_shirt \
          male_outfit_navy_suit male_outfit_varsity male_outfit_beige_coat \
          face_f1_cat_chic face_f2_puppy_pure face_f3_juicy_doll face_f4_girlcrush_smoky face_m1_sharp_cold face_m2_soft_puppy \
-         face_patch_f1_cat_chic face_patch_f2_puppy_pure face_patch_f3_juicy_doll face_patch_f4_girlcrush_smoky face_patch_m1_sharp_cold face_patch_m2_soft_puppy"
+         face_patch_f1_cat_chic face_patch_f2_puppy_pure face_patch_f3_juicy_doll face_patch_f4_girlcrush_smoky face_patch_m1_sharp_cold face_patch_m2_soft_puppy \
+         face_lips_f1_cat_chic face_lips_f2_puppy_pure face_lips_f3_juicy_doll face_lips_f4_girlcrush_smoky face_lips_m1_sharp_cold face_lips_m2_soft_puppy"
 av_face=6
 av_patch=6
+av_lips=6
 av_count=0
 for a in $av_need; do
   av_count=$((av_count + 1))
@@ -72,6 +74,6 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 av_have=$(ls -1 "$OUT/assets/avatars" 2>/dev/null | wc -l | tr -d ' ')
-av_style=$((${av_count} - ${av_face} - ${av_patch}))
-echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장(코디·헤어 ${av_style} + 성형 얼굴 ${av_face} + 성형 얼굴 패치 ${av_patch}) · 3D GLB 3종 + GLTFLoader 포함 · v43 리깅 4모션 GLB 2종(Idle/Walking/Running/Sitting) + v64 3D 의상 GLB 1종(female_outfit_black_rigged) 포함 · 필수 파일 검사 통과)"
+av_style=$((${av_count} - ${av_face} - ${av_patch} - ${av_lips}))
+echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장(코디·헤어 ${av_style} + 성형 얼굴 ${av_face} + 성형 얼굴 패치 ${av_patch} + 성형 입술 패치 ${av_lips}) · 3D GLB 3종 + GLTFLoader 포함 · v43 리깅 4모션 GLB 2종(Idle/Walking/Running/Sitting) + v64 3D 의상 GLB 1종(female_outfit_black_rigged) 포함 · 필수 파일 검사 통과)"
 ls -1 "$OUT" | head -40
