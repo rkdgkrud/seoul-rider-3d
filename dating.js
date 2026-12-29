@@ -204,6 +204,20 @@ function jumpGemShop(){
     return true;
   }catch(e){ return false; }
 }
+/* v73 — 📺 보상형 광고 3칸 도트 게이지(○○○ 0/3 → ●○○ 1/3 → ●●○ 2/3 → ●●● 3/3 · 사용 횟수 기준 · 남은 횟수는 aria/문구로 함께 안내) */
+function adGaugeInfo(used, max){
+  const n = Math.max(1, Math.floor(Number(max) || WD.adMaxPerDay || 3));
+  const u = Math.max(0, Math.min(n, Math.floor(Number(used) || 0)));
+  let dots = '';
+  for(let i = 0; i < n; i++) dots += (i < u ? '●' : '○');
+  return {n:n, u:u, left:n - u, dots:dots};
+}
+function adGaugeHtml(used, max){
+  const g = adGaugeInfo(used, max);
+  let cells = '';
+  for(let i = 0; i < g.n; i++) cells += '<i class="' + (i < g.u ? 'on' : 'off') + '" aria-hidden="true">' + (i < g.u ? '●' : '○') + '</i>';
+  return '<span class="dt-ad-gauge" data-ad-gauge="1" data-used="' + g.u + '" data-max="' + g.n + '" data-left="' + g.left + '" role="img" aria-label="오늘 보상형 광고 ' + g.u + '/' + g.n + '회 사용, ' + g.left + '회 남음">' + cells + '</span> <b class="dt-ad-gauge-n" aria-hidden="true">' + g.u + '/' + g.n + '</b>';
+}
 function openWalletSheet(){
   if(gemPrevBal == null) gemPrevBal = wBal();   // v72 — 첫 보상 전 기준 잔액 확보
   wAdDayRoll();
@@ -213,7 +227,9 @@ function openWalletSheet(){
   h += '<div class="dt-wallet-bal"><span>보유 다이아</span><b id="dtWalletBal" class="dt-gem-badge"><span class="dt-gem-txt">💎 ' + fmtG(cur) + '</span></b></div>';
   h += '<div class="dt-wallet-note">' + esc(DT.copy.walletNote) + '</div>';
   h += '<button class="dt-mrow' + (daily ? ' done' : '') + '" type="button" data-dt="walletDaily"' + (daily ? ' disabled' : '') + '>📅 오늘의 무료 출석 · 💎 ' + WD.dailyFree + (daily ? ' <i>오늘 완료 · 내일 또</i>' : ' 받기 <i>하루 1회</i>') + '</button>';
-  h += '<button class="dt-mrow" type="button" data-dt="walletAd"' + (left <= 0 ? ' disabled' : '') + '>📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + used + '/' + WD.adMaxPerDay + (left <= 0 ? ' · 내일 다시' : '') + '</i></button>';
+  h += '<button class="dt-mrow dt-ad-row" type="button" data-dt="walletAd"' + (left <= 0 ? ' disabled' : '') + ' aria-label="📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기 · 오늘 ' + used + '/' + WD.adMaxPerDay + '회 사용 · ' + (left <= 0 ? '오늘 완료, 내일 다시' : '남은 ' + left + '회') + '">'
+    + '<span class="dt-ad-row-t">📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기</span>'
+    + '<span class="dt-ad-row-b">' + adGaugeHtml(used, WD.adMaxPerDay) + '<i>오늘 ' + used + '/' + WD.adMaxPerDay + (left <= 0 ? ' · 내일 다시' : ' · 남은 ' + left + '회') + '</i></span></button>';
   h += '<div class="dt-wallet-sub">실제 광고·과금 아님 · ' + WD.adSec + '초 카운트다운 테스트 모달 · 하루 ' + WD.adMaxPerDay + '회까지</div>';
   h += '<div class="dt-wallet-stats">🧪 테스트 로그 · 선물 ' + (ev.gift_sent || 0) + ' · 연장 ' + (ev.extend_used || 0) + ' · 광고 ' + (ev.reward_ad_test || 0) + ' · 출석 ' + (ev.daily_claim || 0) + '</div>';
   /* v62 — 지갑 시트 안에서도 바로 메인 💎 다이아 상점으로 (부족 모달 밖에서도 막힘 0) */
@@ -399,11 +415,30 @@ function openAdTestModal(returnTo){
     '<div class="dt-ad-ico">📺</div>' +
     '<div class="dt-ad-count" id="dtAdCd">' + WD.adSec + '</div>' +
     '<div class="dt-ad-prog"><i id="dtAdProg"></i></div>' +
-    '<div class="dt-ad-note">' + WD.adSec + '초 카운트다운이 끝나면 💎 ' + WD.adReward + ' 테스트 보상이 지급돼요<br>실제 광고·과금 아님 · 닫으면 보상 없어요</div>' +
+    '<div class="dt-ad-note">' + WD.adSec + '초 카운트다운이 끝나면 💎 ' + WD.adReward + ' 테스트 보상이 지급돼요<br>실제 광고·과금 아님 · 닫으면 보상 없어요 (Esc)</div>' +
     '<button class="dt-mrow ghost" type="button" data-dt="adCancel">✕ 중도 닫기 (보상 없음)</button>';
   openModal(h);
+  /* v73 — 모달 접근성: role=dialog · aria-modal=true · 포커스 가능 · Esc 닫기(보상 미지급 · 횟수 미차감) */
+  const card = dtModal ? dtModal.querySelector('.dt-modal-card') : null;
+  if(card){ card.id = 'dtAdDialog'; card.classList.add('dt-ad-dialog'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', '📺 보상형 광고 테스트 ' + WD.adSec + '초 카운트다운'); card.setAttribute('tabindex', '-1'); }
   st.adTest = { returnTo: ret, startedAt: Date.now() };
+  try{ if(card) card.focus({preventScroll:true}); }catch(e){}
   sfx('tap');
+}
+/* v73 — 광고 테스트 중도 닫기(버튼 · Esc 공용) — 보상 미지급 · 횟수(adCount) 미차감 */
+function cancelAdTest(){
+  if(!st.adTest) return false;
+  const ret = st.adTest.returnTo || '';
+  st.adTest = null;
+  toast('광고를 끝까지 보지 않아 보상이 없어요', 'warn', 2200);
+  if(ret === 'gift') openGiftSheet(); else if(ret === 'extend') openExtendSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
+  return true;
+}
+/* v73 — Esc 키: 3초 광고 테스트 모달이 떠 있을 때만 중도 닫기(다른 모달·키 동작 불변) */
+function dtOnKeyDown(e){
+  if(!st.open || !e || e.key !== 'Escape') return;
+  if(st.adTest){ try{ e.preventDefault(); e.stopPropagation(); }catch(e2){} cancelAdTest(); }
 }
 function stopAdTest(){ st.adTest = null; }
 function tickAdTest(now){
@@ -848,6 +883,7 @@ function ensureDom(){
   wrap.addEventListener('submit', onSubmit);
   window.addEventListener('resize', ()=>{ if(SC.built && SC.cam){ sizeCam(); } });
   window.addEventListener('keydown', lbOnKeyDown);
+  window.addEventListener('keydown', dtOnKeyDown);
   window.addEventListener('keyup', lbOnKeyUp);
   window.addEventListener('blur', ()=>{ LB.keys = {}; });
   /* WebGL 컨텍스트 복구 후 캔버스 텍스처(바닥·야경·네온·러그·얼굴) 재업로드 */
@@ -5082,10 +5118,7 @@ function onClick(e){
     case 'walletAd': openAdTestModal('wallet'); return;
     case 'openGemShop': jumpGemShop(); return;   // v61 — 부족 모달에서 메인 💎 다이아 상점으로 이동
     case 'adCancel': {
-      const ret = st.adTest ? st.adTest.returnTo : '';
-      st.adTest = null;
-      toast('광고를 끝까지 보지 않아 보상이 없어요', 'warn', 2200);
-      if(ret === 'gift') openGiftSheet(); else if(ret === 'extend') openExtendSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
+      cancelAdTest();
       return;
     }
     case 'wardrobeOpen': { showWardrobe(st.screen === 'waitroom' ? 'waitroom' : 'lobby'); return; }
@@ -5531,6 +5564,10 @@ SR.Dating = {
     saveW: saveW,
     walletAdd: (n)=>{ const v = Number(n) || 0; const cur = v < 0 ? (wSpend(-v, 'debug_walletAdd') ? wBal() : wBal()) : wAdd(v, 'debug_walletAdd'); return cur; },
     gemFlash: ()=>gemPending,   // v72 QA — 마지막 잔액 변화 피드백 {delta, at, reason}
+    adGauge: adGaugeHtml,       // v73 QA — 광고 게이지 HTML
+    adGaugeInfo: adGaugeInfo,
+    cancelAdTest: cancelAdTest,
+    openAdTest: (ret)=>openAdTestModal(ret || 'wallet'),
     openWallet: openWalletSheet,
     doExtend: doExtend,
     adoptExtend: adoptExtend,

@@ -7906,6 +7906,58 @@ function driveMaxSpeed(V){
   if(G.life && G.life.cond <= D.vehicleUpkeep.lowCond) maxS *= D.vehicleUpkeep.lowMul;   // 🔧 v20 정비 ≤ 10% → ×0.90
   return maxS;
 }
+/* 📊 v73 구상권 주간 상환 영수증 합계 — 최근 7일(오늘 포함) 수동 조기 · 자동 월납 · 회수/즉시반환 자동을 1줄 요약.
+   원천 ① sr3d.housing.recovery.history(결제 1건당 1회 기록 · 수동 manual / 자동 auto / 회수·즉시반환 recovery)를 day 창으로 합산 — 이중 집계 0.
+   원천 ② 구버전 세이브(내역 없음)는 가계부 일별 기록(jrPrepay · jrPrincipal · jrRefundPay · jeonsePendingJrRepaid + 오늘 jrPrepay/jrRefundPay)으로 폴백. */
+function jrWeeklyWindow(){ return {from:Math.max(0, Math.round(G.day) - 6), to:Math.round(G.day)}; }
+function jrWeeklySummary(){
+  const win = jrWeeklyWindow(), from = win.from, to = win.to;
+  const R = G.jeonseRecovery || null, hist = (R && Array.isArray(R.history)) ? R.history : [];
+  const out = {from:from, to:to, total:0, count:0, manual:0, auto:0, recovery:0, src:'history'};
+  let anyHist = false;
+  for(const e of hist){
+    if(!e) continue;
+    const amt = Math.max(0, Math.round(Number(e.amt) || 0)); if(!(amt > 0)) continue;
+    anyHist = true;
+    const d = Math.max(0, Math.round(Number(e.day) || 0));
+    if(d < from || d > to) continue;
+    const k = (e.kind === 'auto' || e.kind === 'recovery') ? e.kind : 'manual';
+    out[k] += amt; out.total += amt; out.count++;
+  }
+  if(!anyHist){                                        // 구버전 세이브 폴백 — 가계부 일별 기록(이미 정산된 6일 + 오늘)
+    out.src = 'ledger';
+    const L = G.ledger || null;
+    const recs = (L && Array.isArray(L.history)) ? L.history.slice(-6) : [];
+    for(const r of recs){
+      if(!r) continue;
+      const d = Math.round(Number(r.day) || 0);
+      if(d < from || d > to) continue;
+      out.manual += Math.max(0, Math.round(Number(r.jrPrepay) || 0));
+      out.auto += Math.max(0, Math.round(Number(r.jrPrincipal) || 0));
+      out.recovery += Math.max(0, Math.round(Number(r.jrRefundPay) || 0)) + Math.max(0, Math.round(Number(r.jeonsePendingJrRepaid) || 0));
+    }
+    const t = (L && L.today) || null;
+    if(t){
+      out.manual += Math.max(0, Math.round(Number(t.jrPrepay) || 0));
+      out.recovery += Math.max(0, Math.round(Number(t.jrRefundPay) || 0));
+    }
+    out.total = out.manual + out.auto + out.recovery;
+  }
+  return out;
+}
+/* 📊 v73 가계부 주간 영수증 요약(최근 7일 = 정산 6일 + 오늘) — 매출·비용·순수익·배달·별점 + 구상권 상환 합계 */
+function weeklySummary(){
+  const L = G.ledger; if(!L) return null;
+  const t = L.today || ledgerBlankToday(), tot = ledgerTotals(t);
+  const todayRec = {day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries || 0, rainDeliveries:t.rainDeliveries || 0,
+    stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0};
+  const arr = (Array.isArray(L.history) ? L.history.slice(-6) : []).concat([todayRec]);
+  const gross = arr.reduce((a, d) => a + (d.gross || 0), 0), cost = arr.reduce((a, d) => a + (d.cost || 0), 0), net = arr.reduce((a, d) => a + (d.net || 0), 0);
+  const deliveries = arr.reduce((a, d) => a + (d.deliveries || 0), 0), rainDeliveries = arr.reduce((a, d) => a + (d.rainDeliveries || 0), 0);
+  const starNum = arr.reduce((a, d) => a + ((d.stars || 0) * (d.starN || 0)), 0), starN = arr.reduce((a, d) => a + (d.starN || 0), 0);
+  return {days:arr.length, fromDay:arr[0].day, toDay:G.day, gross:gross, cost:cost, net:net, deliveries:deliveries, rainDeliveries:rainDeliveries,
+    starN:starN, stars: starN > 0 ? +(starNum / starN).toFixed(1) : null, jr:jrWeeklySummary()};
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function openLedger(){
   if(!G.ledger) return;
@@ -8251,12 +8303,17 @@ function openLedger(){
     return '<div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" title="Day ' + d.day + ' ' + wonS(n) + '"></div>';
   }).join('') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map(d => '<span class="lg-daylbl">' + dateOf(d.day) + '</span>').join('') + '</div>';
-  const wG = arr.reduce((a, d) => a + (d.gross || 0), 0), wC = arr.reduce((a, d) => a + (d.cost || 0), 0), wN = arr.reduce((a, d) => a + (d.net || 0), 0);
-  const wD = arr.reduce((a, d) => a + (d.deliveries || 0), 0), wR = arr.reduce((a, d) => a + (d.rainDeliveries || 0), 0);
-  const wStarNum = arr.reduce((a, d) => a + ((d.stars || 0) * (d.starN || 0)), 0), wStarN = arr.reduce((a, d) => a + (d.starN || 0), 0);
+  const WS = weeklySummary();
+  const wG = WS.gross, wC = WS.cost, wN = WS.net, wD = WS.deliveries, wR = WS.rainDeliveries;
   h += '<div class="lg-week"><span>합계 매출 <b>' + U.won(wG) + '</b> · 합계 비용 <b>' + U.won(wC) + '</b></span>'
     + '<span>주간 순수익 <b>' + wonS(wN) + '</b></span>'
-    + '<span>배달 ' + wD + '건 · 폭우 ' + wR + '건' + (wStarN > 0 ? ' · ★' + (wStarNum / wStarN).toFixed(1) : '') + '</span></div>';
+    + '<span>배달 ' + wD + '건 · 폭우 ' + wR + '건' + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : '') + '</span></div>';
+  /* v73 — 📊 구상권 주간 상환 합계 1줄(수동 조기 + 자동 월납 + 회수/즉시반환 자동 · 0원이면 숨김 · 이중 집계 0) */
+  const wjr = WS.jr;
+  if(wjr && wjr.total > 0){
+    h += '<div class="lg-week lg-week-jr" data-lg-week-jr="1"><span>🆘 구상권 상환 <b>' + U.won(wjr.total) + '</b> <small>최근 7일' + (wjr.count > 0 ? ' · ' + wjr.count + '건' : '') + '</small></span>'
+      + '<span>수동 조기 <b>' + U.won(wjr.manual) + '</b> · 자동 월납 <b>' + U.won(wjr.auto) + '</b> · 회수/즉시반환 <b>' + U.won(wjr.recovery) + '</b></span></div>';
+  }
   // v17 — 이번 주 순수익으로 살 수 있는 주식
   {
     let cheap = null;
@@ -10910,6 +10967,7 @@ function boot(){
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
+    weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
     creditDefaults:creditDefaults, creditAddScore:creditAddScore, creditScore:creditScore, creditGrade:creditGrade, creditHint:creditHint, creditHtml:creditHtml, creditInsDiscount:creditInsDiscount, creditLoanAdd:creditLoanAdd, overdraftDailyInterest:overdraftDailyInterest, overdraftRoom:overdraftRoom, overdraftRepay:overdraftRepay, eventFundPlan:eventFundPlan,
