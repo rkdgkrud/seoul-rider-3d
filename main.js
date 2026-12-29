@@ -1044,6 +1044,15 @@ function toastDismiss(el){
   setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 380);
 }
 function toastCap(box){
+  /* v62 — 우측 3버튼(#hudActions) 하단 + 11px 밴드 유지: 동시접속 배지(#mpBadge) 등으로 버튼이 내려오면 토스트 밴드도 같이 내린다 */
+  const ha = document.getElementById('hudActions');
+  if(ha){
+    const hr = ha.getBoundingClientRect();
+    if(hr.height > 4){
+      const want = Math.round(hr.bottom + 11);
+      if(Math.abs(box.getBoundingClientRect().top - want) > 1) box.style.top = want + 'px';
+    }
+  }
   const live = ()=> Array.from(box.children).filter(c=> c.classList && c.classList.contains('toast') && !c.classList.contains('capped'));
   while(live().length > TOAST_MAX) toastDismiss(live()[0]);
   const fab = document.getElementById('chatFab');
