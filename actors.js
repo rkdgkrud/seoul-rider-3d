@@ -2558,9 +2558,13 @@ SR.Avatar = (function(){
 SR.Avatar3D = (function(){
   const FILES = { f:'assets/avatars3d/female_rigged.glb', m:'assets/avatars3d/male_rigged.glb' };
   /* v64 — 3D 의상 GLB 스왑 (Mixamo 리깅 4모션 · 여 33본 · 28k tris · 1.70m · 1024² PNG)
-     새 코디 GLB가 완성될 때마다 이 맵에 1줄씩 추가하면(OUTFIT_GENDER 포함) 자동 확장된다 */
-  const OUTFIT_FILES = { female_outfit_black:'assets/avatars3d/female_outfit_black_rigged.glb' };
-  const OUTFIT_GENDER = { female_outfit_black:'f' };
+     새 코디 GLB가 완성될 때마다 이 맵에 1줄씩 추가하면(OUTFIT_GENDER 포함) 자동 확장된다
+     v67 — 2번째 3D 의상 여성 코디 레드 새틴 드레스(41본 · 28k tris · 4모션) 추가 */
+  const OUTFIT_FILES = {
+    female_outfit_black:'assets/avatars3d/female_outfit_black_rigged.glb',
+    female_outfit_red_dress:'assets/avatars3d/female_outfit_red_dress_rigged.glb'
+  };
+  const OUTFIT_GENDER = { female_outfit_black:'f', female_outfit_red_dress:'f' };
   const FALLBACK = { f:'assets/models/female_opt.glb', m:'assets/models/male_opt.glb' };
   const MODEL_H = 1.70;
   const CLIP_NAMES = ['Idle', 'Walking', 'Running', 'Sitting'];
@@ -2932,6 +2936,16 @@ SR.Avatar3D = (function(){
     }
     return need;
   }
+  /* v67 — 한쪽 팔만의 부족 거리(월드 m) — 쇄골 전방 회전 보정을 좌/우 따로 멈추기 위해 */
+  function sideReachGap(B, cfg, wp, keys){
+    const bU = B[keys[0]], bF = B[keys[1]], bH = B[keys[2]], grip = cfg[keys[3]];
+    if(!bU || !bF || !bH || !grip) return 0;
+    bU.getWorldPosition(_ik.A); bF.getWorldPosition(_ik.E); bH.getWorldPosition(_ik.W);
+    const L1 = _ik.A.distanceTo(_ik.E), L2 = _ik.E.distanceTo(_ik.W);
+    grip.getWorldPosition(_ik.gv);
+    const dRaw = _ik.A.distanceTo(_ik.gv) - wp, dMax = L1 + L2 - 0.004;
+    return dRaw > dMax ? dRaw - dMax : 0;
+  }
   function applyRideIK(inst){
     const cfg = inst.ride; if(!cfg || !cfg.root) return;
     if(inst.motion !== 'Sitting') return;
@@ -2970,6 +2984,20 @@ SR.Avatar3D = (function(){
         if(B.Neck) rotBoneWorld(B.Neck, _ik.rightAxis, -0.05 * 0.42);
         if(B.Head) rotBoneWorld(B.Head, _ik.rightAxis, -0.05 * 0.42);
         inst.mesh.updateWorldMatrix(true, true);
+      }
+      /* v67 — 41본 레드 새틴 드레스 리그: 상박이 0.235m(블랙 0.273m)로 짧고 어깨가 높아 추가 숙임(최대 +0.30rad)만으로는 스쿠터 그립에
+         3.8cm 모자란다 → 남은 부족분만큼 쇄골(Shoulder)을 몸통 위축·전방축으로 어깨를 그립 쪽으로 내밀어 팔 길이를 확보(0.04rad씩 최대 14회).
+         기본 여/남·블랙 모델은 위 루프에서 이미 reachGap ≤ 0.002 로 끝나 이 블록을 타지 않는다 */
+      const shSides = [['LeftArm', 'LeftForeArm', 'LeftHand', 'gripL', 'LeftShoulder', -1], ['RightArm', 'RightForeArm', 'RightHand', 'gripR', 'RightShoulder', 1]];
+      for(let s=0;s<shSides.length;s++){
+        const sd = shSides[s], sb = B[sd[4]]; if(!sb) continue;
+        for(let i=0;i<14;i++){
+          if(sideReachGap(B, cfg, wp, sd) <= 0.001) break;
+          _ik.tmp.set(0, 1, 0).applyQuaternion(_ik.rq).normalize();
+          rotBoneWorld(sb, _ik.tmp, 0.04 * sd[5]);
+          rotBoneWorld(sb, _ik.rightAxis, -0.015);
+          inst.mesh.updateWorldMatrix(true, true);
+        }
       }
     }
     solveArm(inst, B, 'LeftArm',  'LeftForeArm',  'LeftHand',  cfg.gripL,  1, _ik.rq, wp);

@@ -4316,18 +4316,24 @@ const FIT_FACES = [
    · face_patch_<id>.webp = 눈(아이라인·속눈썹·눈동자)  → 눈동자 중점(cx,ey) · 눈동자 간격(ed) 에 앵커
    · face_lips_<id>.webp  = 입술                     → 입 중심(mx,my) · 입 폭(mw) 에 앵커
    아래 BASE 는 female_base / male_base 실측값, FIT_FACE_CAL 은 얼굴이 다른 신규 코디 7종의 실측 보정값 */
+/* v67 — 입술 앵커(mx,my) = female_base / male_base 실측 입술 무게중심(f 270.35/166.15 · m 121.8/104.0)
+   → 눈동자 중점(cx 270.5 / 121.75)과 0.15px · 0.05px 정합(이전 v66 은 274.5/124 로 +4px·+2.25px 오른쪽으로 치우쳐 '입술 삐뚤어짐' 원인) */
 const FIT_PATCH_BASE = {
-  f: { w:540, h:720, cx:270.5, ey:143.65, ed:35.8, mx:274.5, my:166.5, mw:25.0 },
-  m: { w:276, h:720, cx:121.75, ey:80.5, ed:35.5, mx:124.0, my:103.5, mw:18.0 }
+  f: { w:540, h:720, cx:270.5, ey:143.65, ed:35.8, mx:270.35, my:166.15, mw:25.0 },
+  m: { w:276, h:720, cx:121.75, ey:80.5, ed:35.5, mx:121.8, my:104.0, mw:18.0 }
 };
+/* v67 — 입술 스케일·중앙 정합 보정 (과장된 오리입 + 삐뚤어짐 제거):
+   · mw(ts = mw/base.mw): v66 은 red_dress 41(ts 1.64)·rider 30·denim 36·emerald 31·varsity/beige 28 로 입술 실폭보다 1.3~1.6배 컸다
+     → 얼굴 비례 실측으로 재보정 (여 red/rider/denim 26.0 → ts 1.04 · emerald 24.0 → 0.96 · 남 navy 18.0 → 1.0 · varsity/beige 22.5 → 1.25)
+   · mx/my = 각 코디 초상화의 실제 입술 무게중심(붉은기 가중 centroid) 실측값 → 입술 스탬프(중심=앵커로 재빌드)가 원래 입술 위에 1:1 정합 */
 const FIT_FACE_CAL = {
-  female_outfit_red_dress:    { cx:271.25, ey:138.75, ed:37.5, mx:271.0, my:161.5, mw:41.0 },
-  female_outfit_rider_jacket: { cx:270.75, ey:140.65, ed:38.5, mx:276.0, my:161.5, mw:30.0 },
-  female_outfit_denim_y2k:    { cx:271.4,  ey:148.2,  ed:37.8, mx:274.0, my:170.0, mw:36.0 },
-  female_outfit_suit_emerald: { cx:270.4,  ey:141.0,  ed:34.8, mx:274.0, my:163.5, mw:31.0 },
-  male_outfit_navy_suit:      { cx:121.25, ey:67.85,  ed:32.5, mx:123.0, my:98.5,  mw:18.0, tint:'fitTintWarm' },
-  male_outfit_varsity:        { cx:124.25, ey:79.65,  ed:34.5, mx:128.0, my:102.5, mw:28.0, tint:'fitTintWarm' },
-  male_outfit_beige_coat:     { cx:125.0,  ey:78.65,  ed:36.0, mx:128.0, my:103.5, mw:28.0, tint:'fitTintWarm' }
+  female_outfit_red_dress:    { cx:271.25, ey:138.75, ed:37.5, mx:270.1, my:164.2, mw:26.0 },
+  female_outfit_rider_jacket: { cx:270.75, ey:140.65, ed:38.5, mx:270.8, my:165.0, mw:26.0 },
+  female_outfit_denim_y2k:    { cx:271.4,  ey:148.2,  ed:37.8, mx:269.5, my:171.4, mw:26.0 },
+  female_outfit_suit_emerald: { cx:270.4,  ey:141.0,  ed:34.8, mx:269.8, my:164.7, mw:24.0 },
+  male_outfit_navy_suit:      { cx:121.25, ey:67.85,  ed:32.5, mx:123.2, my:99.0,  mw:18.0, tint:'fitTintWarm' },
+  male_outfit_varsity:        { cx:124.25, ey:79.65,  ed:34.5, mx:125.8, my:104.1, mw:22.5, tint:'fitTintWarm' },
+  male_outfit_beige_coat:     { cx:125.0,  ey:78.65,  ed:36.0, mx:129.5, my:103.4, mw:22.5, tint:'fitTintWarm' }
 };
 function fitFaceCal(id, g){
   g = g === 'm' ? 'm' : 'f';

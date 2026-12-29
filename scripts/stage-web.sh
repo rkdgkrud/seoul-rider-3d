@@ -39,7 +39,8 @@ for req in index.html privacy.html main.js native.js ads.js multiplayer.js audio
            chat-config.js data.js actors.js world.js interiors.js util.js three.min.js GLTFLoader.js style.css \
            icon_512.png bgm.mp3 bgm_arcade.mp3 assets/models/female_opt.glb assets/models/male_opt.glb \
            assets/avatars3d/female_rigged.glb assets/avatars3d/male_rigged.glb \
-           assets/avatars3d/female_outfit_black_rigged.glb; do   # v43 — Mixamo 리깅 4모션 GLB 2종 · v64 3D 의상 GLB 1종 추가
+           assets/avatars3d/female_outfit_black_rigged.glb \
+           assets/avatars3d/female_outfit_red_dress_rigged.glb; do   # v43 — Mixamo 리깅 4모션 GLB 2종 · v64 3D 의상 GLB 1종 · v67 3D 의상 GLB 2종(블랙·레드 새틴 드레스) 추가
   if [ ! -f "$OUT/$req" ]; then
     echo "오류: $OUT/$req 가 누락되었습니다." >&2
     missing=1
@@ -75,5 +76,5 @@ if [ "$missing" -ne 0 ]; then
 fi
 av_have=$(ls -1 "$OUT/assets/avatars" 2>/dev/null | wc -l | tr -d ' ')
 av_style=$((${av_count} - ${av_face} - ${av_patch} - ${av_lips}))
-echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장(코디·헤어 ${av_style} + 성형 얼굴 ${av_face} + 성형 얼굴 패치 ${av_patch} + 성형 입술 패치 ${av_lips}) · 3D GLB 3종 + GLTFLoader 포함 · v43 리깅 4모션 GLB 2종(Idle/Walking/Running/Sitting) + v64 3D 의상 GLB 1종(female_outfit_black_rigged) 포함 · 필수 파일 검사 통과)"
+echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장(코디·헤어 ${av_style} + 성형 얼굴 ${av_face} + 성형 얼굴 패치 ${av_patch} + 성형 입술 패치 ${av_lips}) · 3D GLB 4종 + GLTFLoader 포함 · v43 리깅 4모션 GLB 2종(Idle/Walking/Running/Sitting) + v64/v67 3D 의상 GLB 2종(female_outfit_black_rigged · female_outfit_red_dress_rigged) 포함 · 필수 파일 검사 통과)"
 ls -1 "$OUT" | head -40

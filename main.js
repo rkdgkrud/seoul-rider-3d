@@ -906,14 +906,14 @@ const AV3_VEH = {
 function activeOutfitId(g){
   try{
     g = (g === 'f') ? 'f' : 'm';
-    if(g !== 'f') return '';   // 3D 의상 GLB는 현재 여성 코디(female_outfit_black)만 존재
+    if(g !== 'f') return '';   // 3D 의상 GLB는 여성 코디(female_outfit_black · female_outfit_red_dress)만 존재
     const id = AVA.equippedId(g);
     return (AV3.outfitFile && AV3.outfitFile(id)) ? id : '';
   }catch(e){ return ''; }
 }
 function refreshGlobalAvatars(){
   const g = (G.gender === 'female') ? 'f' : 'm';
-  const outfitId = activeOutfitId(g);   // v64 — female_outfit_black 장착 시 캐릭터·탈것 3D 아바타를 코디 리깅 GLB로 진짜 교체
+  const outfitId = activeOutfitId(g);   // v64/v67 — 3D 의상 GLB(블랙 오프숄더·레드 새틴 드레스) 장착 시 캐릭터·탈것 3D 아바타를 코디 리깅 GLB로 진짜 교체
   const cr = charG.userData.refs;
   if(cr.avatarSprite) AVA.applySprite(cr.avatarSprite, { g:g, h:AVCHAR_H, x:0, y:0, z:0 });
   if(cr.avatar3d) AV3.setParams(cr.avatar3d, { g:g, h:AV3_CHAR.h, x:AV3_CHAR.x, y:AV3_CHAR.y, z:AV3_CHAR.z, outfitId:outfitId });

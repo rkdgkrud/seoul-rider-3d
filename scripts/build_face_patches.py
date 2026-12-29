@@ -30,12 +30,12 @@ AV = os.path.join(ROOT, 'assets', 'avatars')
 #  lip_*: 입 스탬프 타원 · lip_core_*: 베이스 원래 입술을 덮는 최소 타원
 BASE = {
     'f': dict(w=540, h=720, cx=270.5, ey=143.65, ed=35.8, lx=252.6, rx=288.4,
-              mx=274.5, my=166.5, mw=25.0,
+              mx=270.35, my=166.15, mw=25.0,   # v67 — 입술 중심 x 실측(270.33) → 눈동자 중점 270.5 와 0.15px 정합
               eye_rx=16.0, eye_ry=10.0, eye_dy=0.6,
               core_rx=9.6, core_ry=6.2, core_dy=0.5,
               lip_rx=17.5, lip_ry=8.8),
     'm': dict(w=276, h=720, cx=121.75, ey=80.5, ed=35.5, lx=104.0, rx=139.5,
-              mx=124.0, my=103.5, mw=18.0,
+              mx=121.8, my=104.0, mw=18.0,    # v67 — 입술 중심 x 실측(121.78) → 눈동자 중점 121.75 와 0.05px 정합
               eye_rx=16.5, eye_ry=9.2, eye_dy=0.6,
               core_rx=11.0, core_ry=6.4, core_dy=0.4,
               lip_rx=18.0, lip_ry=8.6),
@@ -104,6 +104,67 @@ def composite(dst_rgb, dst_a, rgb, a):
     safe = np.maximum(out_a, 1e-4)
     out_rgb = (rgb * a3 + dst_rgb * (dst_a[:, :, None] * (1.0 - a3))) / safe[:, :, None]
     return out_rgb, out_a
+
+
+def lip_pose(rgb, a):
+    """v67 — 입술 레이어의 실제 입술 중심(cx,cy)과 입술선 기울기(도, +면 오른쪽이 아래) 실측"""
+    lum = rgb.mean(axis=2)
+    red = rgb[:, :, 0] - rgb[:, :, 1]
+    m = (a > 0.20) & ((red > 26) | (lum < 150))
+    ys, xs = np.nonzero(m)
+    if len(xs) < 12:
+        return None
+    w = np.clip(red[ys, xs] - 10.0, 1.0, None)
+    cx = float((xs * w).sum() / w.sum())
+    cy = float((ys * w).sum() / w.sum())
+    lum_m = np.where(m, lum, 255.0)
+    pts = []
+    for x in range(int(xs.min()), int(xs.max()) + 1):
+        col = lum_m[:, x]
+        j = int(np.argmin(col))
+        if col[j] < 190:
+            pts.append((x, j, 255.0 - float(col[j])))
+    ang = 0.0
+    if len(pts) >= 8:
+        P = np.array(pts, np.float64)
+        pw = P[:, 2]
+        A = np.vstack([P[:, 0], np.ones(len(P))]).T
+        coef, *_ = np.linalg.lstsq(A * pw[:, None], P[:, 1] * pw, rcond=None)
+        ang = float(np.degrees(np.arctan(coef[0])))
+    return cx, cy, ang, len(xs)
+
+
+# v67 — 초상화 입술선(가장 어두운 입술 틈) 실측 기울기(도, +면 오른쪽이 아래) — 좁은 창(입 주변 ±40×22px)에서 측정
+LIP_SKEW = {
+    'f1_cat_chic': 0.23, 'f2_puppy_pure': -0.67, 'f3_juicy_doll': -0.55,
+    'f4_girlcrush_smoky': -7.93, 'm1_sharp_cold': -0.10, 'm2_soft_puppy': -0.29,
+}
+
+
+def level_lip(rgb, a, tx, ty, skew):
+    """v67 — 입술 스탬프 수평 보정 + 중심 정합.
+    · |기울기| > 0.5° 인 스탬프는 입술 무게중심을 축으로 -skew 회전 → 입술선 수평(0°)
+    · 회전 후 입술 무게중심을 (tx,ty) 앵커(= 베이스 실측 입술 중심)에 정확히 앉힌다"""
+    st = lip_pose(rgb, a)
+    if st is None:
+        return rgb, a, None
+    cur_rgb, cur_a, cur = rgb, a, st
+    if abs(skew) > 0.5:
+        th = np.radians(skew)
+        c, s = np.cos(th), np.sin(th)
+        cx_, cy_ = cur[0], cur[1]
+        M = np.array([[c, s, cx_ - c * cx_ - s * cy_], [-s, c, cy_ + s * cx_ - c * cy_]], np.float32)
+        r2 = cv2.warpAffine(rgb.astype(np.float32), M, (rgb.shape[1], rgb.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+        a2 = np.clip(cv2.warpAffine(a.astype(np.float32), M, (a.shape[1], a.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0), 0.0, 1.0)
+        st2 = lip_pose(r2, a2)
+        cur_rgb, cur_a, cur = r2, a2, (st2 if st2 is not None else cur)
+    dx, dy = tx - cur[0], ty - cur[1]
+    M2 = np.array([[1.0, 0.0, dx], [0.0, 1.0, dy]], np.float32)
+    out_rgb = cv2.warpAffine(cur_rgb.astype(np.float32), M2, (cur_rgb.shape[1], cur_rgb.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    out_a = np.clip(cv2.warpAffine(cur_a.astype(np.float32), M2, (cur_a.shape[1], cur_a.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0), 0.0, 1.0)
+    st3 = lip_pose(out_rgb, out_a)
+    info = {'skew': skew, 'before': [round(st[0], 2), round(st[1], 2)], 'after': [round(st3[0], 2), round(st3[1], 2)] if st3 else None}
+    return out_rgb, out_a, info
 
 
 def make_patch(fid, spec):
@@ -199,8 +260,10 @@ def make_patch(fid, spec):
             fid, os.path.basename(dst), W, H, os.path.getsize(dst) / 1024.0, int((out[:, :, 3] > 8).sum()),
             int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())))
 
+    lip_rgb, lip_a, lip_info = level_lip(rgb_adj, a_lip, B['mx'], B['my'], LIP_SKEW.get(fid, 0.0))
+    print('   %-20s level_lip %s' % (fid, lip_info))
     save(eye_rgb, eye_a, 'patch_')
-    save(rgb_adj, a_lip, 'lips_')
+    save(lip_rgb, lip_a, 'lips_')
 
 
 if __name__ == '__main__':
