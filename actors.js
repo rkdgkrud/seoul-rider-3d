@@ -2559,12 +2559,14 @@ SR.Avatar3D = (function(){
   const FILES = { f:'assets/avatars3d/female_rigged.glb', m:'assets/avatars3d/male_rigged.glb' };
   /* v64 — 3D 의상 GLB 스왑 (Mixamo 리깅 4모션 · 여 33본 · 28k tris · 1.70m · 1024² PNG)
      새 코디 GLB가 완성될 때마다 이 맵에 1줄씩 추가하면(OUTFIT_GENDER 포함) 자동 확장된다
-     v67 — 2번째 3D 의상 여성 코디 레드 새틴 드레스(41본 · 28k tris · 4모션) 추가 */
+     v67 — 2번째 3D 의상 여성 코디 레드 새틴 드레스(41본 · 28k tris · 4모션) 추가
+     v68 — 3번째 3D 의상 남성 코디 네이비 더블수트(65본 · 27,999 tris · 4모션 · 왼팔 주머니 고정 리그) 추가 */
   const OUTFIT_FILES = {
     female_outfit_black:'assets/avatars3d/female_outfit_black_rigged.glb',
-    female_outfit_red_dress:'assets/avatars3d/female_outfit_red_dress_rigged.glb'
+    female_outfit_red_dress:'assets/avatars3d/female_outfit_red_dress_rigged.glb',
+    male_outfit_navy_suit:'assets/avatars3d/male_outfit_navy_suit_rigged.glb'
   };
-  const OUTFIT_GENDER = { female_outfit_black:'f', female_outfit_red_dress:'f' };
+  const OUTFIT_GENDER = { female_outfit_black:'f', female_outfit_red_dress:'f', male_outfit_navy_suit:'m' };
   const FALLBACK = { f:'assets/models/female_opt.glb', m:'assets/models/male_opt.glb' };
   const MODEL_H = 1.70;
   const CLIP_NAMES = ['Idle', 'Walking', 'Running', 'Sitting'];
@@ -2966,6 +2968,7 @@ SR.Avatar3D = (function(){
       rotBoneWorld(B.Spine2, _ik.tmp, -st * 0.20);
       inst.mesh.updateWorldMatrix(true, true);
     }
+    const navy = (inst.outfit === 'male_outfit_navy_suit' && inst._mk === 'male_outfit_navy_suit');
     if(B.Neck) rotBoneWorld(B.Neck, _ik.rightAxis, -lean * 0.42);
     if(B.Head) rotBoneWorld(B.Head, _ik.rightAxis, -lean * 0.42);
     if(Math.abs(st) > 0.01){ _ik.tmp.set(0, 1, 0).applyQuaternion(_ik.rq).normalize(); if(B.Head) rotBoneWorld(B.Head, _ik.tmp, st * 0.19); }
@@ -2975,9 +2978,13 @@ SR.Avatar3D = (function(){
     /* v64 — 3D 의상 GLB(female_outfit_black) 대응: 의상 리그는 기본 모델보다 팔이 약 2% 짧고 어깨가 약간 높다 →
        같은 lean 으로는 스쿠터에서 양손이 그립에 닿지 않는다(우측 6cm). 닿을 때까지 상체를 0.05rad 씩 추가로 숙여 자동 보정(최대 +0.30rad).
        기본 여/남 모델은 이 블록을 타지 않아 v52~v60 실측 수치 불변. */
+    /* v68 — male_outfit_navy_suit(65본)은 왼팔이 주머니 포즈로 고정된 리그다 → 왼손에 그립 IK 를 걸면 소매·재킷이 찢어진다.
+       전용 가드: 왼팔은 해석하지 않고(clamp) 주머니 자세를 그대로 유지 · 몸통 숙임 보정은 오른팔 도달 여유로만 판정 · 오른손만 그립 IK.
+       기본 여/남·블랙·레드 모델은 navy=false → 기존 양팔 경로 그대로(무변). */
     if(inst.outfit && inst._mk === inst.outfit){
       for(let i=0;i<6;i++){
-        if(reachGap(B, cfg, wp) <= 0.002) break;
+        let need = navy ? sideReachGap(B, cfg, wp, ['RightArm', 'RightForeArm', 'RightHand', 'gripR']) : reachGap(B, cfg, wp);
+        if(need <= 0.002) break;
         rotBoneWorld(B.Spine,  _ik.rightAxis, 0.05 * 0.30);
         rotBoneWorld(B.Spine1, _ik.rightAxis, 0.05 * 0.35);
         rotBoneWorld(B.Spine2, _ik.rightAxis, 0.05 * 0.35);
@@ -2990,6 +2997,7 @@ SR.Avatar3D = (function(){
          기본 여/남·블랙 모델은 위 루프에서 이미 reachGap ≤ 0.002 로 끝나 이 블록을 타지 않는다 */
       const shSides = [['LeftArm', 'LeftForeArm', 'LeftHand', 'gripL', 'LeftShoulder', -1], ['RightArm', 'RightForeArm', 'RightHand', 'gripR', 'RightShoulder', 1]];
       for(let s=0;s<shSides.length;s++){
+        if(navy && s === 0) continue;   // v68 — navy 왼팔(주머니)은 쇄골 보정도 하지 않는다
         const sd = shSides[s], sb = B[sd[4]]; if(!sb) continue;
         for(let i=0;i<14;i++){
           if(sideReachGap(B, cfg, wp, sd) <= 0.001) break;
@@ -3000,7 +3008,7 @@ SR.Avatar3D = (function(){
         }
       }
     }
-    solveArm(inst, B, 'LeftArm',  'LeftForeArm',  'LeftHand',  cfg.gripL,  1, _ik.rq, wp);
+    if(!navy) solveArm(inst, B, 'LeftArm',  'LeftForeArm',  'LeftHand',  cfg.gripL,  1, _ik.rq, wp);   // v68 — navy 왼팔은 주머니 고정(그립 IK 생략)
     solveArm(inst, B, 'RightArm', 'RightForeArm', 'RightHand', cfg.gripR, -1, _ik.rq, wp);
     /* v54 — 바이크 무릎 벌림(legSpread): hip 관절에서 허벅지를 차체 상방축(Y) 둘레로 yaw → 무릎이 탱크 양옆을 감싸고
        정강이·부츠가 탱크/머플러를 뚫지 않는다 (발은 수평 유지 · 스쿠터는 legSpread 미지정 = 0 → 영향 0) */

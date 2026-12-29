@@ -902,18 +902,20 @@ const AV3_VEH = {
   }
   AV3.preload();   // 여/남 GLB 1회 비동기 로드(준비 전엔 2.5D 빗보드 폴백)
 })();
-/* v64 — 3D 의상 GLB 스왑: 현재 성별의 착용 아이템이 3D 의상 GLB(OUTFIT_FILES)를 가진 경우 그 id · 아니면 ''(기본 리깅 모델) */
+/* v64 — 3D 의상 GLB 스왑: 현재 성별의 착용 아이템이 3D 의상 GLB(OUTFIT_FILES)를 가진 경우 그 id · 아니면 ''(기본 리깅 모델)
+   v68 — 남성 3D 코디(male_outfit_navy_suit)까지 허용: OUTFIT_GENDER 성별과 현재 성별이 같을 때만 */
 function activeOutfitId(g){
   try{
     g = (g === 'f') ? 'f' : 'm';
-    if(g !== 'f') return '';   // 3D 의상 GLB는 여성 코디(female_outfit_black · female_outfit_red_dress)만 존재
     const id = AVA.equippedId(g);
-    return (AV3.outfitFile && AV3.outfitFile(id)) ? id : '';
+    if(!(AV3.outfitFile && AV3.outfitFile(id))) return '';
+    const eg = (AV3.OUTFIT_GENDER && AV3.OUTFIT_GENDER[id]) || 'f';
+    return (eg === g) ? id : '';
   }catch(e){ return ''; }
 }
 function refreshGlobalAvatars(){
   const g = (G.gender === 'female') ? 'f' : 'm';
-  const outfitId = activeOutfitId(g);   // v64/v67 — 3D 의상 GLB(블랙 오프숄더·레드 새틴 드레스) 장착 시 캐릭터·탈것 3D 아바타를 코디 리깅 GLB로 진짜 교체
+  const outfitId = activeOutfitId(g);   // v64/v67/v68 — 3D 의상 GLB(블랙 오프숄더·레드 새틴 드레스·네이비 더블수트) 장착 시 캐릭터·탈것 3D 아바타를 코디 리깅 GLB로 진짜 교체
   const cr = charG.userData.refs;
   if(cr.avatarSprite) AVA.applySprite(cr.avatarSprite, { g:g, h:AVCHAR_H, x:0, y:0, z:0 });
   if(cr.avatar3d) AV3.setParams(cr.avatar3d, { g:g, h:AV3_CHAR.h, x:AV3_CHAR.x, y:AV3_CHAR.y, z:AV3_CHAR.z, outfitId:outfitId });

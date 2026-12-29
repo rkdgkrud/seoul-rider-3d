@@ -260,10 +260,11 @@ function avThumbHtml(id, g, cls, alt, imgId, own){
       const oid = mi.item ? mi.item.id : avDefaultId(og);
       const pv = facePatchVals(oid, og, mi.face);
       const tintS = pv.tint ? ('filter:url(#' + esc(pv.tint) + ');') : '';
+      const rotS = pv.rot ? ('transform:rotate(' + pv.rot + 'deg);transform-origin:' + pv.ox + '% ' + pv.oy + '%;') : '';
       return '<span class="dt-avth facecomp fc' + (cls ? ' ' + cls : '') + '" data-face="' + esc(mi.face.id) + '" data-outfit="' + esc(oid) + '" data-g="' + og + '">' +
         '<span class="fc-stage" data-g="' + og + '">' +
           '<img class="fc-base"' + (imgId ? ' id="' + esc(imgId) + '"' : '') + ' src="' + esc(mi.url) + '" alt="' + esc(alt || '') + '" draggable="false" data-face="' + esc(mi.face.id) + '" data-outfit="' + esc(oid) + '">' +
-          '<img class="fc-face" src="' + esc(mi.patchUrl) + '" alt="" draggable="false" data-face="' + esc(mi.face.id) + '" style="left:' + pv.left + '%;top:' + pv.top + '%;width:' + pv.width + '%;height:' + pv.height + '%;' + tintS + '">' +
+          '<img class="fc-face" src="' + esc(mi.patchUrl) + '" alt="" draggable="false" data-face="' + esc(mi.face.id) + '" style="left:' + pv.left + '%;top:' + pv.top + '%;width:' + pv.width + '%;height:' + pv.height + '%;' + tintS + rotS + '">' +
           (mi.lipsUrl ? '<img class="fc-lips" src="' + esc(mi.lipsUrl) + '" alt="" draggable="false" data-face="' + esc(mi.face.id) + '" style="left:' + pv.lleft + '%;top:' + pv.ltop + '%;width:' + pv.lwidth + '%;height:' + pv.lheight + '%;' + tintS + '">' : '') +
         '</span></span>';
     }
@@ -272,11 +273,14 @@ function avThumbHtml(id, g, cls, alt, imgId, own){
   return '<span class="dt-avth' + (cls ? ' ' + cls : '') + '"><img' + (imgId ? ' id="' + esc(imgId) + '"' : '') + ' src="' + esc(it ? ('assets/avatars/' + it.file) : '') + '" alt="' + esc(alt || '') + '" draggable="false"></span>';
 }
 function avOwned(id){ return AV.owned.indexOf(id) >= 0; }
-/* v64 — 3D 의상 GLB 스왑: 여성 코디 중 SR.Avatar3D.OUTFIT_FILES에 등록된(GLBo 있는) 아이템이면 그 id, 아니면 '' */
+/* v64 — 3D 의상 GLB 스왑: 코디 중 SR.Avatar3D.OUTFIT_FILES에 등록된(GLBo 있는) 아이템이면 그 id, 아니면 ''
+   v68 — 남성 코디(male_outfit_navy_suit)까지 허용: OUTFIT_GENDER 성별 == 아이템 성별 일 때만 */
 function avOutfitOf(id){
   try{
-    const it = avShopItem(id); if(!it || it.g === 'm') return '';
-    return (window.SR && SR.Avatar3D && SR.Avatar3D.outfitFile && SR.Avatar3D.outfitFile(id)) ? id : '';
+    const it = avShopItem(id); if(!it) return '';
+    if(!(window.SR && SR.Avatar3D && SR.Avatar3D.outfitFile && SR.Avatar3D.outfitFile(id))) return '';
+    const eg = (SR.Avatar3D.OUTFIT_GENDER && SR.Avatar3D.OUTFIT_GENDER[id]) || 'f';
+    return (eg === it.g) ? id : '';
   }catch(e){ return ''; }
 }
 function fitHas3D(it){ return !!(it && avOutfitOf(it.id)); }
@@ -4331,9 +4335,15 @@ const FIT_FACE_CAL = {
   female_outfit_rider_jacket: { cx:270.75, ey:140.65, ed:38.5, mx:270.8, my:165.0, mw:26.0 },
   female_outfit_denim_y2k:    { cx:271.4,  ey:148.2,  ed:37.8, mx:269.5, my:171.4, mw:26.0 },
   female_outfit_suit_emerald: { cx:270.4,  ey:141.0,  ed:34.8, mx:269.8, my:164.7, mw:24.0 },
-  male_outfit_navy_suit:      { cx:121.25, ey:67.85,  ed:32.5, mx:123.2, my:99.0,  mw:18.0, tint:'fitTintWarm' },
-  male_outfit_varsity:        { cx:124.25, ey:79.65,  ed:34.5, mx:125.8, my:104.1, mw:22.5, tint:'fitTintWarm' },
-  male_outfit_beige_coat:     { cx:125.0,  ey:78.65,  ed:36.0, mx:129.5, my:103.4, mw:22.5, tint:'fitTintWarm' }
+  /* v68 — 남성 신규 3종 눈 캘리브레이션 정밀 실측(276×720 초상화 아이리스 중심 교차선 실측 + 6~10° 눈선 기울기 rot)
+     navy   L(106.4,71.9) R(137.6,68.8) → cx 122.0 ey 70.35 ed 31.35 rot −5.67°   (v67 121.25/67.85/32.5 → 눈보다 2.5px 위·기울기 무시)
+     varsity L(109.2,82.3) R(140.3,79.0) → cx 124.75 ey 80.65 ed 31.27 rot −6.06°  (v67 124.25/79.65/34.5 → 간격 10% 과대)
+     beige  L(115.0,82.0) R(143.0,77.1) → cx 129.0 ey 79.55 ed 28.43 rot −9.93°   (v67 125.0/78.65/36.0 → 중심 −4px·간격 27% 과대)
+     · rot = 눈선 기울기(deg, CSS 회전·음수=오른쪽 눈이 위) → 눈 레이어를 앵커(cx,ey) 축으로 회전해 좌·우 눈동자 1:1 정합
+     · 머리 기울기가 큰 코디의 좌우 2.5px 위·아래 어긋남(지우침) 제거 */
+  male_outfit_navy_suit:      { cx:122.0,  ey:70.35, ed:31.35, rot:-5.67, mx:123.2, my:99.0,  mw:18.0, tint:'fitTintWarm' },
+  male_outfit_varsity:        { cx:124.75, ey:80.65, ed:31.27, rot:-6.06, mx:125.8, my:104.1, mw:22.5, tint:'fitTintWarm' },
+  male_outfit_beige_coat:     { cx:129.0,  ey:79.55, ed:28.43, rot:-9.93, mx:129.5, my:103.4, mw:22.5, tint:'fitTintWarm' }
 };
 function fitFaceCal(id, g){
   g = g === 'm' ? 'm' : 'f';
@@ -4349,7 +4359,9 @@ function facePatchVals(itemId, g, f){
   g = g === 'm' ? 'm' : 'f';
   const base = FIT_PATCH_BASE[g], cal = fitFaceCal(itemId, g);
   const tx = cal.ed / base.ed, ts = cal.mw / base.mw;
-  return { g, base, cal, tx:+tx.toFixed(4), ty:+tx.toFixed(4), ts:+ts.toFixed(4),
+  /* v68 — rot: 눈 레이어를 앵커(눈동자 중점) 축으로 회전(deg) · ox/oy: 앵커의 레이어 내부 상대 위치(%) — 앵커가 항상 base(cx,ey)이므로 상수 */
+  return { g, base, cal, tx:+tx.toFixed(4), ty:+tx.toFixed(4), ts:+ts.toFixed(4), rot:+(cal.rot || 0).toFixed(2),
+    ox:+((base.cx / base.w) * 100).toFixed(3), oy:+((base.ey / base.h) * 100).toFixed(3),
     left:+((cal.cx - base.cx * tx) / base.w * 100).toFixed(3),
     top:+((cal.ey - base.ey * tx) / base.h * 100).toFixed(3),
     width:+(tx * 100).toFixed(3),
@@ -4569,6 +4581,15 @@ function applyFitPatchPos(it, f){
   fitFacImg.style.height = eh.toFixed(1) + 'px';
   fitFacImg.style.left = el.toFixed(1) + 'px';
   fitFacImg.style.top = et.toFixed(1) + 'px';
+  /* v68 — 눈선 기울기(rot): 앵커(눈동자 중점)는 레이어 내부 상수 좌표(base.cx/base.w · base.ey/base.h)에 있으므로
+     그 지점을 transform-origin 으로 회전하면 좌·우 눈동자만 기울어 앵커는 제자리 */
+  const rot = Number(cal.rot) || 0;
+  if(rot){
+    fitFacImg.style.transformOrigin = ((base.cx / base.w) * 100).toFixed(3) + '% ' + ((base.ey / base.h) * 100).toFixed(3) + '%';
+    fitFacImg.style.transform = 'rotate(' + rot + 'deg)';
+  } else {
+    fitFacImg.style.transformOrigin = ''; fitFacImg.style.transform = '';
+  }
   fitFacImg.style.filter = tint;
   fitFacImg.setAttribute('data-face', f.id);
   FIT._patchRect = { x:+el.toFixed(1), y:+et.toFixed(1), w:+ew.toFixed(1), h:+eh.toFixed(1), r:+(el + ew).toFixed(1), b:+(et + eh).toFixed(1) };
@@ -4589,7 +4610,7 @@ function applyFitPatchPos(it, f){
   } else {
     fitLipImg.style.display = 'none'; fitLipImg.removeAttribute('src'); fitLipImg.removeAttribute('data-face'); fitLipImg.style.filter = ''; FIT._lipRect = null;
   }
-  FIT._patchVals = { tx:+tx.toFixed(4), ty:+tx.toFixed(4), ts:+ts.toFixed(4), tint:cal.tint || '', cal:cal, base:base, g:g };
+  FIT._patchVals = { tx:+tx.toFixed(4), ty:+tx.toFixed(4), ts:+ts.toFixed(4), rot:+rot.toFixed(2), ox:+((base.cx / base.w) * 100).toFixed(3), oy:+((base.ey / base.h) * 100).toFixed(3), tint:cal.tint || '', cal:cal, base:base, g:g };
   return true;
 }
 function applyFitFacePos(){
@@ -4837,7 +4858,7 @@ function fitDebug(){
     faceSaved:{ f:FACE.f, m:FACE.m },
     faceList: fitFacesFor(FIT.gender).map(f=>f.id), faceFile: (function(){ const f = faceById(FIT.faceId, FIT.gender); return f.file || ''; })(),
     imgFace: fitImgWrap ? fitImgWrap.classList.contains('face') : false,
-    facePatch: { visible:patchV, src:fitFacImg ? (fitFacImg.getAttribute('src') || '') : '', face:fitFacImg ? (fitFacImg.getAttribute('data-face') || '') : '', filter:fitFacImg ? (fitFacImg.style.filter || '') : '', rect:rect(fitFacImg), style:{ left:(fitFacImg && fitFacImg.style.left) || '', top:(fitFacImg && fitFacImg.style.top) || '', width:(fitFacImg && fitFacImg.style.width) || '', height:(fitFacImg && fitFacImg.style.height) || '' }, vals:FIT._patchVals || null },
+    facePatch: { visible:patchV, src:fitFacImg ? (fitFacImg.getAttribute('src') || '') : '', face:fitFacImg ? (fitFacImg.getAttribute('data-face') || '') : '', filter:fitFacImg ? (fitFacImg.style.filter || '') : '', rect:rect(fitFacImg), style:{ left:(fitFacImg && fitFacImg.style.left) || '', top:(fitFacImg && fitFacImg.style.top) || '', width:(fitFacImg && fitFacImg.style.width) || '', height:(fitFacImg && fitFacImg.style.height) || '', transform:(fitFacImg && fitFacImg.style.transform) || '', origin:(fitFacImg && fitFacImg.style.transformOrigin) || '' }, vals:FIT._patchVals || null },
     lipPatch: { visible:lipV, src:fitLipImg ? (fitLipImg.getAttribute('src') || '') : '', face:fitLipImg ? (fitLipImg.getAttribute('data-face') || '') : '', filter:fitLipImg ? (fitLipImg.style.filter || '') : '', rect:rect(fitLipImg), style:{ left:(fitLipImg && fitLipImg.style.left) || '', top:(fitLipImg && fitLipImg.style.top) || '', width:(fitLipImg && fitLipImg.style.width) || '', height:(fitLipImg && fitLipImg.style.height) || '' }, rectRef:FIT._lipRect || null },
     panel:rect(q('#fitPanel')), closeB:rect(q('#fitClose')), apply:rect(q('#fitApply')), quick:rect(q('#fitQuick')), ctx:rect(q('#fitCtx')), top:rect(q('.fit-top')), seg:rect(q('.fit-seg')), balR:rect(q('#fitBal')), hint:rect(q('.fit-drag-hint')),
     tabs:Array.from(document.querySelectorAll('#fitWrap .fit-tab')).map(b=>({ txt:(b.textContent || '').trim(), on:b.classList.contains('on'), r:rect(b) })),
