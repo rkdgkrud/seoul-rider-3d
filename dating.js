@@ -218,8 +218,8 @@ function adGaugeHtml(used, max){
   for(let i = 0; i < g.n; i++) cells += '<i class="' + (i < g.u ? 'on' : 'off') + '" aria-hidden="true">' + (i < g.u ? '●' : '○') + '</i>';
   return '<span class="dt-ad-gauge" data-ad-gauge="1" data-used="' + g.u + '" data-max="' + g.n + '" data-left="' + g.left + '" role="img" aria-label="오늘 보상형 광고 ' + g.u + '/' + g.n + '회 사용, ' + g.left + '회 남음">' + cells + '</span> <b class="dt-ad-gauge-n" aria-hidden="true">' + g.u + '/' + g.n + '</b>';
 }
-function openWalletSheet(){
-  if(gemPrevBal == null) gemPrevBal = wBal();   // v72 — 첫 보상 전 기준 잔액 확보
+/* v75 — 지갑 시트 HTML 빌더: dtModalPop() 복원 시 최신 공용 잔액(SR.gems.get())·광고 게이지로 다시 그린다 */
+function walletSheetHtml(){
   wAdDayRoll();
   const daily = wDailyDone(), used = wAdUsed(), left = wAdLeft(), ev = W.events || {}, cur = wBal();
   let h = '<div class="dt-modal-t">💎 내 다이아 (공용)</div>';
@@ -235,7 +235,11 @@ function openWalletSheet(){
   /* v62 — 지갑 시트 안에서도 바로 메인 💎 다이아 상점으로 (부족 모달 밖에서도 막힘 0) */
   h += '<button class="dt-mrow shop" type="button" data-dt="openGemShop" id="dtWalletShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h, {key:'wallet', label:'지갑 시트'});
+  return h;
+}
+function openWalletSheet(){
+  if(gemPrevBal == null) gemPrevBal = wBal();   // v72 — 첫 보상 전 기준 잔액 확보
+  openModal(walletSheetHtml(), {key:'wallet', label:'지갑 시트', rebuild: walletSheetHtml});
   /* v72 — 보상 직후 새로 그린 지갑 시트 잔액에도 같은 팝·미니 플래시를 이어서 재생 */
   const wb = $('dtWalletBal');
   if(wb && gemPending && (Date.now() - gemPending.at) < 1500) gemPop(wb, gemPending.delta);
@@ -426,28 +430,49 @@ function openAdTestModal(returnTo){
   try{ if(card) card.focus({preventScroll:true}); }catch(e){}
   sfx('tap');
 }
-/* v73 — 광고 테스트 중도 닫기(버튼 · Esc 공용) — 보상 미지급 · 횟수(adCount) 미차감 */
+/* v73 — 광고 테스트 중도 닫기(버튼 · Esc 공용) — 보상 미지급 · 횟수(adCount) 미차감
+   v75 — 직전 스택 부모 모달(예: 선물 → 다이아 부족 → 광고)이 있으면 그 모달로 정확히 1단계 pop
+     (dtModalPop → dtModalRender 가 rebuild 로 최신 잔액·광고 게이지를 다시 그린다). 부모가 없을 때만 returnTo 루트 시트로 폴백 */
 function cancelAdTest(){
   if(!st.adTest) return false;
   const ret = st.adTest.returnTo || '';
   st.adTest = null;
   toast('광고를 끝까지 보지 않아 보상이 없어요', 'warn', 2200);
+  const s = dtModalStack();
+  if(s.length >= 2 && s[s.length - 1].key === 'ad'){ dtModalPop(); return true; }
   if(ret === 'gift') openGiftSheet(); else if(ret === 'extend') openExtendSheet(); else if(ret === 'wardrobe'){ closeModal(); if(st.screen === 'wardrobe') renderWardrobe(); else openWalletSheet(); } else openWalletSheet();
   return true;
 }
 /* v74 — Esc 키: 열린 소개팅 모달을 스택 순서대로 1회당 최상단 1개만 닫기
-   · 3초 광고 테스트 모달 → 보상 없이 중도 닫기(cancelAdTest → 부모 시트 복귀 · 보상 0 · 횟수 0)
+   · 3초 광고 테스트 모달 → 보상 없이 중도 닫기(cancelAdTest → 직전 부모 모달 복귀 · 보상 0 · 횟수 0)
    · 지갑 시트 · 선물 시트 · 애프터 연장 모달 · 지난 매칭 삭제 확인 모달 · 더보기/신고 모달 등 → 최상단 pop
-     (이전 모달이 있으면 그 내용을 복원, 없으면 closeModal)
+     (이전 모달이 있으면 rebuild/최신 값으로 복원, 없으면 closeModal)
+   · v75 — 👗 피팅룸 #fitModal(구매/부족) 과 🍷 와인바 라운지 한마디 프리셋 시트(#dtLbSheet)도 Esc 1회로 닫기 통일
    · window capture listener 로 처리하고 전파를 차단해 메인 게임 시트(document keydown)가 함께 닫히지 않게 한다
-   · 열린 모달이 없으면 키 동작 불변(그대로 통과) */
+   · 열린 모달·시트가 없으면 키 동작 불변(그대로 통과) */
 function dtOnKeyDown(e){
   if(!e || e.key !== 'Escape') return;
+  /* v75 — 피팅룸 확인/구매/부족 모달: 게임·백화점·소개팅 어디서 열렸든 Esc 1회로 이 모달만 닫는다(피팅룸·HUD 보존) */
+  if(fitModal && !fitModal.classList.contains('hidden')){
+    try{ e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }catch(e2){}
+    fitModalClose();
+    return;
+  }
   if(!st.open) return;
-  if(!dtModal || dtModal.classList.contains('hidden')) return;
-  try{ e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }catch(e2){}
-  if(st.adTest){ cancelAdTest(); return; }
-  dtModalPop();
+  /* v75 — 소개팅 모달 스택 최상단 1개 (라운지 한마디 시트보다 모달이 위) */
+  if(dtModal && !dtModal.classList.contains('hidden')){
+    try{ e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }catch(e2){}
+    if(st.adTest){ cancelAdTest(); return; }
+    dtModalPop();
+    return;
+  }
+  /* v75 — 🍷 와인바 라운지 💬 한마디 프리셋 시트 — Esc 1회로 이 시트만 닫기 */
+  const lbSay = $('dtLbSheet');
+  if(lbSay && !lbSay.classList.contains('hidden')){
+    try{ e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }catch(e2){}
+    lbCloseSaySheet();
+    return;
+  }
 }
 function stopAdTest(){ st.adTest = null; }
 function tickAdTest(now){
@@ -892,7 +917,6 @@ function ensureDom(){
   wrap.addEventListener('submit', onSubmit);
   window.addEventListener('resize', ()=>{ if(SC.built && SC.cam){ sizeCam(); } });
   window.addEventListener('keydown', lbOnKeyDown);
-  window.addEventListener('keydown', dtOnKeyDown, true);   // v74 — capture 단계(Esc 모달 스택 닫기 + 전파 차단)
   window.addEventListener('keyup', lbOnKeyUp);
   window.addEventListener('blur', ()=>{ LB.keys = {}; });
   /* WebGL 컨텍스트 복구 후 캔버스 텍스처(바닥·야경·네온·러그·얼굴) 재업로드 */
@@ -2561,9 +2585,10 @@ function pushAfterSys(body){
   if(a.msgs.length > 80) a.msgs.splice(0, a.msgs.length - 80);
   renderAfterMsgs();
 }
-function openGiftSheet(){
+/* v75 — 선물 시트 HTML 빌더: dtModalPop() 복원 시 최신 잔액·부족 상태·광고 남은 횟수로 다시 그린다 */
+function giftSheetHtml(){
   const ctx = giftCtx();
-  if(!ctx){ toast('지금은 선물을 보낼 수 없어요', 'warn', 2200); return; }
+  if(!ctx) return '';
   wAdDayRoll();
   const cur = wBal();
   let h = '<div class="dt-gift-head"><div class="dt-modal-t">🎁 매너 선물 보내기</div><span class="dt-gift-bal dt-gem-badge" id="dtGiftBal"><span class="dt-gem-txt">💎 ' + fmtG(cur) + '</span></span></div>';
@@ -2582,7 +2607,29 @@ function openGiftSheet(){
   h += '<div class="dt-gift-note">' + esc(DT.copy.giftNote) + '</div>';
   h += '<button class="dt-mrow" type="button" data-dt="giftAd">📺 테스트 광고(3초)로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h, {key:'gift', label:'선물 시트'});
+  return h;
+}
+function openGiftSheet(){
+  const ctx = giftCtx();
+  if(!ctx){ toast('지금은 선물을 보낼 수 없어요', 'warn', 2200); return; }
+  openModal(giftSheetHtml(), {key:'gift', label:'선물 시트', rebuild: giftSheetHtml});
+}
+/* v75 — 다이아 부족 모달 HTML 빌더: rebuild 로 복원 시 최신 잔액·부족액·광고 남은 횟수를 다시 계산 */
+function giftShortHtml(g){
+  if(!g) return '';
+  wAdDayRoll();
+  const cur = wBal();
+  const shortN = Math.max(0, g.gems - cur);
+  let h = '<div class="dt-modal-t">💎 다이아가 부족해요</div>';
+  h += '<div class="dt-modal-body">' + g.icon + ' ' + esc(g.name) + ' — 💎 ' + g.gems + ' 필요<br>내 다이아(공용) <b>💎 ' + fmtG(cur) + '</b> · ' + (shortN > 0 ? '<b>💎 ' + shortN + '</b> 모자라요' : '<b>💎 충분해요</b> · ← 선물 목록에서 다시 선택') + '</div>';
+  h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
+  h += '<button class="dt-mrow" type="button" data-dt="giftAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
+  h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
+  h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="giftBack">← 선물 목록</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
+  return h;
+}
+function openGiftShortModal(g){
+  openModal(giftShortHtml(g), {key:'giftShort', label:'다이아 부족', nested:true, rebuild: ()=>giftShortHtml(g)});
 }
 function sendGift(gid){
   const ctx = giftCtx();
@@ -2592,13 +2639,7 @@ function sendGift(gid){
   if(now < (st.giftLockUntil || 0)) return;
   const cur = wBal();
   if(cur < g.gems){
-    let h = '<div class="dt-modal-t">💎 다이아가 부족해요</div>';
-    h += '<div class="dt-modal-body">' + g.icon + ' ' + esc(g.name) + ' — 💎 ' + g.gems + ' 필요<br>내 다이아(공용) <b>💎 ' + fmtG(cur) + '</b> · <b>💎 ' + (g.gems - cur) + '</b> 모자라요</div>';
-    h += '<div class="dt-testbadge">' + esc(DT.copy.walletBadge) + '</div>';
-    h += '<button class="dt-mrow" type="button" data-dt="giftAd">📺 테스트 광고로 💎 ' + WD.adReward + ' 받기 <i>오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음</i></button>';
-    h += '<button class="dt-mrow" type="button" data-dt="openGemShop">💎 다이아 상점 열기 <i>메인 공용 지갑 · 테스트 결제 없음</i></button>';
-    h += '<div class="dt-modal-row"><button class="dt-btn ghost" type="button" data-dt="giftBack">← 선물 목록</button><button class="dt-btn ghost" type="button" data-dt="closeModal">닫기</button></div>';
-    openModal(h, {key:'giftShort', label:'다이아 부족', nested:true});
+    openGiftShortModal(g);
     toast('💎 다이아가 부족해요 — 📺 테스트 광고 또는 💎 다이아 상점에서 채우세요', 'warn', 2400);
     return;
   }
@@ -2662,8 +2703,9 @@ function canExtendNow(a){
   const cap = m ? extendCapFor(m) : (a.exp + extendMaxMs());
   return remain > 0 && remain < DT.after.ttlMs && a.exp < cap - 60000;
 }
-function openExtendSheet(){
-  const a = st.after, m = myAfterMatch(); if(!a || !m) return;
+/* v75 — 애프터 연장 시트 HTML 빌더: rebuild 로 복원 시 최신 잔액·광고 사용 가능 상태로 다시 그린다 */
+function extendSheetHtml(){
+  const a = st.after, m = myAfterMatch(); if(!a || !m) return '';
   wAdDayRoll();
   const addMs = extendAddMs(), cap = extendCapFor(m);
   const newExp = Math.min(a.exp + addMs, cap);
@@ -2686,7 +2728,11 @@ function openExtendSheet(){
   }
   h += '<div class="dt-gift-note">💡 연장하면 두 사람 모두의 만료 시간이 함께 늘어나요 · 현금 환전 불가 · 실제 결제 없음</div>';
   h += '<button class="dt-mrow ghost" type="button" data-dt="closeModal">닫기</button>';
-  openModal(h, {key:'extend', label:'애프터 연장'});
+  return h;
+}
+function openExtendSheet(){
+  const a = st.after, m = myAfterMatch(); if(!a || !m) return;
+  openModal(extendSheetHtml(), {key:'extend', label:'애프터 연장', rebuild: extendSheetHtml});
 }
 function doExtend(source){
   const a = st.after, m = myAfterMatch();
@@ -4124,18 +4170,49 @@ function updateScene(dt, t){
 function dtModalStack(){ if(!Array.isArray(st.modalStack)) st.modalStack = []; return st.modalStack; }
 function dtModalStackView(){ return dtModalStack().map(m=>({key:m.key, label:m.label})); }
 function dtModalTopKey(){ const s = dtModalStack(); return s.length ? s[s.length - 1].key : null; }
+/* v75 — 모달 복원 시 동적 값 최신화: 공용 잔액(SR.gems.get()) · 광고 게이지 · 남은 횟수 표시를 현재 값으로 동기화
+   (rebuild 빌더가 있는 모달은 dtModalRender 가 html 자체를 새로 그리므로 이 함수는 안전장치) */
+function dtModalSyncDynamic(){
+  if(!dtModal || dtModal.classList.contains('hidden')) return false;
+  const cur = wBal();
+  const setBal = (sel)=>{
+    const el = dtModal.querySelector(sel); if(!el) return;
+    const lab = el.querySelector('.dt-gem-txt');
+    if(lab) lab.textContent = '💎 ' + fmtG(cur);
+    else { const fl = el.querySelector('.dt-gem-flash'); el.textContent = '💎 ' + fmtG(cur); if(fl) el.appendChild(fl); }
+  };
+  setBal('#dtWalletBal'); setBal('#dtGiftBal');
+  dtModal.querySelectorAll('[data-dt="walletAd"]').forEach(b=>{
+    wAdDayRoll();
+    const used = wAdUsed(), left = wAdLeft();
+    const g = b.querySelector('.dt-ad-gauge'); if(g) g.outerHTML = adGaugeHtml(used, WD.adMaxPerDay);
+    const it = b.querySelector('.dt-ad-row-b > i'); if(it) it.textContent = '오늘 ' + used + '/' + WD.adMaxPerDay + (left <= 0 ? ' · 내일 다시' : ' · 남은 ' + left + '회');
+    if(left <= 0) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');
+    b.setAttribute('aria-label', '📺 보상형 광고(테스트) 3초 보고 💎 ' + WD.adReward + ' 받기 · 오늘 ' + used + '/' + WD.adMaxPerDay + '회 사용 · ' + (left <= 0 ? '오늘 완료, 내일 다시' : '남은 ' + left + '회'));
+  });
+  dtModal.querySelectorAll('[data-dt="giftAd"]').forEach(b=>{
+    wAdDayRoll();
+    const it = b.querySelector('i'); if(it) it.textContent = '오늘 ' + wAdLeft() + '/' + WD.adMaxPerDay + ' 남음';
+  });
+  return true;
+}
 function dtModalRender(entry){
   if(!dtModal) return;
   st.adTest = null;
+  /* v75 — rebuild 빌더가 있는 모달(지갑·선물·부족·연장)은 열었을 때의 html 스냅샷 대신 현재 잔액·게이지로 새로 그린다 */
+  if(typeof entry.rebuild === 'function'){
+    try{ const nh = entry.rebuild(); if(typeof nh === 'string' && nh) entry.html = nh; }catch(e){}
+  }
   dtModal.innerHTML = '<div class="dt-modal-card">' + entry.html + '</div>';
   dtModal.classList.remove('hidden');
   st.modal = true;
+  try{ dtModalSyncDynamic(); }catch(e){}
   try{ dtModal.dataset.stackKey = entry.key; dtModal.dataset.stackDepth = String(dtModalStack().length); }catch(e){}
 }
 function openModal(html, opts){
   if(!dtModal) return;
   const o = opts || {}, s = dtModalStack();
-  const entry = {key:o.key || 'modal', label:o.label || o.key || 'modal', html:html};
+  const entry = {key:o.key || 'modal', label:o.label || o.key || 'modal', html:html, rebuild: (typeof o.rebuild === 'function') ? o.rebuild : null};
   if(o.nested && s.length) s.push(entry); else { s.length = 0; s.push(entry); }
   dtModalRender(entry);
 }
@@ -5615,6 +5692,11 @@ SR.Dating = {
     modalStack: dtModalStackView,   // v74 QA — 모달 스택 [{key,label}] · 최상단 1개 Esc 닫기 검증
     modalTop: dtModalTopKey,
     modalPop: dtModalPop,
+    modalSync: dtModalSyncDynamic,  // v75 QA — 복원 시 잔액·광고 게이지 최신 동기화
+    lbSayOpen: lbOpenSaySheet,      // v75 QA — 와인바 라운지 한마디 시트
+    lbSayClose: lbCloseSaySheet,
+    openGift: openGiftSheet,
+    openExtend: openExtendSheet,
     openReport: openReportModal,
     openMore: openMoreModal,
     doExtend: doExtend,
@@ -5652,5 +5734,9 @@ SR.Fit = {
   debug: fitDebug
 };
 if(SR.debug) SR.debug.fit = fitDebug;
+
+/* v74 — ♿ Esc 모달 스택 닫기 · v75 — 피팅룸 #fitModal · 라운지 한마디 시트까지 통일
+   · 소개팅 UI(ensureDom)를 한 번도 열지 않은 게임·백화점 피팅룸에서도 #fitModal Esc 가 동작하도록 모듈 로드 시 capture 리스너 등록 */
+window.addEventListener('keydown', dtOnKeyDown, true);
 
 })();
