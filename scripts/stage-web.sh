@@ -48,11 +48,15 @@ if [ ! -f "$OUT/index.html" ]; then
   echo "오류: $OUT/index.html 이 없습니다. 저장소 루트가 맞는지 확인하세요." >&2
   exit 1
 fi
-# v31 P4 — 고퀄 2.5D 아바타 17종 WebP(여 9 · 남 8) 포함 검사
+# v31 P4 — 고퀄 2.5D 아바타 24종 WebP(여 13 · 남 11) + v63 성형 얼굴 초상화 6종 포함 검사
 av_need="female_base female_hair_straight female_hair_bun female_hair_ponytail \
          female_outfit_black female_outfit_blouse female_outfit_tweed female_outfit_pink female_outfit_winebar \
+         female_outfit_red_dress female_outfit_rider_jacket female_outfit_denim_y2k female_outfit_suit_emerald \
          male_base male_hair_dandy male_hair_slick \
-         male_outfit_white_hoodie male_outfit_puffer male_outfit_allblack male_outfit_gray_cargo male_outfit_winebar_shirt"
+         male_outfit_white_hoodie male_outfit_puffer male_outfit_allblack male_outfit_gray_cargo male_outfit_winebar_shirt \
+         male_outfit_navy_suit male_outfit_varsity male_outfit_beige_coat \
+         face_f1_cat_chic face_f2_puppy_pure face_f3_juicy_doll face_f4_girlcrush_smoky face_m1_sharp_cold face_m2_soft_puppy"
+av_face=6
 av_count=0
 for a in $av_need; do
   av_count=$((av_count + 1))
@@ -65,5 +69,6 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 av_have=$(ls -1 "$OUT/assets/avatars" 2>/dev/null | wc -l | tr -d ' ')
-echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장 · 3D GLB 2종 + GLTFLoader 포함 · v43 리깅 4모션 GLB 2종(Idle/Walking/Running/Sitting) 포함 · 필수 파일 검사 통과)"
+av_style=$((${av_count} - ${av_face}))
+echo "스테이징 완료: $OUT/ ($copied files · 아바타 ${av_have}/${av_count}장(코디·헤어 ${av_style} + 성형 얼굴 ${av_face}) · 3D GLB 2종 + GLTFLoader 포함 · v43 리깅 4모션 GLB 2종(Idle/Walking/Running/Sitting) 포함 · 필수 파일 검사 통과)"
 ls -1 "$OUT" | head -40
