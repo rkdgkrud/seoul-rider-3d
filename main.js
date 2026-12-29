@@ -35,6 +35,7 @@ const G = SR.G = {
   charMoving:false, charSprint:0, sprintLock:false, healSpotNear:null, healStopT:0, healDone:null, healPost:{date:'', ids:{}, log:[]},
   ledger:null, housing:{}, housingMeta:{peak:0, reached:{}}, housingTerm:240, refundArm:null, life:null, event:null, jgMovePkg:'', jgMoveLockUntil:0,   // 🏠 v40 이사 패키지 선택(임시) · 중복 실행 락
   moveChecklist:null, mcLockUntil:0,   // 📋 v45 입주 체크리스트(전입신고·확정일자·하자 사진·공과금 명의) · 확정일자 ₩600 중복 차감 락
+  moveBooking:null, mbArm:'', mbSel:null,   // 🚚 v59 이사 예약(포장이사 견적 3종 · 입주일 D-N → D-0 자동 정산) · 2단계 확인 arm(임시) · 선택 초안(임시)
   savings:null, stocksTab:'stocks', savingsArm:false, credit:null, autoloan:null, carLife:null, resaleArm:null,
   gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
 };
@@ -466,6 +467,42 @@ function loadState(){
     }
     G.moveChecklist = MC;
   }
+  // 🚚 v59 이사 예약 (sr3d.housing.moveBooking — 새 localStorage 키 0 · 구세이브 필드 없으면 예약 없음 · 소급 0)
+  {
+    G.moveBooking = moveBookingDefaults();
+    const hsB = S.get('housing', null);
+    const mb = (hsB && hsB.moveBooking && typeof hsB.moveBooking === 'object') ? hsB.moveBooking : null;
+    if(mb){
+      const MB = G.moveBooking, C = D.moveBooking;
+      MB.active = mb.active === true;
+      MB.homeId = (typeof mb.homeId === 'string') ? mb.homeId.slice(0, 32) : '';
+      MB.homeName = (typeof mb.homeName === 'string') ? mb.homeName.slice(0, 32) : '';
+      MB.stage = (mb.stage === 'monthly' || mb.stage === 'jeonse' || mb.stage === 'own') ? mb.stage : '';
+      MB.quoteId = (typeof mb.quoteId === 'string') ? mb.quoteId.slice(0, 16) : '';
+      MB.quoteName = (typeof mb.quoteName === 'string') ? mb.quoteName.slice(0, 32) : '';
+      MB.dateId = (typeof mb.dateId === 'string') ? mb.dateId.slice(0, 16) : '';
+      MB.bookDay = Math.max(0, Math.round(Number(mb.bookDay) || 0));
+      MB.moveDay = Math.max(0, Math.round(Number(mb.moveDay) || 0));
+      MB.cost = Math.max(0, Math.round(Number(mb.cost) || 0));
+      MB.settledDay = Math.max(0, Math.round(Number(mb.settledDay) || 0));
+      MB.status = (typeof mb.status === 'string') ? mb.status.slice(0, 16) : '';
+      MB.count = Math.max(0, Math.floor(Number(mb.count) || 0));
+      MB.cancelCount = Math.max(0, Math.floor(Number(mb.cancelCount) || 0));
+      MB.penaltyPaid = Math.max(0, Math.round(Number(mb.penaltyPaid) || 0));
+      MB.damagePaid = Math.max(0, Math.round(Number(mb.damagePaid) || 0));
+      MB.lastHomeId = (typeof mb.lastHomeId === 'string') ? mb.lastHomeId.slice(0, 32) : '';
+      MB.lastStage = (mb.lastStage === 'monthly' || mb.lastStage === 'jeonse' || mb.lastStage === 'own') ? mb.lastStage : '';
+      MB.lastQuoteId = (typeof mb.lastQuoteId === 'string') ? mb.lastQuoteId.slice(0, 16) : '';
+      MB.lastMoveDay = Math.max(0, Math.round(Number(mb.lastMoveDay) || 0));
+      MB.lastCost = Math.max(0, Math.round(Number(mb.lastCost) || 0));
+      MB.downgraded = mb.downgraded === true;
+      if(MB.active){
+        const hmB = D.homes.find(h => h.id === MB.homeId);
+        if(!C.quotes.some(q => q.id === MB.quoteId)) MB.quoteId = C.defaultQuoteId;
+        if(!hmB || !hmB.stages || !hmB.stages[MB.stage] || !(MB.moveDay > 0)){ MB.active = false; MB.status = 'invalid'; }   // 깨진 예약은 안전 정리(소급 차감 0)
+      }
+    }
+  }
   // 🏦 v35 전세자금대출 (sr3d.jeonseLoan v1) — 구세이브(없음)는 잔액 0 · 기존 housing rec.loan(자가 주담대)과 별도 관리(이중 차감 0) · 과거 납입일은 미래 보정(소급 0)
   // 🏦 v36 변동금리·대환·월세 전환 필드 추가(구세이브·v35 저장분은 baseApr=rate 승계 · refi/conv 0 · 소급 0)
   {
@@ -625,7 +662,7 @@ function saveProfile(){
   }
   // 🏠 v18 내 집 마련 계단 저장 (sr3d.housing v1) · v29 주담대 mortgage(entries 안) · v30 취득가 boughtPrice · 상환 기간 term
   if(G.housing){
-    S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}, term: mortgageTerm(), recovery: jeonseRecoverySaveObj()});
+    S.set('housing', {v:1, entries:G.housing, peak:(G.housingMeta && G.housingMeta.peak) || 0, reached:(G.housingMeta && G.housingMeta.reached) || {}, term: mortgageTerm(), recovery: jeonseRecoverySaveObj(), moveBooking: moveBookingSaveObj()});
   }
   // 🏠 v30 주택 시세 변동 저장 (sr3d.homeMarket v1) — nextCycleDay · indices · lastDelta
   if(G.homeMarket){
@@ -1993,6 +2030,7 @@ function openHomes(){
   let h = '<div class="realty-top"><div><b>현금 ' + U.won(G.cash) + '</b><span>순자산 ' + U.won(nwp.total) + ' · 보유 ' + owned + '/' + D.homes.length + '채</span></div>'
     + '<div class="realty-hint">🏢 한빛부동산 · 월세 → 전세 → 자가, 한 계단씩!</div></div>';
   h += housingHubHtml();                           // 🏠 v50 주거 현황 한눈에 허브 (한빛부동산 시트 상단)
+  h += moveBookingHtml();                          // 🚚 v59 이사 예약 — 포장이사 견적 3종 · 입주일 D-N → D-0 자동 정산 · v45 체크리스트 자동 오픈
   h += jeonseRecoveryHtml('sec-title');            // 🆘 v55 구상권 분할 상환 (한빛부동산 상단 · 잔여 원금 > 0 또는 완납 기록 있을 때)
   h += '<div class="mt-term-row"><span>🏠 주담대 상환 기간</span>' + D.mortgage.monthOptions.map(m => '<button class="mt-term' + (mortgageTerm() === m ? ' on' : '') + '" type="button" data-mterm="' + m + '">' + (m / 12) + '년<small>' + m + '회</small></button>').join('') + '</div>';
   if(jeonseMoveBrokerActive()) h += '<div class="mv-banner">🏠 <b>이사 완료 — 새 집 계약</b> · 이번 전세·월세 계약에 중개보수(보증금 × ' + (D.jeonseGuard.moveBrokerLow * 100).toFixed(1) + '% (' + U.won(D.jeonseGuard.moveBrokerCut) + ' 미만) / ' + (D.jeonseGuard.moveBrokerHigh * 100).toFixed(1) + '% (' + U.won(D.jeonseGuard.moveBrokerCut) + ' 이상) · 100원 반올림)가 보증금과 함께 1회 나가요 · 자가 매수는 취득세로 대체</div>';
@@ -3893,6 +3931,7 @@ function jeonseMoveBoxHtml(q){
       + '<button class="jg-btn urgent" type="button" data-jg-movego="downgrade">🏚️ 다운그레이드 이사 · ' + mq.downgrade.ic + ' ' + mq.downgrade.label + (mq.downgrade.due > 0 ? ' <small>보증금 ' + won(mq.downgrade.due) + ' · 월세 ' + won(mq.downgrade.rent) + ' + 관리비 ' + won(mq.downgrade.mgmt) + ' · 셀프 이사 ₩0</small>' : ' <small>계약 0 · 월 ' + won(mq.downgrade.rent + mq.downgrade.mgmt) + ' 임시 숙소 · 셀프 이사 ₩0</small>') + ' <small>🧠 −' + P.moveDowngradeMental + '</small></button>';
   }
   h += '<div class="jg-sub">📎 새 전세·월세 계약 중개보수 별도 — 보증금 × <b>' + (P.moveBrokerLow * 100).toFixed(1) + '%</b>(' + won(P.moveBrokerCut) + ' 미만) / <b>' + (P.moveBrokerHigh * 100).toFixed(1) + '%</b>(' + won(P.moveBrokerCut) + ' 이상) · 100원 반올림 · 예: 보증금 ' + won(mq.deposit) + ' → 약 ' + won(mq.brokerEst) + ' · 이사 후 첫 계약 1회만</div>'
+    + '<div class="jg-sub">🚚 <b>v59 이사 예약</b> — 포장이사 견적 3종(📦 용달/반포장 · 🚚 일반 포장이사 · 📅 손 없는 날 프리미엄)과 입주 희망일(D-3/5/7)을 한빛부동산 상단 <b>🚚 이사 예약</b>에서 미리 잡을 수 있어요 · D-0 자동 정산 → 📋 입주 체크리스트 D+7 자동 오픈</div>'
     + '</div>';
   return h;
 }
@@ -4073,6 +4112,346 @@ function moveChecklistInlineHtml(homeId){
   const q = moveChecklistQuote(); if(!q || !q.active || q.homeId !== homeId) return '';
   return moveChecklistBoxHtml(q);
 }
+/* ============ 🚚 v59 이사 예약 — 포장이사 견적 3종 선택 · 입주일 D-N 예약 → D-0 멱등 정산 → v45 체크리스트 자동 오픈 ============
+   "이사는 날짜가 절반이다 — 손 없는 날은 비싸고, 용달은 허리가 낸다."
+   ① 견적 3종(D.moveBooking.quotes): 📦 용달/반포장 ₩250,000(🧠 −3 · ⚡ −18 · 파손 35%) / 🚚 일반 포장이사 ₩750,000(🧠 −1 · ⚡ −6 · 파손 12%) /
+      📅 손 없는 날 프리미엄 ₩1,100,000(🧠 +5 · ⚡ 0 · 파손 0%)
+   ② 입주 희망일(D.moveBooking.dateOptions): 즉시 이사(0) / D-3 / D-5 / D-7 · 예약은 1건만(중복 예약 방지) · 구세이브 필드 없음 → 예약 없음 · 소급 0
+   ③ 입주일(D-0) 정산: settleLedgerDay 시작에서 moveBookingSettle(newDay) 1회 멱등 —
+      이사비를 현금에서 1회 출금(이미 차감 → today.moveCost 선불 · 이중 차감 0) → 실제 계약·입주 전환(housingMoveIn) → 📋 v45 moveChecklist D+7 자동 오픈
+      · 현금 부족 시 한 단계 아래 견적(📦 용달/반포장)으로 자동 변경 · 그래도 부족하면 예약 무산(차감 0 · 위약금 0)
+   ④ 취소·변경: D-2 이상 무료 · D-1 위약금 20% · 당일 위약금 30% (2단계 확인 · 블랙유머 토스트)
+   ⑤ 저장: sr3d.housing.moveBooking (새 localStorage 키 0) · housingHub 마감 우선순위(EOD > 구상권 > 이사 예약 > v40 이사 기한 > 체크리스트 > 만기) */
+function moveBookingDefaults(){
+  return {v:1, active:false, homeId:'', homeName:'', stage:'', quoteId:'', quoteName:'', dateId:'',
+    bookDay:0, moveDay:0, cost:0, settledDay:0, status:'', count:0, cancelCount:0,
+    penaltyPaid:0, damagePaid:0, lastHomeId:'', lastStage:'', lastQuoteId:'', lastMoveDay:0, lastCost:0, downgraded:false};
+}
+function moveBookingOf(){ return G.moveBooking || (G.moveBooking = moveBookingDefaults()); }
+function moveBookingSaveObj(){
+  const M = G.moveBooking || moveBookingDefaults();
+  return {v:1, active:!!M.active, homeId:(typeof M.homeId === 'string' ? M.homeId : ''), homeName:(typeof M.homeName === 'string' ? M.homeName : ''), stage:(M.stage || ''),
+    quoteId:(typeof M.quoteId === 'string' ? M.quoteId : ''), quoteName:(typeof M.quoteName === 'string' ? M.quoteName : ''), dateId:(typeof M.dateId === 'string' ? M.dateId : ''),
+    bookDay:Math.round(M.bookDay || 0), moveDay:Math.round(M.moveDay || 0), cost:Math.round(M.cost || 0),
+    settledDay:Math.round(M.settledDay || 0), status:(typeof M.status === 'string' ? M.status : ''), count:Math.floor(M.count || 0), cancelCount:Math.floor(M.cancelCount || 0),
+    penaltyPaid:Math.round(M.penaltyPaid || 0), damagePaid:Math.round(M.damagePaid || 0),
+    lastHomeId:(typeof M.lastHomeId === 'string' ? M.lastHomeId : ''), lastStage:(M.lastStage || ''), lastQuoteId:(typeof M.lastQuoteId === 'string' ? M.lastQuoteId : ''),
+    lastMoveDay:Math.round(M.lastMoveDay || 0), lastCost:Math.round(M.lastCost || 0), downgraded:!!M.downgraded};
+}
+function moveBookingStageName(stage){ return stage === 'jeonse' ? '전세' : stage === 'own' ? '자가' : '월세'; }
+function moveBookingQuoteById(id){
+  const C = D.moveBooking;
+  return C.quotes.find(q => q.id === id) || C.quotes.find(q => q.id === C.defaultQuoteId) || C.quotes[0];
+}
+function moveBookingDateById(id){
+  const C = D.moveBooking;
+  return C.dateOptions.find(d => d.id === id) || C.dateOptions.find(d => d.id === C.defaultDateId) || C.dateOptions[0];
+}
+/* 🎲 파손 판정 — 결정적 해시(같은 날·집·견적 → 같은 결과 · QA 재현 가능) 0.00~0.99 */
+function moveBookingRoll(day, homeId, quoteId){
+  const s = String(homeId || '') + '|' + String(quoteId || '');
+  let h = (Math.round(Number(day) || 0) * 131 + 7) % 997;
+  for(let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+  return (h % 100) / 100;
+}
+/* 🏠 입주 대상 견적 — 계약 필요금(보증금·자기자본 + 중개보수 − 기존 계약 환급) · 이미 같은 집·단계 계약 중이면 sameStage */
+function moveBookingTarget(homeId, stage){
+  const hm = D.homes.find(h => h.id === homeId);
+  if(!hm || !hm.stages || !hm.stages[stage]) return null;
+  const cost = homeStageCost(homeId, stage); if(!cost) return null;
+  const prev = G.housing && G.housing[homeId];
+  const sameStage = !!(prev && prev.stage === stage);
+  const back = (prev && prev.stage !== stage) ? Math.max(0, Math.round(housingRefundAmount(homeId))) : 0;
+  const bq = (!prev) ? jeonseMoveBrokerQuote(stage, cost.deposit) : null;
+  const brokerFee = bq ? bq.fee : 0;
+  const due = Math.max(0, Math.round(cost.due || 0));
+  const need = Math.max(0, due + brokerFee - back);
+  return {homeId:homeId, homeName:hm.name, ic:hm.ic, stage:stage, stageName:moveBookingStageName(stage),
+    due:due, brokerFee:brokerFee, back:back, need:need, sameStage:sameStage, livingHere:(sameStage && G.homeId === homeId)};
+}
+function moveBookingQuote(){
+  const MB = G.moveBooking; if(!MB || !MB.active) return null;
+  const C = D.moveBooking;
+  const quote = moveBookingQuoteById(MB.quoteId), hm = D.homes.find(h => h.id === MB.homeId);
+  const moveDay = Math.max(0, Math.round(MB.moveDay || 0));
+  const dLeft = moveDay - G.day;
+  const free = dLeft >= C.freeCancelDays;
+  const rate = free ? 0 : (dLeft >= 1 ? C.penaltyD1 : C.penaltySame);
+  return {active:true, homeId:MB.homeId, name:hm ? hm.name : (MB.homeName || MB.homeId), ic:hm ? hm.ic : '🏠',
+    stage:MB.stage, stageName:moveBookingStageName(MB.stage), quote:quote, dateId:MB.dateId,
+    bookDay:Math.max(0, Math.round(MB.bookDay || 0)), moveDay:moveDay, dLeft:dLeft, cost:quote.cost,
+    freeCancel:free, penalty:(free ? 0 : r100(quote.cost * rate)), penaltyRate:rate, overdue:(G.day > moveDay)};
+}
+function moveBookingPreview(homeId, stage, quoteId, dateId){
+  const tgt = moveBookingTarget(homeId, stage); if(!tgt) return null;
+  const quote = moveBookingQuoteById(quoteId), date = moveBookingDateById(dateId);
+  const days = Math.max(0, Math.round(date.days));
+  const total = tgt.need + quote.cost;
+  return {target:tgt, quote:quote, date:date, days:days, moveDay:G.day + days, total:total, cash:Math.round(G.cash), short:Math.max(0, total - Math.round(G.cash))};
+}
+/* 📅 이사 예약 — 입주 희망일 D-N(즉시 이사는 지금 바로 정산) · 예약은 1건만(중복 예약 방지) */
+function moveBookingBook(homeId, stage, quoteId, dateId){
+  const MB = moveBookingOf(), C = D.moveBooking, won = U.won;
+  if(MB.active){
+    toast('🚚 이미 이사 예약이 있어요 · ' + (MB.homeName || MB.homeId) + ' ' + moveBookingStageName(MB.stage) + ' D-' + Math.max(0, Math.round(MB.moveDay || 0) - G.day) + ' <small>변경·취소 후 다시 예약하세요</small>', 'warn', 2600);
+    SR.Audio.sfx('err'); return null;
+  }
+  const tgt = moveBookingTarget(homeId, stage);
+  if(!tgt){ SR.Audio.sfx('err'); return null; }
+  if(tgt.sameStage){
+    toast('🏠 이미 계약 중인 집·단계예요 · ' + tgt.ic + ' ' + tgt.homeName + ' ' + tgt.stageName, 'warn', 2400);
+    SR.Audio.sfx('err'); return null;
+  }
+  const quote = moveBookingQuoteById(quoteId), date = moveBookingDateById(dateId);
+  const days = Math.max(0, Math.round(date.days));
+  const moveDay = G.day + days;
+  if(days === 0) return moveBookingDoSettle(moveDay, {immediate:true, homeId:homeId, stage:stage, quote:quote, date:date});   // 즉시 이사 = 지금 바로 계약·입주·이사비 정산
+  MB.active = true; MB.homeId = homeId; MB.homeName = tgt.homeName; MB.stage = stage;
+  MB.quoteId = quote.id; MB.quoteName = quote.name; MB.cost = quote.cost;
+  MB.dateId = date.id; MB.bookDay = G.day; MB.moveDay = moveDay; MB.settledDay = 0; MB.status = 'booked';
+  G.mbArm = '';
+  saveProfile(); updateHUD(); SR.Audio.sfx('ok'); haptic(15);
+  if(G.started){
+    toast('🚚 <b>이사 예약 완료</b> · ' + tgt.ic + ' ' + tgt.homeName + ' ' + tgt.stageName + ' · ' + quote.ic + ' ' + quote.name + ' <b>' + won(quote.cost) + '</b>'
+      + '<br><small>입주일 <b>Day ' + moveDay + ' (D-' + days + ')</b> · D-0 정산 때 이사비 자동 출금 → 계약·입주 전환 + 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 자동 오픈 · D-' + C.freeCancelDays + ' 이상 무료 변경/취소 · D-1 위약금 ' + Math.round(C.penaltyD1 * 100) + '% · 당일 ' + Math.round(C.penaltySame * 100) + '%</small>', 'gold', 4600);
+  }
+  refreshHousingSheet(); refreshSavingsSheet();
+  return {booked:true, homeId:homeId, stage:stage, quoteId:quote.id, dateId:date.id, moveDay:moveDay, days:days, cost:quote.cost};
+}
+/* 🚚 입주일(D-0) 정산 — 이사비 1회 멱등 출금 → 계약·입주 전환(housingMoveIn) → 📋 v45 체크리스트 D+7 자동 오픈
+   opt.immediate=true: '즉시 이사' — 예약 없이 지금 바로 같은 정산을 실행
+   · 이중 차감 0: MB.settledDay 가드(1회) · 이사비는 이미 현금 차감 → today.moveCost 선불 · 중개보수는 housingMoveIn이 1회 */
+function moveBookingDoSettle(day, opt){
+  opt = opt || {};
+  const MB = G.moveBooking || moveBookingOf(), C = D.moveBooking, won = U.won;
+  if(MB.settledDay > 0) return null;                                  // 멱등 — 이미 정산한 예약은 다시 차감하지 않는다
+  const dd = Math.round(Number(day) || 0);
+  const homeId = opt.homeId || MB.homeId, stage = opt.stage || MB.stage;
+  const hm = D.homes.find(h => h.id === homeId);
+  const tgt = moveBookingTarget(homeId, stage);
+  const q0 = opt.quote || moveBookingQuoteById(MB.quoteId);
+  if(!hm || !tgt){ MB.active = false; MB.status = 'invalid'; MB.settledDay = dd; saveProfile(); return null; }
+  const curRec = G.housing && G.housing[homeId];
+  const alreadySigned = !!(curRec && curRec.stage === stage);           // 같은 집·단계가 이미 계약 중이면 계약 전환 생략(방어)
+  const needNow = alreadySigned ? 0 : tgt.need;
+  const vanQ = moveBookingQuoteById('van');
+  let quote = q0, downgraded = false;
+  // 1) 현금 부족 시 안전 다운그레이드(📦 용달/반포장) 또는 예약 무산 — 차감 0 · 위약금 0
+  if(Math.max(0, G.cash) < needNow + quote.cost){
+    if(quote.id !== 'van' && Math.max(0, G.cash) >= needNow + vanQ.cost){ quote = vanQ; downgraded = true; }
+    else {
+      MB.active = false; MB.status = 'failed'; MB.settledDay = dd;
+      const LTf = G.ledger && G.ledger.today;
+      if(LTf) (LTf.moveBooking = LTf.moveBooking || []).push({kind:'failed', homeId:homeId, name:tgt.homeName, stage:stage, stageName:tgt.stageName, quoteName:quote.name, quoteCost:quote.cost, need:needNow, cash:Math.round(G.cash), cost:0, day:dd, joke:C.failJoke});
+      if(G.started) toast('💸 <b>이사 예약 무산</b> · ' + tgt.ic + ' ' + tgt.homeName + ' ' + tgt.stageName + '<br><small>필요 ' + won(needNow + quote.cost) + ' (계약 필요금 ' + won(needNow) + ' + 이사비 ' + won(quote.cost) + ') · 보유 현금 ' + won(G.cash) + ' → 위약금 없이 예약만 취소됐어요 · 📦 용달/반포장 ' + won(vanQ.cost) + '이면 이사비를 ' + won(quote.cost - vanQ.cost) + ' 아껴요 · ' + C.failJoke + '</small>', 'warn', 5600);
+      saveProfile(); updateHUD(); refreshHousingSheet();
+      return {failed:true, homeId:homeId, stage:stage, day:dd};
+    }
+  }
+  // 2) 계약·입주 전환 — 계약금·중개보수 1회 차감 + rec + 거주지 전환 + 📋 v45 moveChecklistStart(오늘 D-0 · D+7 마감)
+  let ok = true;
+  if(!alreadySigned) ok = housingMoveIn(homeId, stage);
+  if(!ok){
+    MB.active = false; MB.status = 'failed'; MB.settledDay = dd;
+    if(G.started) toast('💸 <b>이사 예약 무산</b> · ' + tgt.ic + ' ' + tgt.homeName + ' ' + tgt.stageName + '<br><small>계약금이 부족해 입주를 진행할 수 없었어요 — 차감 0 · 위약금 0 · ' + C.failJoke + '</small>', 'warn', 5200);
+    saveProfile(); updateHUD(); return {failed:true, homeId:homeId, stage:stage, day:dd};
+  }
+  if(alreadySigned){
+    G.homeId = homeId; syncHomes();
+    const MCx = G.moveChecklist;
+    if(!(MCx && MCx.active && MCx.homeId === homeId)) moveChecklistStart(homeId, stage);
+  }
+  // 3) 이사비 정산 — 1회 · 이미 현금 차감 → today.moveCost 선불(이중 차감 0)
+  const mentalD = quote.mental || 0, energyD = quote.energy || 0;
+  const Lf = lifeOf(); Lf.mental = clamp(Lf.mental + mentalD, 0, 100);
+  G.energy = clamp(G.energy + energyD, 0, 100);
+  let broke = false, damage = 0;
+  if(quote.breakChance > 0 && moveBookingRoll(dd, homeId, quote.id) < quote.breakChance){ broke = true; damage = r100(quote.cost * quote.breakRate); }
+  const total = quote.cost + damage;
+  const paid = Math.min(Math.max(0, G.cash), total);
+  G.cash -= paid;
+  const damagePaid = Math.max(0, paid - quote.cost);
+  const dmgShort = Math.max(0, damage - damagePaid);
+  const LT = G.ledger && G.ledger.today;
+  const MCnow = (G.moveChecklist && G.moveChecklist.active && G.moveChecklist.homeId === homeId) ? G.moveChecklist : null;
+  const rec = {kind:'settle', homeId:homeId, name:tgt.homeName, stage:stage, stageName:tgt.stageName,
+    quoteId:quote.id, quoteName:quote.name, ic:quote.ic, quoteCost:quote.cost, downgraded:downgraded, originalQuote:q0.name, originalCost:q0.cost,
+    broke:broke, damage:damage, damagePaid:damagePaid, damageShort:dmgShort,
+    cost:paid, mental:mentalD, energy:energyD, day:dd, moveDay:dd, bookDay:(opt.immediate ? dd : Math.round(MB.bookDay || 0)), immediate:!!opt.immediate,
+    alreadySigned:alreadySigned, checklistDay:(MCnow ? Math.round(MCnow.startDay || dd) : dd), checklistDeadline:(MCnow ? Math.round(MCnow.deadlineDay || 0) : 0),
+    cashAfter:Math.round(G.cash), joke:quote.joke, joke2:(broke ? C.breakJokes[Math.abs(dd + homeId.length) % C.breakJokes.length] : '')};
+  if(LT){
+    LT.moveCost = Math.round((LT.moveCost || 0) + paid);
+    (LT.moveBooking = LT.moveBooking || []).push(rec);
+  }
+  try { const JGf = jeonseGuardOf(); JGf.moveDoneDay = dd; JGf.movePkg = quote.id; JGf.moveCost = Math.round((JGf.moveCost || 0) + paid); JGf.moveCount = Math.floor(JGf.moveCount || 0) + 1; } catch(e){}
+  MB.active = false; MB.settledDay = dd; MB.status = 'done';
+  MB.count = Math.floor(MB.count || 0) + 1;
+  MB.lastHomeId = homeId; MB.lastStage = stage; MB.lastQuoteId = quote.id; MB.lastMoveDay = dd; MB.lastCost = paid; MB.downgraded = downgraded;
+  MB.damagePaid = Math.round((MB.damagePaid || 0) + damagePaid);
+  G.mbArm = '';
+  // 4) 토스트
+  if(G.started){
+    const t = '🚚 <b>이사 정산 완료</b> · ' + tgt.ic + ' ' + tgt.homeName + ' ' + tgt.stageName + ' 입주 · ' + quote.ic + ' ' + quote.name + ' <b>' + won(quote.cost) + '</b>'
+      + (downgraded ? ' <small>(현금 부족 → ' + q0.ic + ' ' + q0.name + ' ' + won(q0.cost) + '에서 자동 변경)</small>' : '')
+      + '<br><small>' + (broke ? '💥 파손 발생 — 배상 ' + won(damagePaid) + (dmgShort > 0 ? ' (미납 ' + won(dmgShort) + ')' : '') + ' · ' + rec.joke2 + ' · ' : '파손 0 · ')
+      + (mentalD ? '🧠 ' + (mentalD > 0 ? '+' + mentalD : '−' + (-mentalD)) + ' · ' : '') + (energyD ? '⚡ −' + (-energyD) + ' · ' : '')
+      + '📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 오픈' + (rec.checklistDeadline ? ' (Day ' + rec.checklistDeadline + ' 마감)' : '') + ' · 잔여 현금 ' + won(G.cash) + ' · ' + quote.joke + '</small>';
+    toast(t, 'gold', 5600);
+  }
+  SR.Audio.sfx('cash'); haptic(20);
+  saveProfile(); updateHUD();
+  try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}
+  try { refreshHousingSheet(); refreshSavingsSheet(); } catch(e){}
+  if(G.sheetId === 'ledger'){ try { openLedger(); } catch(e){} }
+  return rec;
+}
+/* 🚚 입주일 도래 정산 — settleLedgerDay 시작(ledgerTotals 이전)에서 호출 · moveDay 도달 시 1회 멱등 */
+function moveBookingSettle(newDay){
+  const MB = G.moveBooking; if(!MB || !MB.active) return null;
+  const due = Math.max(0, Math.round(MB.moveDay || 0));
+  if(!(due > 0) || newDay < due) return null;
+  if(MB.settledDay > 0) return null;
+  return moveBookingDoSettle(newDay, {});
+}
+/* 🗑️ 예약 해제 공통 — D-2 이상 무료 · D-1 위약금 20% · 당일 30% (이미 현금 차감 → today.moveCost 선불 · 이중 차감 0) */
+function moveBookingRelease(mode){
+  const MB = G.moveBooking, C = D.moveBooking, won = U.won;
+  if(!MB || !MB.active) return null;
+  const q = moveBookingQuote(); if(!q) return null;
+  const dLeft = q.dLeft, free = dLeft >= C.freeCancelDays;
+  const rate = free ? 0 : (dLeft >= 1 ? C.penaltyD1 : C.penaltySame);
+  const pen = free ? 0 : r100(q.cost * rate);
+  let paid = 0;
+  if(pen > 0){
+    paid = Math.min(Math.max(0, G.cash), pen);
+    G.cash -= paid;
+    const LTx = G.ledger && G.ledger.today;
+    const cjoke = C.cancelPenaltyJokes[Math.abs(G.day + (MB.homeId || '').length) % C.cancelPenaltyJokes.length];
+    if(LTx && paid > 0){
+      LTx.moveCost = Math.round((LTx.moveCost || 0) + paid);
+      (LTx.moveBooking = LTx.moveBooking || []).push({kind:(mode === 'change' ? 'change' : 'cancel'), homeId:MB.homeId, name:MB.homeName, stage:MB.stage, stageName:moveBookingStageName(MB.stage),
+        quoteName:q.quote.name, cost:paid, penalty:pen, rate:rate, dLeft:dLeft, day:G.day, joke:cjoke});
+    }
+    MB.penaltyPaid = Math.round((MB.penaltyPaid || 0) + paid);
+  }
+  const out = {mode:mode, homeId:MB.homeId, stage:MB.stage, quoteId:MB.quoteId, dateId:MB.dateId, name:MB.homeName, stageName:moveBookingStageName(MB.stage), quote:q.quote, dLeft:dLeft, free:free, rate:rate, penalty:pen, paid:paid};
+  MB.active = false; MB.status = (mode === 'change' ? 'changing' : 'cancelled');
+  if(mode !== 'change') MB.cancelCount = Math.floor(MB.cancelCount || 0) + 1;
+  G.mbArm = '';
+  if(G.started){
+    const cj = free ? C.cancelFreeJokes[Math.abs(G.day) % C.cancelFreeJokes.length] : C.cancelPenaltyJokes[Math.abs(G.day + (MB.homeId || '').length) % C.cancelPenaltyJokes.length];
+    if(mode === 'change'){
+      toast('✏️ <b>이사 예약 변경</b> · ' + (free ? '무료 (D-' + Math.max(0, dLeft) + ')' : 'D-' + Math.max(0, dLeft) + ' 위약금 <b>' + won(paid) + '</b> (' + Math.round(rate * 100) + '%)') + '<br><small>' + (free ? '아래에서 집·견적·입주 희망일을 다시 고르고 예약하세요' : cj) + '</small>', free ? 'gold' : 'warn', 4200);
+    } else if(pen > 0){
+      toast('🗑️ <b>이사 예약 취소</b> · D-' + Math.max(0, dLeft) + ' · 위약금 <b>' + won(paid) + '</b> (' + Math.round(rate * 100) + '%' + (paid < pen ? ' · 현금 부족 미납 ' + won(pen - paid) : '') + ')<br><small>' + cj + '</small>', 'warn', 4600);
+    } else {
+      toast('🗑️ <b>이사 예약 취소</b> · 무료 (D-' + Math.max(0, dLeft) + ' · 위약금 0)<br><small>' + cj + '</small>', 'gold', 3600);
+    }
+  }
+  SR.Audio.sfx('tap'); saveProfile(); updateHUD(); refreshHousingSheet(); refreshSavingsSheet();
+  return out;
+}
+/* 🗑️ 이사 예약 취소 — D-1/당일은 2단계 확인(arm) 후 위약금 차감 */
+function moveBookingCancel(){
+  const MB = G.moveBooking, C = D.moveBooking, won = U.won;
+  if(!MB || !MB.active) return null;
+  const q = moveBookingQuote(); if(!q) return null;
+  if(q.penalty > 0 && G.mbArm !== 'cancel'){
+    G.mbArm = 'cancel';
+    toast('⚠️ <b>D-' + Math.max(0, q.dLeft) + ' 취소 위약금 ' + won(q.penalty) + '</b> (' + Math.round(q.penaltyRate * 100) + '%)<br><small>' + C.cancelPenaltyJokes[0] + ' · 한 번 더 누르면 예약이 취소되고 위약금이 차감돼요</small>', 'warn', 4200);
+    SR.Audio.sfx('tap'); refreshHousingSheet(); refreshSavingsSheet();
+    return {armed:true, penalty:q.penalty};
+  }
+  return moveBookingRelease('cancel');
+}
+/* ✏️ 이사 예약 변경 — D-2 이상 무료(폼으로 되돌려 재예약) · D-1/당일은 위약금 안내 후 변경(2단계 확인) */
+function moveBookingChange(){
+  const MB = G.moveBooking, C = D.moveBooking, won = U.won;
+  if(!MB || !MB.active) return null;
+  const q = moveBookingQuote(); if(!q) return null;
+  if(q.penalty > 0 && G.mbArm !== 'change'){
+    G.mbArm = 'change';
+    toast('⚠️ <b>D-' + Math.max(0, q.dLeft) + ' 변경은 취소 후 재예약</b> — 위약금 ' + won(q.penalty) + ' (' + Math.round(q.penaltyRate * 100) + '%)<br><small>' + C.cancelPenaltyJokes[1] + ' · 한 번 더 누르면 위약금 차감 후 아래에서 다시 고를 수 있어요</small>', 'warn', 4200);
+    SR.Audio.sfx('tap'); refreshHousingSheet(); refreshSavingsSheet();
+    return {armed:true, penalty:q.penalty};
+  }
+  const r = moveBookingRelease('change');
+  if(r){ G.mbSel = {homeId:r.homeId, stage:r.stage, quoteId:r.quoteId, dateId:r.dateId}; refreshHousingSheet(); refreshSavingsSheet(); }
+  return r;
+}
+/* 🚚 예약 선택 초안(임시 · 저장 안 함) — 견적·날짜 기본값, 유효하지 않은 선택은 정리 */
+function moveBookingUiState(){
+  const C = D.moveBooking;
+  const sel = (G.mbSel && typeof G.mbSel === 'object') ? G.mbSel : (G.mbSel = {});
+  if(!sel.quoteId || !C.quotes.some(q => q.id === sel.quoteId)) sel.quoteId = C.defaultQuoteId;
+  if(!sel.dateId || !C.dateOptions.some(d => d.id === sel.dateId)) sel.dateId = C.defaultDateId;
+  if(sel.homeId){
+    const hm = D.homes.find(h => h.id === sel.homeId);
+    if(!hm) { sel.homeId = ''; sel.stage = ''; }
+    else if(sel.stage && !(hm.stages && hm.stages[sel.stage])) sel.stage = '';
+  } else sel.stage = '';
+  return sel;
+}
+/* 🚚 이사 예약 카드 재렌치 — 시트 스크롤 위치 유지 */
+function refreshMoveBookingSheet(){ const sb = document.getElementById('sheetBody'); const st = sb ? sb.scrollTop : 0; refreshHousingSheet(); refreshSavingsSheet(); if(sb) sb.scrollTop = st; }
+/* 🚚 한빛부동산 상단 — 이사 예약 카드 (예약 중이면 카운트다운·변경/취소, 없으면 견적 3종·입주 희망일 폼) · 44px */
+function moveBookingHtml(){
+  const MB = moveBookingOf(), C = D.moveBooking, mbq = moveBookingQuote(), won = U.won;
+  if(mbq){
+    const q = mbq.quote;
+    let h = '<div class="mb-card active" data-mb-card="1" data-mb-active="1" data-mb-due="' + mbq.dLeft + '">'
+      + '<div class="mb-top"><span>🚚 이사 예약 · ' + mbq.ic + ' ' + mbq.name + ' ' + mbq.stageName + '</span><em class="mb-badge">D-' + Math.max(0, mbq.dLeft) + '</em></div>'
+      + '<div class="mb-sub">입주일 <b>Day ' + mbq.moveDay + ' (D-' + Math.max(0, mbq.dLeft) + ')</b> · ' + q.ic + ' ' + q.name + ' <b>' + won(q.cost) + '</b> · 예약일 Day ' + mbq.bookDay + '</div>'
+      + '<div class="mb-sub">D-0 정산 때 이사비 자동 출금 → 계약·입주 전환 + 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 자동 오픈 · ' + (mbq.freeCancel ? 'D-' + C.freeCancelDays + ' 이상 무료 변경/취소' : '⚠️ D-' + Math.max(0, mbq.dLeft) + ' — ' + (mbq.dLeft >= 1 ? 'D-1' : '당일') + ' 위약금 ' + Math.round(mbq.penaltyRate * 100) + '% (' + won(mbq.penalty) + ')') + '</div>';
+    if(mbq.dLeft <= 1){
+      h += '<div class="mb-warn">⚠️ <b>D-' + Math.max(0, mbq.dLeft) + ' 변경·취소는 위약금 ' + Math.round(mbq.penaltyRate * 100) + '% (' + won(mbq.penalty) + ')</b> — 이삿짐센터는 이미 마음속에서 짐을 쌌다 · 2단계 확인 후 실행</div>';
+    }
+    h += '<div class="mb-btns">'
+      + '<button class="mb-btn" type="button" data-mb-change="1">' + (G.mbArm === 'change' ? '⚠️ 한 번 더 누르면 변경 · 위약금 ' + won(mbq.penalty) : '✏️ 예약 변경 <small>' + (mbq.freeCancel ? '무료' : '위약금 ' + Math.round(mbq.penaltyRate * 100) + '%') + '</small>') + '</button>'
+      + '<button class="mb-btn danger" type="button" data-mb-cancel="1">' + (G.mbArm === 'cancel' ? '⚠️ 한 번 더 누르면 취소 · 위약금 ' + won(mbq.penalty) : '🗑️ 예약 취소 <small>' + (mbq.freeCancel ? '무료' : '위약금 ' + Math.round(mbq.penaltyRate * 100) + '%') + '</small>') + '</button>'
+      + '</div></div>';
+    return h;
+  }
+  const sel = moveBookingUiState();
+  const tgt = (sel.homeId && sel.stage) ? moveBookingTarget(sel.homeId, sel.stage) : null;
+  const quote = moveBookingQuoteById(sel.quoteId), date = moveBookingDateById(sel.dateId);
+  let h = '<div class="mb-card" data-mb-card="1" data-mb-active="0">'
+    + '<div class="mb-top"><span>🚚 이사 예약 · 포장이사 견적 3종</span><em class="mb-badge off">예약 없음</em></div>'
+    + '<div class="mb-sub">입주할 집·단계를 고르고 견적과 입주 희망일을 골라 예약하세요 — D-0 정산 때 계약·이사비 자동 출금 → 입주 + 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 자동 오픈</div>'
+    + '<div class="mb-lbl">① 입주할 집</div><div class="mb-chips">'
+    + D.homes.map(hm => '<button class="mb-chip' + (sel.homeId === hm.id ? ' on' : '') + '" type="button" data-mb-home="' + hm.id + '">' + hm.ic + ' ' + hm.name + '</button>').join('') + '</div>';
+  if(sel.homeId){
+    const hmc = D.homes.find(x => x.id === sel.homeId);
+    h += '<div class="mb-lbl">② 단계</div><div class="mb-chips">'
+      + ['monthly','jeonse','own'].filter(st => hmc.stages && hmc.stages[st]).map(st => {
+          const tg = moveBookingTarget(hmc.id, st);
+          const blocked = !!(tg && tg.sameStage);
+          return '<button class="mb-chip' + (sel.stage === st ? ' on' : '') + '" type="button" data-mb-stage="' + st + '"' + (blocked ? ' disabled' : '') + '>' + moveBookingStageName(st) + ' <small>' + won(tg ? tg.due : 0) + (blocked ? ' · 계약 중' : '') + '</small></button>';
+        }).join('') + '</div>';
+  }
+  h += '<div class="mb-lbl">③ 이사 견적</div><div class="mb-pkgs">'
+    + C.quotes.map(q => { const on = sel.quoteId === q.id;
+        const mTxt = q.mental > 0 ? '🧠 +' + q.mental : (q.mental < 0 ? '🧠 −' + (-q.mental) : '');
+        const eTxt = q.energy < 0 ? '⚡ −' + (-q.energy) : '';
+        return '<button class="mb-pkg' + (on ? ' on' : '') + '" type="button" data-mb-quote="' + q.id + '">'
+          + '<span class="mb-pkg-ic">' + q.ic + '</span><b>' + q.name + '</b><span class="mb-pkg-cost">' + won(q.cost) + '</span>'
+          + '<small>' + (q.breakChance > 0 ? '파손 ' + Math.round(q.breakChance * 100) + '%' : '파손 0') + (mTxt ? ' · ' + mTxt : '') + (eTxt ? ' · ' + eTxt : '') + '</small></button>';
+      }).join('') + '</div>'
+    + '<div class="mb-lbl">④ 입주 희망일</div><div class="mb-chips mb-dates">'
+    + C.dateOptions.map(d => '<button class="mb-chip' + (sel.dateId === d.id ? ' on' : '') + '" type="button" data-mb-date="' + d.id + '">' + d.label + '</button>').join('') + '</div>';
+  if(tgt){
+    const days = Math.max(0, Math.round(date.days)), moveDay = G.day + days, total = tgt.need + quote.cost, short = Math.max(0, total - Math.round(G.cash));
+    h += '<div class="mb-sum">계약 필요금 ' + won(tgt.need) + (tgt.brokerFee > 0 ? ' (보증금·자기자본 + 중개보수 ' + won(tgt.brokerFee) + (tgt.back > 0 ? ' − 기존 계약 환급 ' + won(tgt.back) : '') + ')' : (tgt.back > 0 ? ' (기존 계약 환급 ' + won(tgt.back) + ' 반영)' : '')) + ' + 이사비 ' + won(quote.cost) + ' = <b>' + won(total) + '</b> · 현금 ' + won(G.cash) + (short > 0 ? ' · ⚠️ ' + won(short) + ' 부족' : '') + '</div>'
+      + '<div class="mb-sub">' + date.label + ' → 입주 <b>Day ' + moveDay + (days > 0 ? ' (D-' + days + ')' : ' (오늘 바로)') + '</b> · D-0 정산 때 자동 출금' + (short > 0 ? ' · 부족하면 D-0에 예약 무산(위약금 0)' : '') + '</div>';
+  } else {
+    h += '<div class="mb-sum">① 입주할 집과 ② 단계를 선택하세요</div>';
+  }
+  h += '<button class="mb-go" type="button" data-mb-book="1"' + (!tgt ? ' disabled' : '') + '>' + (date.days === 0 ? '🚚 지금 바로 이사 실행 · ' : '📅 이사 예약하기 · ') + (tgt ? quote.ic + ' ' + quote.name + ' ' + won(quote.cost) : '집·단계 선택') + '</button>'
+    + '<div class="mb-note">💡 D-0(입주일) 정산 때 이사비 1회 자동 출금 → 실제 계약·입주 전환 → 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 자동 오픈 · D-' + C.freeCancelDays + ' 이상 무료 변경/취소 · D-1 위약금 ' + Math.round(C.penaltyD1 * 100) + '% · 당일 ' + Math.round(C.penaltySame * 100) + '% · 중복 예약 불가(1건)</div>'
+    + '</div>';
+  return h;
+}
 /* ⏳ 🛡️ v34 반환 대기 보증금 행 — 예적금 탭 카드 상단 · pendingDeposit > 0일 때만 노출 (전세 계약이 없어도 미수 채권으로 표시) */
 function jeonsePendingHtml(){
   const JG = jeonseGuardOf(), won = U.won;
@@ -4091,6 +4470,7 @@ function housingHubQuote(){
   const hq = jeonseGuardQuote();                 // 전세 거주가 아니면 null
   const jlq = jeonseLoanQuote();
   const jrq = jeonseRecoveryQuote();             // 🆘 v55 구상권 분할 상환 (잔여 원금 0이면 비활성)
+  const mbq = moveBookingQuote();                // 🚚 v59 이사 예약 (예약 없으면 null)
   const mcq = moveChecklistQuote();              // 입주 체크리스트 비활성이면 null
   const stage = hd.stage;                        // monthly · jeonse · own · none
   const hm = (stage !== 'none') ? D.homes.find(x => x.id === hd.id) : null;
@@ -4118,6 +4498,9 @@ function housingHubQuote(){
     deadline = {kind:'recovery', tone:(jrq.overdue ? 'overdue' : (jrq.dLeft <= 3 ? 'warn' : 'normal')), dLeft:jrq.dLeft, day:jrq.nextPayDay,
       label:(jrq.overdue ? '⚠️ 구상권 분할 상환 연체' : '🏦 구상권 분할 상환'),
       sub:'Day ' + jrq.nextPayDay + ' · 잔여 ' + U.won(jrq.debt) + ' · 월 ' + U.won(jrq.due) + ' · ' + jrq.paidCount + '/' + jrq.termMonths + '회' + (jrq.overdue ? ' · 지연 ' + jrq.missedCount + '회' : '')};
+  } else if(mbq && mbq.active){
+    deadline = {kind:'booking', tone:(mbq.dLeft <= 1 ? 'warn' : 'move'), dLeft:mbq.dLeft, day:mbq.moveDay, label:'🚚 이사 예약',
+      sub:'Day ' + mbq.moveDay + ' · ' + mbq.quote.ic + ' ' + mbq.quote.name + ' ' + U.won(mbq.quote.cost) + ' · ' + mbq.name + ' ' + mbq.stageName + ' 입주'};
   } else if(hq && hq.ownerOccupyNoticed && hq.moveOutDay > 0){
     deadline = {kind:'move', tone:'move', dLeft:hq.moveDLeft, day:hq.moveOutDay, label:'🏠 이사 기한',
       sub:'Day ' + hq.moveOutDay + ' · 집주인 실거주 통보 · 이사 비용 패키지 선택 필요'};
@@ -4146,7 +4529,7 @@ function housingHubHtml(){
   if(q.loanInt > 0) bits.push('이자 ' + won(q.loanInt));
   if(!bits.length) bits.push('고정비 없음');
   const typeTxt = q.stage === 'none' ? '무주택 · <b>' + q.name + '</b>' : q.ic + ' <b>' + q.name + '</b> ' + q.stageName;
-  const cls = (dl && (dl.kind === 'eod' || dl.tone === 'overdue')) ? ' urgent' : (dl && dl.kind === 'move' ? ' move' : '');
+  const cls = (dl && (dl.kind === 'eod' || dl.tone === 'overdue')) ? ' urgent' : (dl && (dl.kind === 'move' || dl.kind === 'booking') ? ' move' : '');
   let h = '<div class="hh-card' + cls + '" data-hh-card="1" data-hh-stage="' + q.stage + '" data-hh-deadline="' + (dl ? dl.kind : 'none') + '">'
     + '<div class="hh-row1"><span class="hh-type">' + typeTxt + '</span>'
       + '<span class="hh-cost">월 고정비 <b>' + won(q.monthly) + '</b> <small>' + bits.join(' · ') + (q.mortgageDue > 0 ? ' · 주담대 원리금 ' + won(q.mortgageDue) + ' 별도' : '') + '</small></span>'
@@ -6621,7 +7004,7 @@ function ledgerBlankToday(){
     weatherPay:0, peakPay:0, tipPay:0, adBonus:0, withheld:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
     fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0, capTax:0, refiFee:0, jlConv:[], jlRenew:[],
-    moveCost:0, moveOut:[], moveBroker:[], checklistCost:0, checklist:[], mcDispute:[], jlDelinqPay:0, jlDelinqCredit:0, jlWorkoutPay:0,
+    moveCost:0, moveOut:[], moveBroker:[], checklistCost:0, checklist:[], mcDispute:[], moveBooking:[], jlDelinqPay:0, jlDelinqCredit:0, jlWorkoutPay:0,
     jrPay:0, jrInterest:0, jrPrepay:0, jrCredit:0, jrStart:[],
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
@@ -6736,6 +7119,8 @@ function settleLedgerDay(newDay){
   try { jeonseMoveAutoSettle(newDay); } catch(e){}
   // 🚨 v49 전세대출 기한이익상실(EOD) D-0 — 기한 도과 시 강제 퇴거(비파괴 · ledgerTotals 이전이라 이사·비용 선불 정합 · 멱등)
   let eodRes = null; try { eodRes = jeonseLoanEodSettle(newDay); } catch(e){ eodRes = null; }
+  // 🚚 v59 이사 예약 입주일(D-0) 정산 — 이사비 1회 멱등 출금 → 계약·입주 전환 → 📋 v45 체크리스트 자동 오픈 (ledgerTotals 이전 · 선불 정합)
+  let mbRes = null; try { mbRes = moveBookingSettle(newDay); } catch(e){ mbRes = null; }
   // 📋 v45 입주 체크리스트 D+7 마감 — 미완료 상태로 경과하면 ⚠️ 대항력 미확보 경고(1회 멱등 · 소급 0)
   let mcRes = null; try { mcRes = moveChecklistSettle(newDay); } catch(e){}
   const tot = ledgerTotals(t);
@@ -6897,7 +7282,7 @@ function settleLedgerDay(newDay){
     housing:tot.housing, housingId:tot.housingId, housingName:tot.housingName, housingStage:tot.housingStage, housingLoanInt:tot.housingLoanInt, repair:tot.repair,
     investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest, odInterest:tot.odInterest,
     insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax, taxWithheld:tot.withheld, capTax:tot.capTax,
-    prepaid:prepaid, cashDue:cashDue, refiFee:tot.refiFee || 0, moveCost:tot.moveCost || 0, moveOut:Array.isArray(t.moveOut) ? t.moveOut.slice() : [], moveBroker:Array.isArray(t.moveBroker) ? t.moveBroker.slice() : [], checklistCost:tot.checklistCost || 0, checklist:Array.isArray(t.checklist) ? t.checklist.slice() : [], mcDispute:Array.isArray(t.mcDispute) ? t.mcDispute.slice() : [], moveChecklistMiss:!!(mcRes && mcRes.missed), jlConv:Array.isArray(t.jlConv) ? t.jlConv.slice() : [], jlDefer:Array.isArray(t.jlDefer) ? t.jlDefer.slice() : [], jlToOwn:Array.isArray(t.jlToOwn) ? t.jlToOwn.slice() : [], jlRenew:Array.isArray(t.jlRenew) ? t.jlRenew.slice() : [],
+    prepaid:prepaid, cashDue:cashDue, refiFee:tot.refiFee || 0, moveCost:tot.moveCost || 0, moveOut:Array.isArray(t.moveOut) ? t.moveOut.slice() : [], moveBroker:Array.isArray(t.moveBroker) ? t.moveBroker.slice() : [], checklistCost:tot.checklistCost || 0, checklist:Array.isArray(t.checklist) ? t.checklist.slice() : [], mcDispute:Array.isArray(t.mcDispute) ? t.mcDispute.slice() : [], moveBooking:Array.isArray(t.moveBooking) ? t.moveBooking.slice() : [], moveChecklistMiss:!!(mcRes && mcRes.missed), jlConv:Array.isArray(t.jlConv) ? t.jlConv.slice() : [], jlDefer:Array.isArray(t.jlDefer) ? t.jlDefer.slice() : [], jlToOwn:Array.isArray(t.jlToOwn) ? t.jlToOwn.slice() : [], jlRenew:Array.isArray(t.jlRenew) ? t.jlRenew.slice() : [],
     cost:recCost, net:recNet, shortfall:shortfall,
     nhiDue:(nhiRes ? nhiRes.due : 0), nhiAmt:(nhiRes ? nhiRes.amount : 0), nhiPaid:(nhiRes ? nhiRes.paid : 0), nhiUnpaid:(nhiRes ? nhiRes.unpaid : 0), nhiMiss:nhiMiss,
     incomeTaxGross:(incomeRes ? incomeRes.gross : 0), incomeTaxWithheld:(incomeRes ? incomeRes.withheld : 0), incomeTaxSettle:(incomeRes ? incomeRes.settle : 0),
@@ -6990,6 +7375,11 @@ function ledgerSettleToast(rec){
   if((rec.jeonseGuardLoss || 0) > 0) s += '<br><small>⚠️ 역전세 보증금 미반환 ' + U.won(rec.jeonseGuardLoss) + ' 지연 · 🧠 멘탈 −' + (rec.jeonseGuardMental || D.jeonseGuard.mentalPenalty) + ' (보증보험 미가입)</small>';
   if(rec.jeonseGuardOwnerOccupy) s += '<br><small>🏠 집주인 실거주 통보 — 갱신 청구권 사용 완료 · ' + D.jeonseGuard.ownerOccupyBadge + (rec.jeonseGuardMoveOutDay ? ' · 이사 기한 Day ' + rec.jeonseGuardMoveOutDay + ' (D-' + D.jeonseGuard.moveOutDays + ') — 이사 비용 패키지 준비' : '') + '</small>';
   if((rec.moveCost || 0) > 0) s += '<br><small>🏠 이사 비용 ' + U.won(rec.moveCost) + ' (이사 패키지·중개보수 · 선불 결제 · 오늘 가계부)</small>';
+  if(Array.isArray(rec.moveBooking)) for(const bk of rec.moveBooking){
+    if(bk.kind === 'settle') s += '<br><small>🚚 이사 정산 · ' + bk.quoteName + ' ' + U.won(bk.quoteCost) + (bk.damage > 0 ? ' + 💥 파손 배상 ' + U.won(bk.damagePaid || 0) : '') + ' → ' + (bk.name || bk.homeId) + ' ' + bk.stageName + ' 입주' + (bk.downgraded ? ' (현금 부족 → 자동 변경)' : '') + ' · 📋 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 오픈' + (bk.checklistDeadline ? ' (Day ' + bk.checklistDeadline + ' 마감)' : '') + ' · ' + (bk.joke || '') + '</small>';
+    else if(bk.kind === 'cancel' || bk.kind === 'change') s += '<br><small>🚚 이사 예약 ' + (bk.kind === 'change' ? '변경' : '취소') + ' 위약금 ' + U.won(bk.cost) + ' (' + Math.round((bk.rate || 0) * 100) + '% · D-' + Math.max(0, bk.dLeft || 0) + ') · ' + (bk.joke || '') + '</small>';
+    else if(bk.kind === 'failed') s += '<br><small>💸 이사 예약 무산 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName + ' — 현금 부족 · 차감 0 · 위약금 0</small>';
+  }
   if((rec.checklistCost || 0) > 0) s += '<br><small>📋 확정일자 인지대 ' + U.won(rec.checklistCost) + ' (선불 결제 · 우선변제권 확보 · 오늘 가계부)</small>';
   if(rec.moveChecklistMiss) s += '<br><small>⚠️ 입주 체크리스트 D+7 경과 — 대항력 미확보 경고 (예적금 🛡️ 카드의 📋 입주 체크리스트)</small>';
   if(Array.isArray(rec.mcDispute) && rec.mcDispute.length) s += '<br><small>📋 대항력 미확보 분쟁 페널티 — ' + rec.mcDispute.map(dp => (dp.kind === 'maturity' ? '🧠 멘탈 −' + dp.mental : '반환 대기 +' + dp.extraDays + '일 · 🧠 멘탈 −' + dp.mental)).join(' · ') + '</small>';
@@ -7286,6 +7676,27 @@ function openLedger(){
           + '<div class="lg-ct-sub">보증금 ' + U.won(bm.deposit) + ' × ' + (bm.rate * 100).toFixed(1) + '% = ' + U.won(bm.fee) + ' (100원 반올림) · 이사 후 첫 전월세 계약 1회 · 중개보수는 이사 비용에 선불 합산</div></div>';
       }
     }
+    // 🚚 v59 이사 예약 정산·취소·무산 내역 (선불 처리 · 이중 차감 0)
+    {
+      const mbs = Array.isArray(t.moveBooking) ? t.moveBooking : [];
+      for(const bk of mbs){
+        if(bk.kind === 'settle'){
+          const sub = (bk.downgraded ? '💸 현금 부족 → ' + (bk.originalQuote || '') + ' ' + U.won(bk.originalCost || 0) + '에서 자동 변경 · ' : '') + (bk.quoteId ? bk.quoteName : '') + ' ' + U.won(bk.quoteCost || bk.cost)
+            + (bk.damage > 0 ? ' + 💥 파손 배상 ' + U.won(bk.damagePaid || 0) + (bk.damageShort > 0 ? ' (미납 ' + U.won(bk.damageShort) + ')' : '') + ' (파손 ' + U.won(bk.damage) + ') · ' + (bk.joke2 || '') : ' · 파손 0')
+            + ' = ' + U.won(bk.cost) + ' (선불 처리 · 이중 차감 0) · D-0 입주일 정산 → ' + (bk.name || bk.homeId) + ' ' + bk.stageName + ' 입주'
+            + (bk.mental ? ' · 🧠 ' + (bk.mental > 0 ? '+' + bk.mental : '−' + (-bk.mental)) : '') + (bk.energy ? ' · ⚡ −' + (-bk.energy) : '')
+            + ' · 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 오픈' + (bk.checklistDeadline ? ' (Day ' + bk.checklistDeadline + ' 마감)' : '') + ' · 잔여 현금 ' + U.won(bk.cashAfter || 0) + ' · ' + (bk.joke || '');
+          h += '<div class="lg-tx"><div class="lg-ct-top"><span>🚚 이사 정산 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName + ' · ' + bk.quoteName + '</span><b>−' + U.won(bk.cost) + '</b></div>'
+            + '<div class="lg-ct-sub">' + sub + '</div></div>';
+        } else if(bk.kind === 'cancel' || bk.kind === 'change'){
+          h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>🚚 이사 예약 ' + (bk.kind === 'change' ? '변경' : '취소') + ' 위약금 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName + '</span><b>−' + U.won(bk.cost) + '</b></div>'
+            + '<div class="lg-ct-sub">D-' + Math.max(0, bk.dLeft || 0) + ' ' + (bk.kind === 'change' ? '변경' : '취소') + ' 위약금 ' + Math.round((bk.rate || 0) * 100) + '% = ' + U.won(bk.penalty || bk.cost) + ' (' + (bk.quoteName || '') + ') · D-2 이상 무료 · 선불 처리(이중 차감 0) · ' + (bk.joke || '') + '</div></div>';
+        } else if(bk.kind === 'failed'){
+          h += '<div class="lg-tx warn"><div class="lg-ct-top"><span>💸 이사 예약 무산 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName + '</span><b>₩0</b></div>'
+            + '<div class="lg-ct-sub">D-0 정산 때 현금 부족 — 필요 ' + U.won((bk.need || 0) + (bk.quoteCost || 0)) + ' · 보유 현금 ' + U.won(bk.cash || 0) + ' · 차감 0 · 위약금 0 · ' + (bk.joke || '') + '</div></div>';
+        }
+      }
+    }
     // 📋 v45 입주 체크리스트 현황 · 오늘 완료 · 대항력 미확보 분쟁 페널티 (활성·기록 있을 때만)
     {
       const mcq = moveChecklistQuote();
@@ -7509,6 +7920,11 @@ function openLedger(){
       + (Array.isArray(last.jlRenew) ? last.jlRenew.map(rn => row('🔄 전세 계약 갱신' + (rn.withLoan ? ' + 추가 대출' : '') + ' · ' + (rn.name || rn.homeId), U.won(rn.newDeposit), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(rn.deposit) + ' → ' + U.won(rn.newDeposit) + ' (+' + U.won(rn.raiseAmt) + ') · 현금 ' + U.won(rn.cashPay) + ' + 🏦 추가 대출 ' + U.won(rn.addBorrow) + ' ≤ 새 LTV 한도 ' + U.won(rn.newLimit) + ' · 🏦 대출 만기 ' + (rn.matFrom > 0 ? 'Day ' + rn.matFrom + ' → ' : '') + 'Day ' + rn.matTo + ((rn.extFee || 0) > 0 ? ' · 연장 수수료 ' + U.won(rn.extFee) + ' (선불 · 이중 차감 0)' : '') + ' · 연 ' + ((rn.rate || 0) * 100).toFixed(1) + '%' + (rn.recalcApplied ? ' (금리 재산정 ' + ((rn.rateFrom || 0) * 100).toFixed(1) + '% → ' + ((rn.rateTo || 0) * 100).toFixed(1) + '%)' : '') + '</div>').join('') : '')
       + (Array.isArray(last.moveOut) ? last.moveOut.map(mv => row('🏠 이사 완료 · ' + (mv.name || mv.homeId) + ' → ' + mv.pkgName, mv.cost > 0 ? '−' + U.won(mv.cost) : '₩0', 'sub') + '<div class="lg-hnote">' + (mv.downgraded ? '💸 현금 부족 → 안전 다운그레이드 · ' + mv.downgradeLabel + (mv.downgradeDue > 0 ? ' (보증금 ' + U.won(mv.downgradeDue) + ' · 월세 ' + U.won(mv.downgradeRent) + ' + 관리비 ' + U.won(mv.downgradeMgmt) + ')' : ' (계약 0 · 반지하 임시 숙소)') + ' · 셀프 이사 ₩0' : (mv.packing ? '📦 포장이사 ' + U.won(mv.packingCost) : '🚚 용달 ' + U.won(mv.vanCost)) + (mv.clean ? ' + 🧹 입주청소 ' + U.won(mv.cleanCost) : ' · 청소 생략') + ' = ' + U.won(mv.cost) + ' (선불 · 이중 차감 0)') + ' · 보증금 ' + U.won(mv.deposit) + ' → 즉시 ' + U.won(mv.immediate) + (mv.pending > 0 ? ' + ⏳ ' + U.won(mv.pending) : '') + (mv.jlRepaid > 0 ? ' → 🏦 전세대출 상환 ' + U.won(mv.jlRepaid) : '') + ' · 잔여 현금 ' + U.won(mv.cashAfter) + ' · 🧠 멘탈 −' + mv.mental + ' · ' + mv.joke + '</div>').join('') : '')
       + (Array.isArray(last.moveBroker) ? last.moveBroker.map(bm => row('🏷️ 새 집 계약 중개보수 · ' + (bm.name || bm.homeId), U.won(bm.fee), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(bm.deposit) + ' × ' + (bm.rate * 100).toFixed(1) + '% = ' + U.won(bm.fee) + ' (100원 반올림 · 이사 후 첫 전월세 계약 1회 · 선불 처리 · 이중 차감 0)</div>').join('') : '')
+      + (Array.isArray(last.moveBooking) ? last.moveBooking.map(bk => bk.kind === 'settle'
+          ? row('🚚 이사 정산 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName + ' · ' + bk.quoteName, U.won(bk.cost), 'sub') + '<div class="lg-hnote">' + (bk.quoteName || '') + ' ' + U.won(bk.quoteCost || 0) + (bk.damage > 0 ? ' + 💥 파손 배상 ' + U.won(bk.damagePaid || 0) : ' · 파손 0') + (bk.downgraded ? ' · 💸 현금 부족 → ' + (bk.originalQuote || '') + '에서 자동 변경' : '') + ' = ' + U.won(bk.cost) + ' (선불 · 이중 차감 0) · D-0 입주일 정산 → 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 오픈' + (bk.checklistDeadline ? ' (Day ' + bk.checklistDeadline + ' 마감)' : '') + (bk.mental ? ' · 🧠 ' + (bk.mental > 0 ? '+' + bk.mental : '−' + (-bk.mental)) : '') + (bk.energy ? ' · ⚡ −' + (-bk.energy) : '') + ' · ' + (bk.joke || '') + '</div>'
+          : (bk.kind === 'cancel' || bk.kind === 'change')
+          ? row('🚚 이사 예약 ' + (bk.kind === 'change' ? '변경' : '취소') + ' 위약금 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName, U.won(bk.cost), 'sub') + '<div class="lg-hnote">D-' + Math.max(0, bk.dLeft || 0) + ' ' + Math.round((bk.rate || 0) * 100) + '% · ' + (bk.quoteName || '') + ' · 선불 처리(이중 차감 0) · ' + (bk.joke || '') + '</div>'
+          : row('💸 이사 예약 무산 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName, '₩0 · 차감 0 · 위약금 0', 'sub') + '<div class="lg-hnote">D-0 정산 때 현금 부족 — 필요 ' + U.won((bk.need || 0) + (bk.quoteCost || 0)) + ' · 보유 현금 ' + U.won(bk.cash || 0) + ' · ' + (bk.joke || '') + '</div>').join('') : '')
       + ((last.checklistCost || 0) > 0 ? row('📋 확정일자 인지대 (선불 · 이중 차감 0)', U.won(last.checklistCost), 'sub') + '<div class="lg-hnote">주민센터·인터넷등기소 확정일자 부여 인지대 ' + U.won(last.checklistCost) + ' · 우선변제권 확보 · 1회 결제 · 이중 차감 0</div>' : '')
       + (Array.isArray(last.mcDispute) ? last.mcDispute.map(dp => row('📋 대항력 미확보 분쟁 페널티', (dp.kind === 'maturity' ? '🧠 멘탈 −' + dp.mental : '반환 대기 +' + dp.extraDays + '일 · 🧠 멘탈 −' + dp.mental), 'minus sub')).join('') : '')
       + (last.moveChecklistMiss ? row('⚠️ 대항력 미확보 경고', '입주 체크리스트 D+7 경과 · 미완료', 'minus sub') : '')
@@ -8994,6 +9410,14 @@ function setupUI(){
     const jgmg = t.closest('[data-jg-movego]'); if(jgmg){ if(jgmg.disabled) return; jeonseMoveOut(jgmg.dataset.jgMovego === 'downgrade' ? 'downgrade' : jgmg.dataset.jgMovego); return; }
     // 📋 v45 입주 체크리스트 항목 1탭 완료 (전입신고·확정일자 ₩600 1회·하자 사진·공과금 명의 · 이중 차감 0)
     const mcd = t.closest('[data-mc-do]'); if(mcd){ if(mcd.disabled) return; moveChecklistComplete(mcd.dataset.mcDo); return; }
+    // 🚚 v59 이사 예약 — 집·단계·견적·입주 희망일 선택 · 예약 · 변경 · 취소(2단계 확인)
+    const mbh = t.closest('[data-mb-home]'); if(mbh){ if(mbh.disabled) return; const s = moveBookingUiState(); s.homeId = (s.homeId === mbh.dataset.mbHome) ? '' : mbh.dataset.mbHome; s.stage = ''; G.mbArm = ''; SR.Audio.sfx('tap'); refreshMoveBookingSheet(); return; }
+    const mbs = t.closest('[data-mb-stage]'); if(mbs){ if(mbs.disabled) return; const s = moveBookingUiState(); s.stage = mbs.dataset.mbStage; G.mbArm = ''; SR.Audio.sfx('tap'); refreshMoveBookingSheet(); return; }
+    const mbq = t.closest('[data-mb-quote]'); if(mbq){ if(mbq.disabled) return; const s = moveBookingUiState(); s.quoteId = mbq.dataset.mbQuote; G.mbArm = ''; SR.Audio.sfx('tap'); refreshMoveBookingSheet(); return; }
+    const mbd = t.closest('[data-mb-date]'); if(mbd){ if(mbd.disabled) return; const s = moveBookingUiState(); s.dateId = mbd.dataset.mbDate; G.mbArm = ''; SR.Audio.sfx('tap'); refreshMoveBookingSheet(); return; }
+    const mbb = t.closest('[data-mb-book]'); if(mbb){ if(mbb.disabled) return; const s = moveBookingUiState(); if(s.homeId && s.stage) moveBookingBook(s.homeId, s.stage, s.quoteId, s.dateId); return; }
+    const mbc = t.closest('[data-mb-cancel]'); if(mbc){ if(mbc.disabled) return; moveBookingCancel(); return; }
+    const mbch = t.closest('[data-mb-change]'); if(mbch){ if(mbch.disabled) return; moveBookingChange(); return; }
     // 🏦 v35/v36 전세자금대출 실행 · 중도/전액 상환 · 저금리 대환 · 월세 전환(2단계 인라인 확인)
     const jlb = t.closest('[data-jl-borrow]'); if(jlb){ jeonseLoanBorrow(); return; }
     const jlr = t.closest('[data-jl-repay]'); if(jlr){ jeonseLoanRepay(jlr.dataset.jlRepay === 'all' ? 'all' : '100'); return; }
@@ -10070,6 +10494,7 @@ function boot(){
     jeonseRecoveryDefaults:jeonseRecoveryDefaults, jeonseRecoveryOf:jeonseRecoveryOf, jeonseRecoveryQuote:jeonseRecoveryQuote, jeonseRecoveryStart:jeonseRecoveryStart, jeonseRecoverySettle:jeonseRecoverySettle, jeonseRecoverySetTerm:jeonseRecoverySetTerm, jeonseRecoveryPrepay:jeonseRecoveryPrepay, jeonseRecoveryMonthly:jeonseRecoveryMonthly, jeonseRecoveryInterest:jeonseRecoveryInterest, jeonseRecoveryHtml:jeonseRecoveryHtml, jeonseRecoverySaveObj:jeonseRecoverySaveObj,
     jeonseMoveBrokerRate:jeonseMoveBrokerRate, jeonseMoveBrokerFee:jeonseMoveBrokerFee, jeonseMoveBrokerActive:jeonseMoveBrokerActive, jeonseMovePkgById:jeonseMovePkgById, jeonseMovePkgCost:jeonseMovePkgCost, jeonseMoveBrokerQuote:jeonseMoveBrokerQuote, jeonseMoveDowngradePlan:jeonseMoveDowngradePlan, jeonseMoveQuote:jeonseMoveQuote, jeonseMoveOut:jeonseMoveOut, jeonseMoveAutoSettle:jeonseMoveAutoSettle, jeonseMoveBoxHtml:jeonseMoveBoxHtml, jeonseMoveInlineHtml:jeonseMoveInlineHtml,
     moveChecklistDefaults:moveChecklistDefaults, moveChecklistOf:moveChecklistOf, moveChecklistQuote:moveChecklistQuote, moveChecklistStart:moveChecklistStart, moveChecklistComplete:moveChecklistComplete, moveChecklistPenaltyApply:moveChecklistPenaltyApply, moveChecklistOnHousingGone:moveChecklistOnHousingGone, moveChecklistSettle:moveChecklistSettle, moveChecklistBoxHtml:moveChecklistBoxHtml, moveChecklistHtml:moveChecklistHtml, moveChecklistInlineHtml:moveChecklistInlineHtml,
+    moveBookingDefaults:moveBookingDefaults, moveBookingOf:moveBookingOf, moveBookingSaveObj:moveBookingSaveObj, moveBookingStageName:moveBookingStageName, moveBookingQuoteById:moveBookingQuoteById, moveBookingDateById:moveBookingDateById, moveBookingRoll:moveBookingRoll, moveBookingTarget:moveBookingTarget, moveBookingQuote:moveBookingQuote, moveBookingPreview:moveBookingPreview, moveBookingBook:moveBookingBook, moveBookingDoSettle:moveBookingDoSettle, moveBookingSettle:moveBookingSettle, moveBookingRelease:moveBookingRelease, moveBookingCancel:moveBookingCancel, moveBookingChange:moveBookingChange, moveBookingUiState:moveBookingUiState, moveBookingHtml:moveBookingHtml, moveBookingCfg:()=>D.moveBooking,
     mortgageDefaults:mortgageDefaults, mortgageTerm:mortgageTerm, mortgageApr:mortgageApr, mortgageMonthly:mortgageMonthly, mortgageSchedule:mortgageSchedule, mortgageQuote:mortgageQuote, mortgageMigrate:mortgageMigrate, mortgageDueParts:mortgageDueParts, mortgageRemainingInterest:mortgageRemainingInterest, mortgageMonthsRemaining:mortgageMonthsRemaining, mortgageActiveList:mortgageActiveList, mortgagePrepayFee:mortgagePrepayFee, mortgagePrepay:mortgagePrepay, mortgageSettle:mortgageSettle, mortgageAuction:mortgageAuction, mortgageHtml:mortgageHtml,
     homeMarketDefaults:homeMarketDefaults, homeMarketEligible:homeMarketEligible, homeMarketIndex:homeMarketIndex, homeMarketValue:homeMarketValue, homeBoughtPrice:homeBoughtPrice, homeMarketDelta:homeMarketDelta, homeMarketBias:homeMarketBias, homeMarketTick:homeMarketTick, homeSaleQuote:homeSaleQuote, homeMarketHtml:homeMarketHtml, homeCardMarketHtml:homeCardMarketHtml, homeMarketChgText:homeMarketChgText,
     dayLabel:dayLabel, lifeDefaults:lifeDefaults, lifeHint:lifeHint, eventCond:eventCond, updateEvents:updateEvents, tryTriggerEvent:tryTriggerEvent, eventCardHtml:eventCardHtml, fxChips:fxChips, applyEventFx:applyEventFx, applyEventChoice:applyEventChoice, gameAbsMin:gameAbsMin,
