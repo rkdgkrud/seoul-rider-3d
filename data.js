@@ -1048,7 +1048,7 @@ const D = SR.DATA = {
     topics: { prefix:'seoul-rider-dating', lobby:'seoul-rider-dating-lobby', room:'seoul-rider-dating-room-', ballot:'seoul-rider-dating-ballot-', after:'seoul-rider-dating-after-' },
     /* v31 P1 — 애프터 톡 (쌍방 매칭 성사 쌍 전용 · 24시간 TTL) */
     after: { ttlMs: 24*60*60*1000, max: 20, chatCdMs: 1500, chatMax: 140 },
-    /* v31 P2 — 가상 테스트 다이아 지갑 · 매너 선물 4종 · 애프터 톡 +24h 연장 (실제 결제/과금/AdMob 실ID 0) */
+    /* v31 P2 — 다이아 지갑 · 매너 선물 4종 · 애프터 톡 +24h 연장 (v61 — 메인 G.gems 공용 지갑으로 단일화 · 실제 결제/과금/AdMob 실ID 0) */
     wallet: { v: 1, initGrant: 30, dailyFree: 10, adReward: 10, adMaxPerDay: 3, adSec: 3 },
     gifts: [
       { id:'americano', icon:'☕', name:'아메리카노 기프티콘(가상)', short:'아메리카노', gems:10, mental:5,  fx:'steam', line:'☕ 아메리카노 기프티콘(가상)을 선물했어요!', sub:'따뜻한 김 + 컵' },
@@ -1164,9 +1164,9 @@ const D = SR.DATA = {
       afterNote: '🔒 매칭된 두 사람만 · 24시간 뒤 자동 종료 · 연락처·링크 불가',
       afterExpired: '⌛ 애프터 톡 24시간이 지나 대화가 종료됐어요',
       afterBye: '👋 상대가 대화를 나갔어요',
-      /* v31 P2 — 테스트 다이아 지갑 · 매너 선물 · +24h 연장 */
-      walletBadge: '🧪 테스트 모드 · 실제 결제 없음',
-      walletNote: '현금 환전 불가 · 소개팅 매너 선물·애프터 연장 테스트 전용 재화예요. 실제 결제·과금이 없어요.',
+      /* v31 P2 — 공용 다이아 지갑(내 다이아) · 매너 선물 · +24h 연장 (v61 — 메인 G.gems 단일화) */
+      walletBadge: '💎 내 다이아(공용) · 실제 결제 없음',
+      walletNote: '메인 HUD의 💎 다이아와 같은 공용 지갑이에요 · 옷장·피팅룸·소개팅 선물·애프터 연장에 함께 써요. 현금 환전 불가 · 실제 결제·과금은 없어요.',
       giftNote: '💡 현금 환전 불가 · 매너 점수/연출 전용 — 대화·매칭 결과에는 영향이 없어요',
       extendCap: '⏳ 최대 72시간까지 연장할 수 있어요 (매칭 시각 기준)',
       waitTitle: '☕ 로테이션 소개팅 대기실',
