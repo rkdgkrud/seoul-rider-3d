@@ -766,7 +766,7 @@ const AV3_SIT_DY = 0.025;    // v43 — 식당 의자(좌판 상단 0.495m)에 S
 let avCharSpeedMul = 1;      // v43 — QA/디버그 훅(도보 속도 배율 · Running 전환 검증)
 const AV3_VEH = {
   scooter: { h:1.74, x:0,     y:0.34,  z:-0.30, tilt:0.04 },   // v52 — 실사 스쿠터(안장 0.794 · 플로어보드 0.342) 기준 재정렬
-  bike:    { h:1.72, x:0,     y:0.565, z:-0.40, tilt:0.10 },
+  bike:    { h:1.72, x:0,     y:0.555, z:-0.105, tilt:0.06 },  // v53 — 바이크 그립 IK (클립온 그립 z 0.44 에 닿도록 앞으로·포워드 리안)
   super:   { h:1.40, x:-0.36, y:0.22,  z:0.02,  tilt:0.05 },
   heli:    { h:1.45, x:0,     y:0.72,  z:0.15,  tilt:0.02 }
 };
@@ -784,8 +784,11 @@ const AV3_VEH = {
       const an = AV3_VEH[k];
       r.avatar3d = AV3.make(VROOT[k], { g:'f', h:an.h, x:an.x, y:an.y, z:an.z, sprite:r.avatarSprite });
     }
-    // v52 — 스쿠터 라이더만 핸들 그립 라이딩 IK 등록 (Sitting 클립 post-update · 그립 앵커는 steerG 자식)
-    if(k === 'scooter' && r.gripL && r.gripR && AV3.setRideIK) AV3.setRideIK(r.avatar3d, { root:VROOT[k], gripL:r.gripL, gripR:r.gripR, lean:0.40, wristPad:0.048 });
+    // v52 — 스쿠터 라이더 핸들 그립 라이딩 IK · v53 — 바이크 클립온 그립 IK 확장 + 여/남 실측 wristPad 미세 튜닝
+    if((k === 'scooter' || k === 'bike') && r.gripL && r.gripR && AV3.setRideIK){
+      const isBike = (k === 'bike');
+      AV3.setRideIK(r.avatar3d, { root:VROOT[k], gripL:r.gripL, gripR:r.gripR, lean:(isBike ? 0.78 : 0.40), wristPadF:(isBike ? 0.040 : 0.038), wristPadM:(isBike ? 0.040 : 0.040) });
+    }
   }
   AV3.preload();   // 여/남 GLB 1회 비동기 로드(준비 전엔 2.5D 빗보드 폴백)
 })();
@@ -7916,11 +7919,12 @@ function updateDrive(dt, t){
     const wheelR = (kind === 'scooter') ? (refs.wheelR || 0.27) : 0.315;   // v52 — 스쿠터 실사 타이어 반경 0.27m
     for(const w of refs.wheels) w.rotation.x += (G.speed / wheelR) * dt;
   }
-  if(refs.steerG){                                                          // v52 — 조향 그룹(핸들바·미러·거치대·카울·앞바퀴) 레익축 회전
+  if(refs.steerG){                                                          // v52/v53 — 조향 그룹(스쿠터 핸들바·카울·앞바퀴 · 바이크 클립온/그립) 레익축 회전
     const sa = (refs.steerAxis && refs.steerAxis.isVector3) ? refs.steerAxis : new THREE.Vector3(0,1,0);
-    refs.steerG.quaternion.setFromAxisAngle(sa, -scooterSteerVisual * 0.26);
-    if(refs.avatar3d && refs.avatar3d.ride) refs.avatar3d.ride.steer = scooterSteerVisual;   // v52 — 조향에 따른 상체 트위스트·그립 추종
-  } else if(refs.frontWheel) refs.frontWheel.rotation.y = scooterSteerVisual * 0.42;
+    refs.steerG.quaternion.setFromAxisAngle(sa, -scooterSteerVisual * (refs.steerAmp || 0.26));
+  }
+  if(refs.frontWheel && refs.frontSteerY != null) refs.frontWheel.rotation.y = scooterSteerVisual * refs.frontSteerY;
+  if(refs.avatar3d && refs.avatar3d.ride) refs.avatar3d.ride.steer = scooterSteerVisual;   // v52/v53 — 조향에 따른 상체 트위스트·그립 추종
   if(refs.rider){
     if(refs.rider.torso) refs.rider.torso.rotation.z = -lean * 0.45;
     if(refs.rider.headPivot) refs.rider.headPivot.rotation.z = lean * 0.5;
