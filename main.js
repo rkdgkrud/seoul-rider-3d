@@ -802,8 +802,8 @@ let avCharSpeedMul = 1;      // v43 — QA/디버그 훅(도보 속도 배율 ·
 const AV3_VEH = {
   scooter: { h:1.74, x:0,     y:0.34,  z:-0.30, tilt:0.04 },   // v52 — 실사 스쿠터(안장 0.794 · 플로어보드 0.342) 기준 재정렬
   bike:    { h:1.72, x:0,     y:0.372, z:-0.127, tilt:0.06 },  // v54 — 실사 바이크(안장 0.82 · 그립 1.045) 기준 재정렬 + 무릎 벌림 legSpread
-  super:   { h:1.40, x:-0.36, y:0.22,  z:0.02,  tilt:0.05 },
-  heli:    { h:1.45, x:0,     y:0.72,  z:0.15,  tilt:0.02 }
+  super:   { h:1.13, x:-0.36, y:0.21,  z:0.02,  tilt:0.05 },   // v57 — 지붕 underside 1.115 아래로 머리 정점 1.10/1.09(여/남) · 발 0.193(스커트 0.19 위) → 지붕 뚫음 0 (기존 h1.40/y0.22 = 머리 정점 1.31/1.33 → 지붕 0.21 관통)
+  heli:    { h:1.45, x:0,     y:0.72,  z:0.15,  tilt:0.02, hideRider:true }   // v57 — 헬기 동체(불투명 타원체)가 조종석을 완전히 덮어 아바타가 보이지 않음 → 탑승 숨김(스프라이트도 숨김 · 2.5D 폴백 노출 0)
 };
 (function bindGlobalAvatars(){
   try{ charG.userData.refs.body.visible = false; }catch(e){}   // 3D 박스 도보 캐릭터 숨김 (refs·포즈 구조 유지)
@@ -933,7 +933,7 @@ function syncVehicleVisual(){
   for(const k in VROOT){
     VROOT[k].visible = (k === id) && G.mode !== 'interior';
     const vr = VROOT[k].userData.refs;   // v38 — 탑승(주행) 중에만 탈것 위 고퀄 아바타 표시 (하차 시 도보 아바타로 이동)
-    const avShow = (G.mode === 'drive' && k === id);
+    const avShow = (G.mode === 'drive' && k === id && !(AV3_VEH[k] && AV3_VEH[k].hideRider));   // v57 — 헬기(동체 불투명)는 탑승 숨김
     if(vr && vr.avatarSprite) vr.avatarSprite.visible = avShow && !(vr.avatar3d && vr.avatar3d.ready);   // v41 — 3D 준비되면 2.5D 숨김
     if(vr && vr.avatar3d){ AV3.setVisible(vr.avatar3d, avShow); if(avShow) AV3.setMotion(vr.avatar3d, 'Sitting', { fade:0.18 }); }   // v43 — 탑승 중 Sitting 클립
   }
@@ -8418,7 +8418,7 @@ function updateFlight(dt, t){
   // 시각 반영
   for(const kk in VROOT) if(kk !== 'heli') VROOT[kk].visible = false;
   vg.visible = true;
-  if(refs.avatar3d){ AV3.setVisible(refs.avatar3d, true); AV3.setMotion(refs.avatar3d, 'Sitting', { fade:0.18 }); }   // v43 — 헬기 조종석 Sitting 클립
+  if(refs.avatar3d){ const heliHide = !!(AV3_VEH.heli && AV3_VEH.heli.hideRider); AV3.setVisible(refs.avatar3d, !heliHide); if(!heliHide) AV3.setMotion(refs.avatar3d, 'Sitting', { fade:0.18 }); }   // v43 — 헬기 조종석 Sitting 클립 · v57 탑승 숨김(동체 불투명)
   vg.position.set(G.pos.x, G.alt, G.pos.z);
   vg.rotation.y = G.pos.yaw;
   const lean = scooterSteerVisual * 0.26 * clamp(Math.abs(G.speed)/12, 0, 1);
