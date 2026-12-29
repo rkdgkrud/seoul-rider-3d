@@ -50,10 +50,10 @@ const D = SR.DATA = {
     {lv:4, name:'네온 하이퍼', max:29, price:900000, body:'#101a2e', accent:'#5ce1e6'}
   ],
   boxLevels:[
-    {lv:1, name:'기본 배달통', mul:1.0, price:0,     size:0.58, color:'#c9a227', boxBonus:0},
-    {lv:2, name:'대용량 배달통', mul:1.15, price:100000, size:0.7,  color:'#ff7b54', boxBonus:0},
-    {lv:3, name:'보온 배달통', mul:1.3,  price:300000, size:0.8,  color:'#4dd4ac', boxBonus:0.1},
-    {lv:4, name:'크리스마스 스페셜', mul:1.5, price:700000, size:0.9, color:'#ff4d8d', boxBonus:0.2}
+    {lv:1, name:'기본 배달통', mul:1.0, price:0,     size:0.58, color:'#c9a227', accent:'#7a5e12', boxBonus:0},
+    {lv:2, name:'대용량 배달통', mul:1.15, price:100000, size:0.7,  color:'#ff7b54', accent:'#8c3a1c', boxBonus:0},
+    {lv:3, name:'보온 배달통', mul:1.3,  price:300000, size:0.8,  color:'#4dd4ac', accent:'#1f6b57', boxBonus:0.1},
+    {lv:4, name:'크리스마스 스페셜', mul:1.5,  price:700000, size:0.9, color:'#ff4d8d', accent:'#8c1f4c', boxBonus:0.2}
   ],
 
   /* ---- 의류/헬멧 (백화점 2~5F) ---- */
