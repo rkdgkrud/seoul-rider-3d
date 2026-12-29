@@ -1180,9 +1180,11 @@ const D = SR.DATA = {
   }
 };
 
-/* ---- v31 P4 — 고퀄 2.5D 아바타 17종(여 9 · 남 8) · 꾸미기/옷장 · 💎 다이아 샵 ----
+/* ---- v31 P4 — 고퀄 2.5D 아바타 24종(여 13 · 남 11) · 꾸미기/옷장 · 💎 다이아 샵 ----
    manifest.json(work/avatar-assets · work/avatar-assets/male)의 id/이름/카테고리/가격/파일명 그대로 등록.
-   기본(base)은 0💎, 헤어 3+2종 각 30💎, 코디 5+5종 40~80💎. 파일은 assets/avatars/*.webp(합계 약 419KB). */
+   v63 — 신규 코디 7종(여 4 · 남 3, work/avatar-3d/new_concepts/out) 추가: 17종 → 24종.
+   기본(base)은 0💎, 헤어 3+2종 각 30💎, 코디 10+9종 40~90💎. 파일은 assets/avatars/*.webp.
+   성형 얼굴 초상화 6종(face_f1..f4 · face_m1..m2)은 dating.js FIT_FACES 에서 별도 관리. */
 D.avatarShop = {
   v: 1,
   currency: 'diamond',
@@ -1206,6 +1208,15 @@ D.avatarShop = {
       desc:'파스텔 핑크 크롭 후드 집업 + 화이트 플리츠 미니스커트 + 화이트 플랫폼 부츠' },
     { id:'female_outfit_winebar', g:'f', name:'와인바 스페셜 (버건디 슬립 원피스)', category:'outfit', price:80, slot:'outfit', file:'female_outfit_winebar.webp',
       desc:'시크한 버건디/블랙 슬림 미니 원피스 + 진주 이어링 + 버건디 클러치백 + 블랙 힐 앵클부츠 (와인바 소개팅 시그니처)' },
+    /* ---- v63 신규 여자 코디 4종 (540×720 WEBP · 기존 캔버스 좌표 동일) ---- */
+    { id:'female_outfit_red_dress', g:'f', name:'레드 새틴 드레스', category:'outfit', price:90, slot:'outfit', file:'female_outfit_red_dress.webp',
+      desc:'금발 웨이브 + 레드 새틴 카울넥 미니 드레스 + 블랙 롱부츠 + 골드 후프 이어링 + 레드립 (화려·글램)' },
+    { id:'female_outfit_rider_jacket', g:'f', name:'블랙 레더 라이더 자켓', category:'outfit', price:70, slot:'outfit', file:'female_outfit_rider_jacket.webp',
+      desc:'애쉬그레이 숏컷 + 블랙 레더 라이더 자켓 + 체크 미니스커트 + 워커 + 실버 체인 (걸크러시·시크)' },
+    { id:'female_outfit_denim_y2k', g:'f', name:'Y2K 데님 & 핑크 카고', category:'outfit', price:60, slot:'outfit', file:'female_outfit_denim_y2k.webp',
+      desc:'브라운 트윈테일 + 블랙 비니 + 빈티지 워싱 데님 크롭 자켓 + 핑크 카고 팬츠 (Y2K 스트리트)' },
+    { id:'female_outfit_suit_emerald', g:'f', name:'에메랄드 크롭 수트', category:'outfit', price:80, slot:'outfit', file:'female_outfit_suit_emerald.webp',
+      desc:'슬릭 번 + 에메랄드 크롭 수트 + 화이트 이너 + 블랙 힐 (올드머니·럭셔리)' },
     { id:'female_hair_straight', g:'f', name:'긴 생머리 (스트레이트)', category:'hair', price:30, slot:'hair', file:'female_hair_straight.webp',
       desc:'긴 생머리 흑갈색 스트레이트 + 시스루 앞머리' },
     { id:'female_hair_bun', g:'f', name:'하이 번 (똥머리)', category:'hair', price:30, slot:'hair', file:'female_hair_bun.webp',
@@ -1225,6 +1236,13 @@ D.avatarShop = {
       desc:'라이트그레이 오버핏 후드 집업 + 블랙 이너 티 + 다크 차콜 와이드 카고 팬츠 + 화이트 청키 스니커즈' },
     { id:'male_outfit_winebar_shirt', g:'m', name:'와인바 셔츠·타이 (소개팅 시그니처)', category:'outfit', price:80, slot:'outfit', file:'male_outfit_winebar_shirt.webp',
       desc:'화이트 드레스 셔츠 + 블랙 슬림 넥타이 + 블랙 와이드 슬랙스 + 블랙 레더 더비 슈즈 (와인바 소개팅 시그니처)' },
+    /* ---- v63 신규 남자 코디 3종 (276×720 WEBP · 기존 캔버스 좌표 동일) ---- */
+    { id:'male_outfit_navy_suit', g:'m', name:'네이비 더블수트', category:'outfit', price:90, slot:'outfit', file:'male_outfit_navy_suit.webp',
+      desc:'올림머리 + 네이비 더블 브레스트 수트 + 버건디 포켓치프 + 브라운 구두 (성숙·럭셔리)' },
+    { id:'male_outfit_varsity', g:'m', name:'레드 바시티 자켓', category:'outfit', price:60, slot:'outfit', file:'male_outfit_varsity.webp',
+      desc:'밝은 애쉬 헤어 + 레드·화이트 바시티 자켓 + 아이스 데님 + 레드 스니커즈 (청춘·스포티)' },
+    { id:'male_outfit_beige_coat', g:'m', name:'베이지 캐시미어 롱코트', category:'outfit', price:80, slot:'outfit', file:'male_outfit_beige_coat.webp',
+      desc:'브라운 댄디 헤어 + 베이지 롱 캐시미어 코트 + 블랙 터틀넥 + 블랙 슬랙스 + 첼시부츠 (따뜻·남친룩)' },
     { id:'male_hair_dandy', g:'m', name:'댄디 덮머리 컷', category:'hair', price:30, slot:'hair', file:'male_hair_dandy.webp',
       desc:'깔끔한 덮머리 댄디 컷 (부드러운 눈매 분위기) · 기본 코디 포함' },
     { id:'male_hair_slick', g:'m', name:'리프/애즈펌 올림 흑발', category:'hair', price:30, slot:'hair', file:'male_hair_slick.webp',

@@ -2311,7 +2311,7 @@ body.dt-gemshop #toasts{z-index:82;}
 @keyframes dtLbShake{0%,100%{transform:translateX(0);}30%{transform:translateX(-3px);}70%{transform:translateX(3px);}}
 
 /* =====================================================================
-   👗 v31 P4 — 고퀄 2.5D 아바타 17종 · 꾸미기/옷장 + 💎 다이아 샵
+   👗 v31 P4 — 고퀄 2.5D 아바타 24종(v63 신규 코디 7종) · 성형 초상화 6종 · 꾸미기/옷장 + 💎 다이아 샵
    ===================================================================== */
 /* 로비·라운지 헤더에 44px 👗 꾸미기 버튼 (기존 ← 나가기·남n/3·💎 배지와 겹침 0) */
 .dt-lobby-head .dt-lobby-title{font-size:16px; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis;}
@@ -2541,6 +2541,9 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .fit-thumb{width:100%; height:66px; display:flex; align-items:center; justify-content:center; overflow:hidden; pointer-events:none;}
 .fit-thumb img{width:100%; height:100%; object-fit:contain; object-position:center; pointer-events:none;}
 .fit-faceth{background-size:300% auto; background-position:50% 2%; background-repeat:no-repeat; width:100%; height:66px;}
+/* v63 — 성형 초상화 카드(object-fit:cover + 상단 18% 크롭으로 얼굴이 큼직하게) */
+.fit-faceimgw{display:block;}
+.fit-thumb img.fit-faceimg{width:100%; height:100%; object-fit:cover; object-position:50% 18%; display:block; pointer-events:none; user-select:none; -webkit-user-drag:none;}
 .fit-bdg{position:absolute; left:0; right:0; bottom:0; height:18px; line-height:18px; font-size:8.5px; font-weight:800; text-align:center;
   color:rgba(255,255,255,.86); background:rgba(8,6,16,.74); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none;}
 .fit-bdg.gem{color:#ffe08a;}
@@ -2550,9 +2553,9 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .fit-ck{position:absolute; top:3px; right:3px; width:16px; height:16px; border-radius:50%; background:linear-gradient(135deg,#8f7bff,#5b8bff);
   color:#fff; font-size:10px; font-weight:900; display:none; align-items:center; justify-content:center; line-height:1; pointer-events:none;}
 .fit-card.on .fit-ck{display:flex;}
-.fit-row.big{gap:8px;}
-.fit-row.big .fit-card{width:76px; height:98px;}
-.fit-row.big .fit-thumb, .fit-row.big .fit-faceth{height:78px;}
+.fit-row.fit-big{gap:8px;}
+.fit-row.fit-big .fit-card{width:76px; height:98px;}
+.fit-row.fit-big .fit-thumb, .fit-row.fit-big .fit-faceth{height:78px;}
 .fit-empty{font-size:10px; color:rgba(230,230,255,.62); padding:8px 6px; text-align:center; line-height:1.4;}
 .fit-selbar{flex:0 0 auto; padding:4px 6px 6px; display:flex; flex-direction:column; gap:1px; min-height:34px; border-top:1px solid rgba(255,255,255,.08);}
 .fit-selbar b{font-size:11.5px; font-weight:800; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
