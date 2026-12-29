@@ -1098,6 +1098,7 @@ function toast(msg, kind, ms){
   el.className = 'toast' + (kind ? ' '+kind : '');
   el.innerHTML = msg;
   el.setAttribute('data-toast', '1'); el.setAttribute('role', 'status');
+  el.setAttribute('tabindex', '0');               // ♿ v71 토스트 포커스 가능 — Enter/Space/Escape 로 닫기
   /* ⏳ v70 토스트 개별 탭 닫기 — 토스트 본문을 탭하면 즉시 DOM 제거 (#toasts 밴드는 pointer-events:none 유지 · .toast 본문에만 auto) */
   let gone = false;
   const tapClose = (ev)=>{
@@ -1107,6 +1108,10 @@ function toast(msg, kind, ms){
     if(el.parentNode) el.parentNode.removeChild(el);
   };
   el.addEventListener('pointerdown', tapClose);   // pointerdown 한 번만 — 탭 후 뒤 토스트로 튀는 ghost click 방지
+  el.addEventListener('keydown', (ev)=>{          // ♿ v71 키보드 접근성 — 포커스된 토스트에서 Enter/Space/Escape 로 닫기
+    const k = ev && ev.key;
+    if(k === 'Enter' || k === ' ' || k === 'Spacebar' || k === 'Escape') tapClose(ev);
+  });
   box.appendChild(el);
   toastCap(box);
   el._to = setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 380); }, ms || 2300);
@@ -1126,6 +1131,7 @@ function openSheet(title, html, sheetId){
 }
 function closeSheet(){
   $('sheetWrap').classList.add('hidden');
+  try { closeJrHistSheet(); } catch(e){}   // ⏳ v71 바텀시트가 닫히면 전체 상환 내역 시트도 함께 닫힘
   if(document.body.classList.contains('dt-gemshop')) document.body.classList.remove('dt-gemshop');   // v61 — 소개팅 위에 띄운 메인 다이아 상점 레이어 해제
   if(G.sheetId === 'event') G.event = null;   // 🎭 v19 선택하지 않고 닫은 이벤트는 버린다
   G.sheetId = null;
@@ -1875,6 +1881,7 @@ function housingRefundAmount(homeId){             // 해지/매도 시 돌려받
   return rec.deposit || 0;
 }
 function housingRefund(homeId, silent){          // 계약 해지/매도 — 보증금 환급 · 자가 매도(시세 − 중개수수료 2% − 양도세 − 주담대 잔액)
+  JR_REFUND_LAST = null;   // ⏳ v71 마지막 즉시 반환 자동 상환 내역 초기화
   const rec = G.housing[homeId]; if(!rec) return 0;
   const hm = D.homes.find(x => x.id === homeId);
   let back = 0, quote = null, short = 0, exSplit = null, jlRepay = null;
@@ -1923,7 +1930,7 @@ function housingRefund(homeId, silent){          // 계약 해지/매도 — 보
       else toast('🏠 매도 완료 · <b>' + hm.name + '</b> · 정산 ' + U.won(back) + '<br><small>시세 ' + U.won(quote.value) + gTxt + ' · ' + taxTxt + ' · 중개수수료 2% ' + U.won(quote.fee) + (quote.loanRem > 0 ? ' · 주담대 상환 ' + U.won(quote.loanRem) : '') + '</small>', 'gold', 4400);
     } else if(exSplit){
       const P = D.jeonseGuard;
-      const jlTxt = (jlRepay && jlRepay.repaid > 0) ? ' · 🏦 전세자금대출 선순위 상환 ' + U.won(jlRepay.repaid) + (jlRepay.residualDebt > 0 ? ' · 🆘 잔여 원금 ' + U.won(jlRepay.residualDebt) + ' → 구상권 분할 상환' : (jlRepay.left > 0 ? ' · 남은 대출 ' + U.won(jlRepay.left) : ' 완납')) : '';
+      const jlTxt = ((jlRepay && jlRepay.repaid > 0) ? ' · 🏦 전세자금대출 선순위 상환 ' + U.won(jlRepay.repaid) + (jlRepay.residualDebt > 0 ? ' · 🆘 잔여 원금 ' + U.won(jlRepay.residualDebt) + ' → 구상권 분할 상환' : (jlRepay.left > 0 ? ' · 남은 대출 ' + U.won(jlRepay.left) : ' 완납')) : '') + jrRefundTxt(jlRepay);   // ⏳ v71 즉시 반환 잉여 → 기존 구상권 자동 상환 기록
       if(exSplit.pending > 0){                     // 역전세 + 보증보험 미가입 → 70% 즉시 / 30% 반환 대기 + 🧠 멘탈 −10
         const JGp = jeonseGuardOf();
         toast('⚠️ <b>역전세 전세 퇴거</b> · ' + hm.name + ' · 보증금 70% 즉시 반환 ' + U.won(exSplit.immediate) + ' + 30% ' + U.won(exSplit.pending) + ' 지연<br><small>현재 시세 ' + U.won(exSplit.market) + ' × ' + Math.round(P.riskFactor * 100) + '% = ' + U.won(exSplit.safeLine) + ' &lt; 보증금 ' + U.won(exSplit.deposit) + ' · 보증보험 미가입 · ⏳ 반환 대기 보증금 Day ' + JGp.pendingReturnDay + ' 자동 회수(이자 없음) · 🧠 멘탈 −' + P.pendingMentalPenalty + jlTxt + '</small>', 'warn', 5000);
@@ -1945,11 +1952,13 @@ function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전
   const toOwnQ = (prev && prev.stage === 'jeonse' && stage === 'own') ? jeonseLoanToOwnQuote(homeId) : null;   // 🏦 v37 잔여 전세자금대출 → 같은 집 매수 전환 견적(환급 → 선순위 상환 → 자기자본)
   let loan = cost.loan, due = cost.due;
   if(stage === 'own' && opt && opt.cash){ loan = 0; due = cost.price + cost.tax; }
-  const back = prev ? housingRefundAmount(homeId) : 0;   // 같은 집 갈아타기 → 이전 계약 환급분을 보탠다
+  const backPool = prev ? housingRefundAmount(homeId) : 0;   // 같은 집 갈아타기 → 이전 계약 환급분을 보탠다
+  const back = Math.max(0, backPool - (prev ? jeonseRecoveryRefundPreview(backPool, jeonseRecoveryRefundKey(G._jrSrc || 'exit', homeId)) : 0));   // ⏳ v71 즉시 반환 잉여 자동 상환 미리보기 반영(현금 부족으로 음수 현금 방지)
   const bq = prev ? null : jeonseMoveBrokerQuote(stage, cost.deposit);   // 🏠 v40 이사 후 첫 전월세 계약 중개보수(1회 · 보증금 0.4%/0.3% · 100원 반올림)
   const brokerFee = (bq && bq.fee > 0) ? bq.fee : 0;
   if(G.cash + back < due + brokerFee){ toast('💸 현금이 부족해요 · ' + U.won(due + brokerFee - G.cash - back) + ' 부족' + (brokerFee > 0 ? ' (보증금 ' + U.won(due) + ' + 🏷️ 중개보수 ' + U.won(brokerFee) + ')' : ''), 'warn', 2800); SR.Audio.sfx('err'); return false; }
-  if(prev) housingRefund(homeId, true);                  // 이전 계약 먼저 정리
+  let jrfPrev = null;
+  if(prev){ JR_REFUND_LAST = null; housingRefund(homeId, true); jrfPrev = JR_REFUND_LAST; }   // 이전 계약 먼저 정리 (⏳ v71 즉시 반환 자동 상환 내역 캡처)
   G.cash -= due;
   if(brokerFee > 0){                                     // 🏠 중개보수 — 새 계약 때 1회 · 이미 현금 차감 → 가계부 선불(이중 차감 0)
     G.cash -= brokerFee;
@@ -1979,6 +1988,7 @@ function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전
       const LT = G.ledger.today;
       (LT.jlToOwn = LT.jlToOwn || []).push({homeId:homeId, name:toOwnQ.name, deposit:toOwnQ.deposit, immediate:toOwnQ.immediate, pending:toOwnQ.pending,
         repaid:toOwnQ.repaid, equity:toOwnQ.equity, loanLeft:toOwnQ.loanLeft, price:cost.price, mortgage:loan, tax:cost.tax, due:due,
+        jrRepaid:(jrfPrev ? jrfPrev.jrRepaid : 0), jrCleared:!!(jrfPrev && jrfPrev.jrCleared), jrCredit:(jrfPrev ? jrfPrev.jrCredit : 0), jrLeft:(jrfPrev ? jrfPrev.jrLeft : (toOwnQ ? toOwnQ.jrRepayPreview : 0)),
         monthly:(mq ? mq.sch.monthly : 0), months:(mq ? mq.months : 0), apr:(mq ? mq.apr : 0), cashAfter:Math.round(G.cash), day:G.day});
     }
   }
@@ -1986,9 +1996,9 @@ function housingMoveIn(homeId, stage, opt){      // opt.cash=true → 자가 전
   SR.Audio.sfx('cash'); SR.Audio.sfx('buy'); haptic(25);
   const nm = {monthly:'월세', jeonse:'전세', own:'자가'}[stage];
   if(toOwnQ){
-    toast('🏠 <b>' + hm.name + '</b> 전세 → 자가 매수 전환 완료!<br><small>보증금 ' + U.won(toOwnQ.deposit) + (toOwnQ.pending > 0 ? ' 중 ⏳ ' + U.won(toOwnQ.pending) + ' 반환 대기 · 즉시 ' + U.won(toOwnQ.immediate) : ' 환급') + ' → 🏦 전세자금대출 선순위 상환 ' + U.won(toOwnQ.repaid) + (toOwnQ.loanLeft > 0 ? ' (남은 대출 ' + U.won(toOwnQ.loanLeft) + ')' : (toOwnQ.repaid > 0 ? ' 완납' : '')) + ' → 자기자본 ' + U.won(toOwnQ.equity) + ' 보탬 · 매매가 ' + U.won(cost.price) + ' − 주담대 60% ' + U.won(loan) + ' + 취득세 ' + U.won(cost.tax) + ' = 필요 자기자본 ' + U.won(due) + ' · 잔여 현금 ' + U.won(G.cash) + (mq ? ' · 월 원리금 ' + U.won(mq.sch.monthly) + ' × ' + mq.months + '회 (연 ' + (mq.apr * 100).toFixed(1) + '%)' : '') + '</small>', 'gold', 5600);
+    toast('🏠 <b>' + hm.name + '</b> 전세 → 자가 매수 전환 완료!<br><small>보증금 ' + U.won(toOwnQ.deposit) + (toOwnQ.pending > 0 ? ' 중 ⏳ ' + U.won(toOwnQ.pending) + ' 반환 대기 · 즉시 ' + U.won(toOwnQ.immediate) : ' 환급') + ' → 🏦 전세자금대출 선순위 상환 ' + U.won(toOwnQ.repaid) + (toOwnQ.loanLeft > 0 ? ' (남은 대출 ' + U.won(toOwnQ.loanLeft) + ')' : (toOwnQ.repaid > 0 ? ' 완납' : '')) + jrRefundTxt(jrfPrev) + ' → 자기자본 ' + U.won(toOwnQ.equity) + ' 보탬 · 매매가 ' + U.won(cost.price) + ' − 주담대 60% ' + U.won(loan) + ' + 취득세 ' + U.won(cost.tax) + ' = 필요 자기자본 ' + U.won(due) + ' · 잔여 현금 ' + U.won(G.cash) + (mq ? ' · 월 원리금 ' + U.won(mq.sch.monthly) + ' × ' + mq.months + '회 (연 ' + (mq.apr * 100).toFixed(1) + '%)' : '') + '</small>', 'gold', 5600);
   } else {
-    toast('🏠 <b>' + hm.name + '</b> ' + nm + ' 계약 완료!' + (brokerFee > 0 ? ' <small>🏷️ 중개보수 ' + U.won(brokerFee) + ' (' + (bq.rate * 100).toFixed(1) + '% · 이사 후 첫 계약)</small>' : '') + (mq ? ' <small>대출 ' + U.won(loan) + ' · 월 원리금 ' + U.won(mq.sch.monthly) + ' × ' + mq.months + '회 · 연 ' + (mq.apr * 100).toFixed(1) + '% · 첫 납입일 Day ' + rec.mortgage.nextPayDay + '</small>' : ''), 'gold', 3800);
+    toast('🏠 <b>' + hm.name + '</b> ' + nm + ' 계약 완료!' + (brokerFee > 0 ? ' <small>🏷️ 중개보수 ' + U.won(brokerFee) + ' (' + (bq.rate * 100).toFixed(1) + '% · 이사 후 첫 계약)</small>' : '') + (mq ? ' <small>대출 ' + U.won(loan) + ' · 월 원리금 ' + U.won(mq.sch.monthly) + ' × ' + mq.months + '회 · 연 ' + (mq.apr * 100).toFixed(1) + '% · 첫 납입일 Day ' + rec.mortgage.nextPayDay + '</small>' : '') + (jrfPrev && jrfPrev.jrRepaid > 0 ? ' <small>' + jrRefundTxt(jrfPrev) + '</small>' : ''), 'gold', 3800);
   }
   setTimeout(() => { try { checkMilestones(); } catch(e){} }, 60);
   refreshHousingSheet();
@@ -3912,7 +3922,9 @@ function jeonseMoveQuote(pkgId){
   const deposit = Math.max(0, Math.round(rec.deposit || 0));
   const immediate = ex ? ex.immediate : deposit, pending = ex ? ex.pending : 0;
   const jlRepaid = jeonseLoanPayoffPreview(id, immediate);
-  const cashIn = Math.max(0, immediate - jlRepaid);
+  const cashPool = Math.max(0, immediate - jlRepaid);
+  const jrRepayPreview = jeonseRecoveryRefundPreview(cashPool, jeonseRecoveryRefundKey(G._jrSrc || 'exit', id));   // ⏳ v71 즉시 반환 잉여 → 기존 구상권 자동 상환 미리보기
+  const cashIn = Math.max(0, cashPool - jrRepayPreview);
   const available = Math.round(G.cash) + cashIn;
   const vanP = jeonseMovePkgById('van'), liteP = jeonseMovePkgById('lite');
   const want = (typeof pkgId === 'string' && pkgId !== 'downgrade') ? pkgId : (G.jgMovePkg || '');
@@ -3923,7 +3935,7 @@ function jeonseMoveQuote(pkgId){
   const anyAffordable = available >= jeonseMovePkgCost(liteP);
   const moveOutDay = Math.max(0, Math.round(JG.moveOutDay || 0));
   return {homeId:id, name:hm ? hm.name : id, ic:hm ? hm.ic : '🏠', deposit:deposit, immediate:immediate, pending:pending,
-    jlRepaid:jlRepaid, cashIn:cashIn, available:available, pkg:pkg, pkgCost:pkgCost, affordable:affordable, anyAffordable:anyAffordable,
+    jlRepaid:jlRepaid, cashPool:cashPool, jrRepayPreview:jrRepayPreview, cashIn:cashIn, available:available, pkg:pkg, pkgCost:pkgCost, affordable:affordable, anyAffordable:anyAffordable,
     short:Math.max(0, pkgCost - available), liteCost:jeonseMovePkgCost(liteP),
     moveOutDay:moveOutDay, moveDLeft:Math.max(0, moveOutDay - G.day), moveNoticeDay:Math.max(0, Math.round(JG.moveNoticeDay || 0)),
     brokerRate:jeonseMoveBrokerRate(deposit), brokerEst:jeonseMoveBrokerFee(deposit),
@@ -3947,7 +3959,9 @@ function jeonseMoveOut(pkgId, opts){
   const useDowngrade = (pkgId === 'downgrade') || !q.affordable || (G.cash + q.cashIn < wantCost);
   // 1) 보증금 반환 정산 — v34 역전세 70/30·pending · v35 전세대출 선순위 상환 · v39 지연이자 정합 그대로
   const mcBefore = (G.ledger && G.ledger.today && Array.isArray(G.ledger.today.mcDispute)) ? G.ledger.today.mcDispute.length : 0;
+    JR_REFUND_LAST = null;
     const back = housingRefund(id, true);
+    const jrf = JR_REFUND_LAST;   // ⏳ v71 즉시 반환 잉여 → 기존 구상권 자동 상환 내역
     // 🆘 v55 잔여 원금 → 기한이익상실 대위변제/구상권 이관 (전세대출 잔액 0으로 정리 → 중복 차감 0 · 순자산 항등식 유지)
     const jrNow = (G.jeonseRecovery && G.jeonseRecovery.residualDebt > 0 && G.jeonseRecovery.startedDay === G.day) ? G.jeonseRecovery : null;
   const mcPen = (G.ledger && G.ledger.today && Array.isArray(G.ledger.today.mcDispute) && G.ledger.today.mcDispute.length > mcBefore) ? G.ledger.today.mcDispute[G.ledger.today.mcDispute.length - 1] : null;   // 📋 v45 대항력 미확보 페널티(있으면 토스트·가계부에 표시)
@@ -3980,6 +3994,7 @@ function jeonseMoveOut(pkgId, opts){
     cost:cost, downgraded:downgraded, downgradeTo:(downgraded ? dg.to : ''), downgradeLabel:(downgraded ? dg.label : ''), downgradeDue:(downgraded ? dgDue : 0),
     downgradeRent:(downgraded ? dg.rent : 0), downgradeMgmt:(downgraded ? dg.mgmt : 0),
     deposit:q.deposit, immediate:q.immediate, pending:q.pending, jlRepaid:q.jlRepaid, cashBack:back, cashAfter:Math.round(G.cash),
+    jrRepaid:(jrf ? jrf.jrRepaid : 0), jrCleared:!!(jrf && jrf.jrCleared), jrCredit:(jrf ? jrf.jrCredit : 0), jrLeft:(jrf ? jrf.jrLeft : 0),
     residualDebt:(jrNow ? Math.round(jrNow.residualDebt) : 0), jrMonthly:(jrNow ? Math.round(jrNow.monthly) : 0), jrTerm:(jrNow ? Math.floor(jrNow.termMonths) : 0),
     mental:mentalPen, joke:joke, checklistPenalty:(mcPen ? {extraDays:mcPen.extraDays, mental:mcPen.mental, kind:mcPen.kind} : null)};
   if(G.ledger && G.ledger.today){
@@ -3990,7 +4005,7 @@ function jeonseMoveOut(pkgId, opts){
   // 3) 토스트
   if(G.started){
     const base = '보증금 ' + U.won(q.deposit) + ' → 즉시 반환 ' + U.won(q.immediate) + (q.pending > 0 ? ' (⏳ 30% ' + U.won(q.pending) + ' 반환 대기)' : '')
-      + (q.jlRepaid > 0 ? ' · 🏦 전세자금대출 선순위 상환 ' + U.won(q.jlRepaid) : '') + ' · 현금 입금 ' + U.won(q.cashIn)
+      + (q.jlRepaid > 0 ? ' · 🏦 전세자금대출 선순위 상환 ' + U.won(q.jlRepaid) : '') + jrRefundTxt(jrf) + ' · 현금 입금 ' + U.won(q.cashIn)
       + (jrNow ? ' · 🆘 잔여 원금 ' + U.won(jrNow.residualDebt) + ' → 기한이익상실 대위변제·구상권 분할 상환(월 ' + U.won(jrNow.monthly) + ' · ' + jrNow.termMonths + '개월)' : '');
     if(!downgraded){
       toast('🏠 <b>이사 완료</b> · ' + mvRec.name + ' · ' + pkg.ic + ' ' + pkg.name + ' ' + U.won(cost) + '<br><small>' + base + ' → 이사 비용 ' + U.won(cost) + ' 차감 · 잔여 현금 ' + U.won(G.cash) + ' · 🧠 멘탈 −' + mentalPen + ' · ' + joke + (mcPen ? ' · 📋 대항력 미확보 페널티: 반환 대기 +' + mcPen.extraDays + '일 · 🧠 멘탈 −' + mcPen.mental : '') + ' · 한빛부동산에서 새 집 계약하기</small>', 'gold', 5600);
@@ -5056,7 +5071,9 @@ function jeonseLoanToOwnQuote(homeId){
   const loanBal = Math.max(0, Math.round((JL && ((JL.principal || 0) + (JL.unpaidInterest || 0))) || 0));   // 🏦 v46 연체 이자 포함
   const loanLink = (loanBal > 0 && (!JL.homeId || JL.homeId === homeId));
   const repaid = loanLink ? Math.min(loanBal, immediate) : 0;
-  const equity = Math.max(0, immediate - repaid);
+  const cashPool = Math.max(0, immediate - repaid);
+  const jrRepayPreview = jeonseRecoveryRefundPreview(cashPool, jeonseRecoveryRefundKey(G._jrSrc || 'exit', homeId));   // ⏳ v71 즉시 반환 잉여 → 기존 구상권 자동 상환 미리보기
+  const equity = Math.max(0, cashPool - jrRepayPreview);
   const loanLeft = loanLink ? loanBal - repaid : loanBal;
   const price = cost.price, mortgage = cost.loan, tax = cost.tax, due = cost.due;
   const cashNeed = Math.max(0, due - equity);
@@ -5064,11 +5081,12 @@ function jeonseLoanToOwnQuote(homeId){
   const apr = loanRateNow(), months = mortgageTerm();
   const sch = mortgage > 0 ? mortgageSchedule(mortgage, apr, months) : null;
   return {homeId:homeId, name:hm.name, ic:hm.ic, price:price, mortgage:mortgage, tax:tax, due:due,
-    deposit:deposit, immediate:immediate, pending:pending, repaid:repaid, equity:equity, loanLeft:loanLeft,
+    deposit:deposit, immediate:immediate, pending:pending, repaid:repaid, cashPool:cashPool, jrRepayPreview:jrRepayPreview, equity:equity, loanLeft:loanLeft,
     risk:!!(ex && ex.risk), covered:!!(ex && ex.covered), cashNeed:cashNeed, canBuy:canBuy, cash:Math.round(G.cash),
     monthly:(sch ? sch.monthly : 0), months:months, apr:apr, totalInterest:(sch ? sch.totalInterest : 0)};
 }
 function jeonseLoanToOwn(homeId){
+  JR_REFUND_LAST = null;
   const q = jeonseLoanToOwnQuote(homeId);
   if(!q){ toast('🏠 전세 거주 중인 집만 자가로 매수 전환할 수 있어요', 'warn', 2400); SR.Audio.sfx('err'); return 0; }
   if(!q.canBuy){
@@ -5237,11 +5255,26 @@ function jeonseLoanPayoffPreview(homeId, amount){  // 퇴거 시 선순위 상�
   if(JL.homeId && JL.homeId !== homeId) return 0;
   return Math.min(bal + unpaid, Math.max(0, Math.round(Number(amount) || 0)));
 }
+let JR_REFUND_LAST = null;   // ⏳ v71 마지막 즉시 반환 자동 상환 내역 (퇴거·이사 기록용 · 저장 안 함)
 function jeonseLoanRepayAtExit(homeId, immediate, src){   // 🏠 퇴거/해지 정산 — 즉시 반환액에서 대출 잔액(＋v46 연체 이자) 선순위 자동 상환 → 남은 차액만 현금 입금
   const bal = Math.max(0, Math.round((G.jeonseLoan && G.jeonseLoan.principal) || 0));
   const unpaid = Math.max(0, Math.round((G.jeonseLoan && G.jeonseLoan.unpaidInterest) || 0));
   const amt = Math.max(0, Math.round(Number(immediate) || 0));
-  if(!G.jeonseLoan || !(bal + unpaid > 0) || (G.jeonseLoan.homeId && G.jeonseLoan.homeId !== homeId)) return {repaid:0, cashBack:amt, left:bal};
+  const key = jeonseRecoveryRefundKey(src, homeId);
+  JR_REFUND_LAST = null;
+  const applyJr = (pool)=>{   // ⏳ v71 즉시 반환 보증금 잉여 → 기존 구상권 자동 상환(토글 ON · 1회 멱등 · 남은 금액만 현금)
+    const jr = jeonseRecoveryOnRecovery(pool, {key:key, clearedType:'refund'});
+    if(jr.applied > 0){
+      JR_REFUND_LAST = {homeId:homeId || '', src:src || 'exit', key:key, day:G.day, jrRepaid:jr.applied, jrCleared:jr.cleared, jrCredit:jr.credit, jrLeft:jr.left};
+      if(G.ledger && G.ledger.today){ const LT = G.ledger.today; LT.jrRefundPay = Math.round((LT.jrRefundPay || 0) + jr.applied); LT.jrRefundCount = Math.floor((LT.jrRefundCount || 0) + 1); if(jr.cleared) LT.jrRefundCleared = Math.floor((LT.jrRefundCleared || 0) + 1); if(jr.credit > 0) LT.jrRefundCredit = Math.round((LT.jrRefundCredit || 0) + jr.credit); }
+    }
+    return {jrRepaid:jr.applied, jrCleared:jr.cleared, jrCredit:jr.credit, jrLeft:jr.left, jrSkipped:jr.skipped, cashOut:Math.max(0, pool - jr.applied)};
+  };
+  if(!G.jeonseLoan || !(bal + unpaid > 0) || (G.jeonseLoan.homeId && G.jeonseLoan.homeId !== homeId)){
+    const jr0 = applyJr(amt);        // 🏦 대출 lien 없음 — 즉시 반환액 전체가 잉여 (기존 구상권만 안전 상환 · 새 구상권 0)
+    return {repaid:0, cashBack:jr0.cashOut, cashBackBeforeJr:amt, left:bal, residualDebt:0, movedToRecovery:false, unpaidPaid:0, unpaidLeft:unpaid,
+      jrRepaid:jr0.jrRepaid, jrCleared:jr0.jrCleared, jrCredit:jr0.jrCredit, jrLeft:jr0.jrLeft, jrKey:key};
+  }
   const JL = G.jeonseLoan;
   const repaid = Math.min(bal + unpaid, amt), cashBack = amt - repaid;
   const payUnpaid = Math.min(unpaid, repaid);                        // 🏦 v46 연체 이자 먼저 → 나머지 원금 상환
@@ -5260,10 +5293,14 @@ function jeonseLoanRepayAtExit(homeId, immediate, src){   // 🏠 퇴거/해지 
     jeonseLoanClear(JL);
     const hm = homeId ? D.homes.find(x => x.id === homeId) : null;
     const rec = jeonseRecoveryStart(residual, {source: src || 'exit', homeId: homeId || '', homeName: hm ? hm.name : ''});
-    return {repaid:repaid, cashBack:cashBack, left:0, residualDebt:residual, movedToRecovery:true, recovery:rec, unpaidPaid:payUnpaid, unpaidLeft:0};
+    // ⏳ v71 새 구상권을 발생시키는 거래 자체에서는 자동 상환 미실행 (cashBack 0 · 자기 이중 차감 0 · 기존 구상권도 건드리지 않음)
+    return {repaid:repaid, cashBack:cashBack, cashBackBeforeJr:cashBack, left:0, residualDebt:residual, movedToRecovery:true, recovery:rec, unpaidPaid:payUnpaid, unpaidLeft:0,
+      jrRepaid:0, jrCleared:false, jrCredit:0, jrLeft:(rec ? Math.round(rec.residualDebt || 0) : residual), jrKey:key};
   }
   if(left <= 0 && unpaidLeft <= 0){ jeonseLoanClear(JL); }
-  return {repaid:repaid, cashBack:cashBack, left:left, residualDebt:0, movedToRecovery:false, unpaidPaid:payUnpaid, unpaidLeft:unpaidLeft};
+  const jr = applyJr(cashBack);     // ⏳ v71 대출 전액 상환 후 남은 즉시 반환 보증금 잉여에서 기존 구상권 자동 상환 (새 구상권 생성 거래는 위에서 cashBack 0 → 여기 도달 안 함)
+  return {repaid:repaid, cashBack:jr.cashOut, cashBackBeforeJr:cashBack, left:left, residualDebt:0, movedToRecovery:false, unpaidPaid:payUnpaid, unpaidLeft:unpaidLeft,
+    jrRepaid:jr.jrRepaid, jrCleared:jr.jrCleared, jrCredit:jr.jrCredit, jrLeft:jr.jrLeft, jrKey:key};
 }
 /* ============ 🏦 v36 월세 전환 (전세 → 월세 다운그레이드) ============
    같은 집 전세 계약을 월세로: 월세 단계가 있는 집(원룸·오피스텔)은 그 월세 조건 그대로, 없는 집(반포·트리마제)은 보증금 convKeepRate(20%)만 남기고 전환 차액을 전월세전환율 연 5%로 월세 산정.
@@ -5297,14 +5334,17 @@ function jeonseLoanConvertQuote(homeId){
   const loanBal = Math.max(0, Math.round((G.jeonseLoan && ((G.jeonseLoan.principal || 0) + (G.jeonseLoan.unpaidInterest || 0))) || 0));   // 🏦 v46 연체 이자 포함
   const loanLink = (loanBal > 0 && (!G.jeonseLoan.homeId || G.jeonseLoan.homeId === homeId));
   const repaid = loanLink ? Math.min(loanBal, immediate) : 0;
-  const cashBack = Math.max(0, immediate - repaid);
+  const cashPool = Math.max(0, immediate - repaid);
+  const jrRepayPreview = jeonseRecoveryRefundPreview(cashPool, jeonseRecoveryRefundKey('convert', homeId));   // ⏳ v71 즉시 반환 잉여 → 기존 구상권 자동 상환 미리보기
+  const cashBack = Math.max(0, cashPool - jrRepayPreview);
   const loanLeft = loanLink ? loanBal - repaid : loanBal;
   return {homeId:homeId, name:hm.name, ic:hm.ic, mode:mode, deposit:deposit, newDeposit:newDeposit, rent:rent, mgmt:mgmt,
-    returned:returned, immediate:immediate, pending:pending, repaid:repaid, cashBack:cashBack, loanLeft:loanLeft,
+    returned:returned, immediate:immediate, pending:pending, repaid:repaid, cashPool:cashPool, jrRepayPreview:jrRepayPreview, cashBack:cashBack, loanLeft:loanLeft,
     risk:risk, covered:covered, daily:r100((rent + mgmt) / 30), mentalPenalty:(pending > 0 ? P.pendingMentalPenalty : 0),
     canConvert: returned > 0};
 }
 function jeonseLoanConvertToMonthly(homeId){
+  JR_REFUND_LAST = null;
   const q = jeonseLoanConvertQuote(homeId);
   if(!q){ toast('🏠 전세 계약 중인 집만 월세로 전환할 수 있어요', 'warn', 2400); SR.Audio.sfx('err'); return 0; }
   if(!q.canConvert){ toast('🏠 전환할 보증금 차액이 없어요', 'warn', 2200); return 0; }
@@ -5332,13 +5372,14 @@ function jeonseLoanConvertToMonthly(homeId){
   if(G.ledger && G.ledger.today){
     const LH = G.ledger.today;
     (LH.jlConv = LH.jlConv || []).push({homeId:homeId, name:q.name, deposit:q.deposit, newDeposit:q.newDeposit, returned:q.returned, immediate:q.immediate,
-      pending:q.pending, repaid:jlRepay.repaid, cashBack:jlRepay.cashBack, loanLeft:jlRepay.left, residualDebt:(jlRepay.residualDebt || 0), rent:q.rent, mgmt:q.mgmt, daily:q.daily, day:G.day, mode:q.mode});
+      pending:q.pending, repaid:jlRepay.repaid, cashBack:jlRepay.cashBack, loanLeft:jlRepay.left, residualDebt:(jlRepay.residualDebt || 0),
+      jrRepaid:(jlRepay.jrRepaid || 0), jrCleared:!!jlRepay.jrCleared, jrCredit:(jlRepay.jrCredit || 0), jrLeft:(jlRepay.jrLeft || 0), rent:q.rent, mgmt:q.mgmt, daily:q.daily, day:G.day, mode:q.mode});
   }
   const pendTxt = q.pending > 0 ? ' · ⏳ 30% ' + U.won(q.pending) + ' 반환 대기(Day ' + jeonseGuardOf().pendingReturnDay + ') · 🧠 멘탈 −' + (q.mentalPenalty + (mcPen ? mcPen.mental : 0)) + (mcPen ? ' · 📋 대항력 미확보 +' + mcPen.extraDays + '일' : '') : '';
   const jrRec = jlRepay.movedToRecovery ? (G.jeonseRecovery || null) : null;
   const repTxt = jlRepay.repaid > 0 ? ' · 🏦 대출 선순위 상환 ' + U.won(jlRepay.repaid) + (jlRepay.residualDebt > 0 ? ' (전액 상환 후 잔여 ' + U.won(jlRepay.residualDebt) + ')' : ' 완납') : '';
-  const jrTxt = (jrRec && jrRec.residualDebt > 0) ? ' · 🆘 <b>잔여 원금 ' + U.won(jrRec.residualDebt) + ' → 기한이익상실 대위변제·구상권 분할 상환 시작</b> (월 ' + U.won(jrRec.monthly) + ' · ' + jrRec.termMonths + '개월 원리금 균등 · 6/12/24 선택 가능)' : '';
-  toast('🔄 <b>전세 → 월세 전환 완료</b> · ' + q.name + '<br><small>보증금 ' + U.won(q.deposit) + ' → ' + U.won(q.newDeposit) + ' · 반환 ' + U.won(q.returned) + (q.pending > 0 ? ' (즉시 ' + U.won(q.immediate) + ')' : '') + ' → 현금 입금 ' + U.won(jlRepay.cashBack) + repTxt + pendTxt + ' · 월세 ' + U.won(q.rent) + ' + 관리비 ' + U.won(q.mgmt) + ' (일 ' + U.won(q.daily) + ')' + jrTxt + '</small>', q.pending > 0 ? 'warn' : 'gold', jrRec ? 6000 : 5000);
+  const jrTxt = ((jrRec && jrRec.residualDebt > 0) ? ' · 🆘 <b>잔여 원금 ' + U.won(jrRec.residualDebt) + ' → 기한이익상실 대위변제·구상권 분할 상환 시작</b> (월 ' + U.won(jrRec.monthly) + ' · ' + jrRec.termMonths + '개월 원리금 균등 · 6/12/24 선택 가능)' : '') + jrRefundTxt(jlRepay);
+  toast('🔄 <b>전세 → 월세 전환 완료</b> · ' + q.name + '<br><small>보증금 ' + U.won(q.deposit) + ' → ' + U.won(q.newDeposit) + ' · 반환 ' + U.won(q.returned) + (q.pending > 0 ? ' (즉시 ' + U.won(q.immediate) + ')' : '') + ' → 현금 입금 ' + U.won(jlRepay.cashBack) + repTxt + pendTxt + ' · 월세 ' + U.won(q.rent) + ' + 관리비 ' + U.won(q.mgmt) + ' (일 ' + U.won(q.daily) + ')' + jrTxt + '</small>', q.pending > 0 ? 'warn' : 'gold', (jrRec || jlRepay.jrRepaid > 0) ? 6000 : 5000);
   SR.Audio.sfx('cash'); haptic(20);
   saveProfile(); updateHUD(); refreshSavingsSheet(); refreshHousingSheet();
   if(G.sheetId === 'ledger') openLedger();
@@ -5653,6 +5694,125 @@ function jeonseRecoveryLog(entry){
   if(R.history.length > 20) R.history = R.history.slice(-20);
   return rec;
 }
+/* ⏳ v71 구상권 전체 상환 내역 시트(최대 20건 · 요약 · 경로별 집계 · 텍스트 복사) */
+function jeonseRecoveryHistAll(){
+  const R = jeonseRecoveryOf();
+  const src = Array.isArray(R.history) ? R.history.slice(-20) : [];
+  return src.slice().reverse().map(e => {
+    const kd = (e && (e.kind === 'auto' || e.kind === 'recovery')) ? e.kind : 'manual';
+    return {day:Math.max(0, Math.round((e && e.day) || 0)), amt:Math.max(0, Math.round((e && e.amt) || 0)), kind:kd, left:Math.max(0, Math.round((e && e.left) || 0)), key:(e && e.key) ? String(e.key) : ''};
+  });
+}
+function jeonseRecoveryHistSummary(){
+  const list = jeonseRecoveryHistAll();
+  const kinds = {manual:{n:0, sum:0}, auto:{n:0, sum:0}, recovery:{n:0, sum:0}};
+  let total = 0;
+  for(const e of list){ total += e.amt; kinds[e.kind].n++; kinds[e.kind].sum += e.amt; }
+  return {list:list, count:list.length, total:total, kinds:kinds};
+}
+function jeonseRecoveryHistText(){
+  const s = jeonseRecoveryHistSummary(), won = U.won;
+  const out = ['🧾 구상권 상환 내역 · 총 ' + s.count + '건 · 합계 ' + won(s.total)];
+  out.push('수동 ' + s.kinds.manual.n + '건 ' + won(s.kinds.manual.sum) + ' · 자동 ' + s.kinds.auto.n + '건 ' + won(s.kinds.auto.sum) + ' · 회수금 ' + s.kinds.recovery.n + '건 ' + won(s.kinds.recovery.sum));
+  out.push('────────────');
+  for(const e of s.list){ out.push('Day ' + e.day + ' · −' + won(e.amt) + ' · ' + (JR_KIND_LABEL[e.kind] || '수동') + ' · ' + (e.left > 0 ? '잔액 ' + won(e.left) : '완납')); }
+  return out.join('\n');
+}
+function jeonseRecoveryHistSheetHtml(){
+  const s = jeonseRecoveryHistSummary(), won = U.won;
+  const kt = (k) => '<span class="jr-hs-kindtag" data-kind="' + k + '">' + (JR_KIND_LABEL[k] || '수동') + ' <b>' + s.kinds[k].n + '건</b> <em>' + won(s.kinds[k].sum) + '</em></span>';
+  let h = '<div class="jr-hs-card jr-hs-sum" data-jr-hs-count="' + s.count + '" data-jr-hs-total="' + s.total + '">'
+    + '<div class="jr-hs-kv"><span>총 상환 건수</span><b class="jr-hs-count">' + s.count + '건</b></div>'
+    + '<div class="jr-hs-kv"><span>총 상환 원금 합계</span><b class="jr-hs-total">' + won(s.total) + '</b></div>'
+    + '<div class="jr-hs-kinds">' + kt('manual') + kt('auto') + kt('recovery') + '</div>'
+    + '<div class="jr-hs-note">최신순 최대 20건 · 수동(조기 상환) / 자동(30일 출금) / 회수금(보증금 반환·회수 자동 상환)</div>'
+    + '</div>';
+  if(!s.count) return h + '<div class="jr-hs-empty">아직 상환 내역이 없어요</div>';
+  h += '<div class="jr-hs-list" data-jr-hs-list="' + s.count + '">';
+  for(const e of s.list){
+    h += '<div class="jr-hs-item" data-kind="' + e.kind + '"><span class="jr-hs-day">Day ' + e.day + '</span>'
+      + '<b class="jr-hs-amt">−' + won(e.amt) + '</b>'
+      + '<em class="jr-hs-kind">' + (JR_KIND_LABEL[e.kind] || '수동') + '</em>'
+      + '<span class="jr-hs-left' + (e.left <= 0 ? ' done' : '') + '">' + (e.left > 0 ? '잔액 ' + won(e.left) : '완납') + '</span></div>';
+  }
+  h += '</div>';
+  h += '<button class="jr-hs-copy" type="button" data-jr-hist-copy="1">📋 텍스트 복사 <small>영수증 형식으로 복사</small></button>';
+  return h;
+}
+function jeonseRecoveryCopyHist(){
+  const s = jeonseRecoveryHistSummary(), text = jeonseRecoveryHistText(), won = U.won;
+  const doneTxt = '📋 <b>상환 내역 복사 완료</b> · ' + s.count + '건 · 합계 ' + won(s.total) + ' · 영수증 형식';
+  const failTxt = '📋 <b>텍스트 복사 실패</b> — 클립보드 권한이 없어요<br><small>총 ' + s.count + '건 · 합계 ' + won(s.total) + ' · 화면의 내역을 길게 눌러 직접 복사해 주세요</small>';
+  const fallback = ()=>{
+    let ok = false;
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '1');
+      ta.style.cssText = 'position:fixed; left:-9999px; top:0; width:1px; height:1px; opacity:0;';
+      document.body.appendChild(ta);
+      try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch(e){}
+      ok = !!(document.execCommand && document.execCommand('copy'));
+      if(ta.parentNode) ta.parentNode.removeChild(ta);
+    }catch(e){ ok = false; }
+    if(ok){ toast(doneTxt, 'good', 2600); return true; }
+    toast(failTxt, 'warn', 3400);
+    return false;
+  };
+  try{
+    if(navigator.clipboard && typeof navigator.clipboard.writeText === 'function'){
+      return navigator.clipboard.writeText(text).then(()=>{ toast(doneTxt, 'good', 2600); return true; }, ()=>fallback());
+    }
+  }catch(e){}
+  try{ return Promise.resolve(fallback()); }catch(e){ return Promise.resolve(false); }
+}
+function ensureJrHistSheet(){
+  let w = document.getElementById('jrHistWrap');
+  if(w) return w;
+  w = document.createElement('div');
+  w.id = 'jrHistWrap';
+  w.className = 'jr-hist-wrap hidden';
+  w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'jrHistTitle');
+  w.innerHTML = '<div id="jrHistBg" class="jr-hist-bg"></div>'
+    + '<section class="jr-hist-sheet" aria-label="구상권 전체 상환 내역">'
+    + '<header class="jr-hist-head"><h3 id="jrHistTitle">📋 구상권 전체 상환 내역</h3><button id="jrHistClose" class="xbtn" type="button" aria-label="구상권 전체 상환 내역 닫기" data-jr-hist-close="1">✕</button></header>'
+    + '<div id="jrHistBody" class="jr-hist-body"></div></section>';
+  document.body.appendChild(w);
+  w.addEventListener('click', (ev)=>{
+    const t = ev.target;
+    if(t && t.id === 'jrHistBg'){ closeJrHistSheet(); return; }
+    const cl = t && t.closest ? t.closest('[data-jr-hist-close]') : null; if(cl){ closeJrHistSheet(); return; }
+    const cp = t && t.closest ? t.closest('[data-jr-hist-copy]') : null; if(cp){ jeonseRecoveryCopyHist(); return; }
+  });
+  return w;
+}
+function openJrHistSheet(){
+  const w = ensureJrHistSheet();
+  const body = document.getElementById('jrHistBody');
+  if(body){ body.innerHTML = jeonseRecoveryHistSheetHtml(); body.scrollTop = 0; }
+  w.classList.remove('hidden');
+  document.body.classList.add('jr-hist-open');
+  try { SR.Audio.sfx('tap'); } catch(e){}
+}
+function closeJrHistSheet(){
+  const w = document.getElementById('jrHistWrap');
+  if(w) w.classList.add('hidden');
+  document.body.classList.remove('jr-hist-open');
+}
+/* ⏳ v71 즉시 반환 보증금(퇴거·월세 전환·단계 이동) 잉여 → 기존 구상권 자동 상환 (1회 멱등 키 · 미리보기) */
+function jeonseRecoveryRefundKey(src, homeId){ return (src || 'exit') + ':' + (homeId || '') + ':' + Math.max(0, Math.round(G.day || 0)); }
+function jeonseRecoveryRefundPreview(pool, key){
+  const R = G.jeonseRecovery;
+  if(!R || R.autoRepay === false) return 0;
+  const debt = Math.max(0, Math.round(R.residualDebt || 0));
+  const want = Math.max(0, Math.round(Number(pool) || 0));
+  if(!(debt > 0) || !(want > 0)) return 0;
+  if(key && Array.isArray(R.history) && R.history.some(h => h && h.key === key)) return 0;
+  return Math.min(debt, want);
+}
+function jrRefundTxt(r){
+  if(!r || !(r.jrRepaid > 0)) return '';
+  return ' · 🆘 구상권 자동 상환 ' + U.won(r.jrRepaid) + (r.jrCleared ? ' (🎉 전액 완납' + ((r.jrCredit || 0) > 0 ? ' · 💳 신용 +' + r.jrCredit : '') + ')' : ' · 남은 잔여 원금 ' + U.won(r.jrLeft || 0));
+}
 /* ⏳ v70 회수 시 자동 상환 ON/OFF 토글 (44px↑ · sr3d.housing.recovery.autoRepay — 새 localStorage 키 0) */
 function jeonseRecoverySetAuto(on){
   const R = jeonseRecoveryOf();
@@ -5684,7 +5844,7 @@ function jeonseRecoveryOnRecovery(pool, meta){
   if(R.residualDebt <= 0){                                                 // 전액 완납 → 정상 종결 + 💳 신용 회복(상한 850 · 수동 전액 완납과 동일)
     out.cleared = true;
     R.residualDebt = 0; R.active = false; R.overdue = 0;
-    R.clearedDay = G.day; R.clearedType = 'pending';
+    R.clearedDay = G.day; R.clearedType = ((meta && meta.clearedType) || 'pending');
     const CR = G.credit || (G.credit = creditDefaults());
     if(CR.score < D.credit.recoverCap) out.credit = creditAddScore(Math.min(C.payoffCredit, D.credit.recoverCap - CR.score));
     R.creditRecovered = Math.max(0, Math.round((R.creditRecovered || 0) + out.credit));
@@ -5793,22 +5953,25 @@ function jeonseRecoverySettle(newDay){
 function jeonseRecoveryHistHtml(q){
   const won = U.won;
   const list = (q && Array.isArray(q.hist)) ? q.hist : [];
-  let h = '<div class="jr-hist" data-jr-hist="' + list.length + '"><div class="jr-hist-t">🧾 최근 상환 내역 <small>' + (list.length ? '일자 · 금액 · 경로(수동/자동/회수금)' : '') + '</small></div>';
-  if(!list.length) return h + '<div class="jr-hist-empty">아직 상환 내역이 없어요 — 조기 상환 · 자동 출금 · 회수금 상환이 기록돼요</div></div>';
+  const Rr = G.jeonseRecovery;
+  const totalN = (q && q.histCount > 0) ? q.histCount : ((Rr && Array.isArray(Rr.history)) ? Rr.history.length : 0);
+  const moreBtn = totalN > 0 ? '<button class="jr-hist-more" type="button" data-jr-hist-open="1" aria-label="구상권 전체 상환 내역 보기 ' + totalN + '건">📋 전체 상환 내역 보기 (' + totalN + '건)</button>' : '';
+  let h = '<div class="jr-hist" data-jr-hist="' + list.length + '" data-jr-hist-total="' + totalN + '"><div class="jr-hist-t">🧾 최근 상환 내역 <small>' + (list.length ? '일자 · 금액 · 경로(수동/자동/회수금)' : '') + '</small></div>';
+  if(!list.length) return h + '<div class="jr-hist-empty">아직 상환 내역이 없어요 — 조기 상환 · 자동 출금 · 회수금 상환이 기록돼요</div>' + moreBtn + '</div>';
   for(const e of list){
     const kd = (e.kind === 'auto' || e.kind === 'recovery') ? e.kind : 'manual';
     h += '<div class="jr-hist-row" data-kind="' + kd + '"><span class="jr-hist-day">Day ' + Math.max(0, Math.round(e.day || 0)) + '</span>'
       + '<b class="jr-hist-amt">−' + won(e.amt || 0) + '</b>'
       + '<em class="jr-hist-kind">' + (JR_KIND_LABEL[kd] || '수동') + '</em></div>';
   }
-  return h + '</div>';
+  return h + moreBtn + '</div>';
 }
 function jeonseRecoveryHtml(secCls){
   const q = jeonseRecoveryQuote(), R = jeonseRecoveryOf(), won = U.won, C = D.jeonseRecovery;
   if(!(q.debt > 0) && !(q.originalDebt > 0)) return '';
   let h = '<div class="' + (secCls || 'sec-title') + '">🆘 구상권 분할 상환</div>';
   if(!q.active){
-    const clrTxt = q.clearedType === 'paid' ? '기한 내 완납' : (q.clearedType === 'pending' ? '지연 보증금 회수 상환' : (q.clearedType === 'full' ? '전액 완납' : '조기 완납'));
+    const clrTxt = q.clearedType === 'paid' ? '기한 내 완납' : (q.clearedType === 'pending' ? '지연 보증금 회수 상환' : (q.clearedType === 'refund' ? '즉시 반환 보증금 상환' : (q.clearedType === 'full' ? '전액 완납' : '조기 완납')));
     return h + '<div class="jr-card cleared" data-jr-card="1" data-jr-active="0" data-jr-debt="0">'
       + '<div class="jr-top"><span class="jr-ic">🏦</span><b>구상권 분할 상환 완납</b><span class="jr-badge done">✅ 완납 · Day ' + q.clearedDay + '</span><em>연 ' + (q.apr * 100).toFixed(1) + '%</em></div>'
       + '<div class="jr-bal"><b>₩0</b><small>/ 원금 ' + won(q.originalDebt) + ' · ' + clrTxt + ' · 💳 신용 회복 +' + q.creditRecovered + '</small></div>'
@@ -7205,7 +7368,7 @@ function ledgerBlankToday(){
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
     fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0, capTax:0, refiFee:0, jlConv:[], jlRenew:[],
     moveCost:0, moveOut:[], moveBroker:[], checklistCost:0, checklist:[], mcDispute:[], moveBooking:[], jlDelinqPay:0, jlDelinqCredit:0, jlWorkoutPay:0,
-    jrPay:0, jrInterest:0, jrPrepay:0, jrCredit:0, jrStart:[],
+    jrPay:0, jrInterest:0, jrPrepay:0, jrCredit:0, jrStart:[], jrRefundPay:0, jrRefundCount:0, jrRefundCleared:0, jrRefundCredit:0,
     deliveries:0, rainDeliveries:0, peakDeliveries:0, late:0, violations:0, cancelled:0,
     starSum:0, starN:0 };
 }
@@ -7532,6 +7695,7 @@ function settleLedgerDay(newDay){
     jrLeft:(G.jeonseRecovery ? Math.max(0, Math.round(G.jeonseRecovery.residualDebt || 0)) : 0), jrCompleted:!!(jrRes && jrRes.completed),
     jrCredit:((jrRes ? (jrRes.bonusApplied || 0) : 0) + (jpRes ? (jpRes.jrCredit || 0) : 0)), jrStreak:(G.jeonseRecovery ? Math.floor(G.jeonseRecovery.streak || 0) : 0),
     jrPrepay:Math.round(t.jrPrepay || 0), jrStart:Array.isArray(t.jrStart) ? t.jrStart.slice() : [],
+    jrRefundPay:Math.round(t.jrRefundPay || 0), jrRefundCount:Math.floor(t.jrRefundCount || 0), jrRefundCleared:Math.floor(t.jrRefundCleared || 0), jrRefundCredit:Math.round(t.jrRefundCredit || 0),
     deliveries:t.deliveries, rainDeliveries:t.rainDeliveries, peakDeliveries:t.peakDeliveries, late:t.late, violations:t.violations, cancelled:t.cancelled,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN: t.starN || 0, line:line };
   L.history.push(rec);
@@ -7596,6 +7760,7 @@ function ledgerSettleToast(rec){
   if((rec.jrPaid || 0) > 0) s += '<br><small>🆘 구상권 분할 상환 ' + U.won(rec.jrPaid) + ' → 자동 출금(원금 ' + U.won(rec.jrPrincipal || 0) + ' + 이자 ' + U.won(rec.jrInterest || 0) + ') · 남은 잔여 원금 ' + U.won(rec.jrLeft || 0) + (rec.jrMiss ? ' · ⚠️ 구상권 지연 경고 · 💳 신용 −' + D.jeonseRecovery.missCredit : '') + (rec.jrCompleted ? ' · 🎉 전액 완납! 정상 종결' : '') + '</small>';
   if(rec.jrMiss && !(rec.jrPaid > 0)) s += '<br><small>🆘 구상권 분할 상환 지연 경고 — 납입 0 · 잔여 원금 ' + U.won(rec.jrLeft || 0) + ' · 💳 신용 −' + D.jeonseRecovery.missCredit + ' · 🧠 멘탈 −' + D.jeonseRecovery.missMental + ' · 언제든 조기 상환 가능</small>';
   if((rec.jrPrepay || 0) > 0) s += '<br><small>🆘 구상권 조기 상환 ' + U.won(rec.jrPrepay) + ' (원금 직접 상환 · 이미 결제 · 이중 차감 0)</small>';
+  if((rec.jrRefundPay || 0) > 0) s += '<br><small>🆘 구상권 즉시 반환 자동 상환 ' + U.won(rec.jrRefundPay) + ' (' + (rec.jrRefundCount || 0) + '건 · 즉시 반환 보증금 잉여에서 · 이중 차감 0)' + ((rec.jrRefundCleared || 0) > 0 ? ' (🎉 전액 완납 ' + rec.jrRefundCleared + '건' + ((rec.jrRefundCredit || 0) > 0 ? ' · 💳 신용 +' + rec.jrRefundCredit : '') + ')' : ' · 남은 잔여 원금 ' + U.won(rec.jrLeft || 0)) + '</small>';
   if(rec.jeonseLoanEodResidual > 0) s += '<br><small>🆘 잔여 원금 ' + U.won(rec.jeonseLoanEodResidual) + ' → 기한이익상실 대위변제·구상권 분할 상환 이관</small>';
   if(rec.creditDelta || rec.creditWhy === 'delinquent') s += '<br><small>💳 신용점수 ' + (rec.creditDelta > 0 ? '+' : rec.creditDelta < 0 ? '−' : '±') + Math.abs(rec.creditDelta || 0) + ' → ' + rec.creditScore + '점'
     + (rec.creditWhy ? ' · ' + rec.creditWhy.split('+').map(k => ({delinquent:'현금 부족 연체', clean:'무연체·무마통 정상 정산', cardDelinquent:'카드 연체', cardClean:'무연체 30일 회복', autoDelinq:'차 할부 연체', nhiDelinq:'건강보험 미납', taxDelinq:'종합소득세 미납', mortgageDelinq:'주담대 연체', propDelinq:'재산세 미납', jeonseLoanDelinq:'전세자금대출 연체', jeonseLoanEod:'전세대출 기한이익상실', jeonseRecoveryMiss:'구상권 분할 상환 연체', jeonseRecoveryBonus:'구상권 성실 상환·완납 회복'}[k] || k)).join(' · ') : '') + '</small>';
@@ -7873,7 +8038,7 @@ function openLedger(){
           ? '💸 현금 부족 → 안전 다운그레이드 · ' + mv.downgradeLabel + (mv.downgradeDue > 0 ? ' (보증금 ' + U.won(mv.downgradeDue) + ' · 월세 ' + U.won(mv.downgradeRent) + ' + 관리비 ' + U.won(mv.downgradeMgmt) + ')' : ' (계약 0 · 월 ' + U.won((mv.downgradeRent || 0) + (mv.downgradeMgmt || 0)) + ' 임시 숙소)') + ' · 셀프 이사 ₩0 · 잔여 현금 ' + U.won(mv.cashAfter)
           : (mv.packing ? '📦 포장이사 ' + U.won(mv.packingCost) : '🚚 용달 ' + U.won(mv.vanCost)) + (mv.clean ? ' + 🧹 입주청소 ' + U.won(mv.cleanCost) : ' · 청소 생략') + ' = ' + U.won(mv.cost) + ' · 잔여 현금 ' + U.won(mv.cashAfter);
         h += '<div class="lg-tx"><div class="lg-ct-top"><span>🏠 이사 완료 · ' + (mv.name || mv.homeId) + ' → ' + mv.pkgName + '</span><b>' + (mv.cost > 0 ? '−' + U.won(mv.cost) : '₩0') + '</b></div>'
-          + '<div class="lg-ct-sub">보증금 ' + U.won(mv.deposit) + ' → 즉시 반환 ' + U.won(mv.immediate) + (mv.pending > 0 ? ' (⏳ 30% ' + U.won(mv.pending) + ' 반환 대기)' : '') + (mv.jlRepaid > 0 ? ' → 🏦 전세대출 선순위 상환 ' + U.won(mv.jlRepaid) : '') + ' → 현금 ' + U.won(mv.cashBack) + ' · ' + sub + ' · 🧠 멘탈 −' + mv.mental + ' · ' + mv.joke + '</div></div>';
+          + '<div class="lg-ct-sub">보증금 ' + U.won(mv.deposit) + ' → 즉시 반환 ' + U.won(mv.immediate) + (mv.pending > 0 ? ' (⏳ 30% ' + U.won(mv.pending) + ' 반환 대기)' : '') + (mv.jlRepaid > 0 ? ' → 🏦 전세대출 선순위 상환 ' + U.won(mv.jlRepaid) : '') + (mv.jrRepaid > 0 ? ' → 🆘 구상권 자동 상환 ' + U.won(mv.jrRepaid) + (mv.jrCleared ? ' (🎉 전액 완납' + ((mv.jrCredit || 0) > 0 ? ' · 💳 신용 +' + mv.jrCredit : '') + ')' : ' · 남은 잔여 원금 ' + U.won(mv.jrLeft || 0)) : '') + ' → 현금 ' + U.won(mv.cashBack) + ' · ' + sub + ' · 🧠 멘탈 −' + mv.mental + ' · ' + mv.joke + '</div></div>';
       }
       const brs = Array.isArray(t.moveBroker) ? t.moveBroker : [];
       for(const bm of brs){
@@ -7969,6 +8134,10 @@ function openLedger(){
         h += '<div class="lg-tx"><div class="lg-ct-top"><span>🆘 구상권 조기 상환</span><b>−' + U.won(t.jrPrepay) + '</b></div>'
           + '<div class="lg-ct-sub">원금 직접 상환(수수료 0 · 비용 아님 · 이미 결제 · 이중 차감 0) · 남은 잔여 원금 ' + U.won(G.jeonseRecovery ? (G.jeonseRecovery.residualDebt || 0) : 0) + ((t.jrCredit || 0) > 0 ? ' · 💳 신용 +' + t.jrCredit + ' 회복 → ' + creditScore() + '점' : '') + (G.jeonseRecovery && G.jeonseRecovery.clearedDay === G.day && !(G.jeonseRecovery.residualDebt > 0) ? ' · 🎉 전액 완납 정상 종결' : '') + '</div></div>';
       }
+      if((t.jrRefundPay || 0) > 0){
+        h += '<div class="lg-tx"><div class="lg-ct-top"><span>🆘 구상권 즉시 반환 자동 상환</span><b>−' + U.won(t.jrRefundPay) + '</b></div>'
+          + '<div class="lg-ct-sub">전세 퇴거·월세 전환·단계 이동 즉시 반환 보증금 잉여에서 자동 상환(' + (t.jrRefundCount || 0) + '건 · 회수 시 자동 상환 ON · 비용 아님 · 이미 차감 · 이중 차감 0) · 남은 잔여 원금 ' + U.won(G.jeonseRecovery ? (G.jeonseRecovery.residualDebt || 0) : 0) + ((t.jrRefundCleared || 0) > 0 ? ' · 🎉 전액 완납 ' + t.jrRefundCleared + '건' : '') + ((t.jrRefundCredit || 0) > 0 ? ' · 💳 신용 +' + t.jrRefundCredit + ' 회복 → ' + creditScore() + '점' : '') + '</div></div>';
+      }
       const jrStarts = Array.isArray(t.jrStart) ? t.jrStart : [];
       for(const js of jrStarts){
         h += '<div class="lg-tx"><div class="lg-ct-top"><span>🆘 기한이익상실 대위변제 → 구상권 이관' + (js.homeName ? ' · ' + js.homeName : '') + '</span><b>' + U.won(js.total || js.debt) + '</b></div>'
@@ -7980,7 +8149,7 @@ function openLedger(){
       const convs = Array.isArray(t.jlConv) ? t.jlConv : [];
       for(const cv of convs){
         h += '<div class="lg-tx"><div class="lg-ct-top"><span>🔄 전세 → 월세 전환 · ' + (cv.name || cv.homeId) + '</span><b>' + U.won(cv.rent) + '/월</b></div>'
-          + '<div class="lg-ct-sub">보증금 ' + U.won(cv.deposit) + ' → ' + U.won(cv.newDeposit) + ' · 반환 차액 ' + U.won(cv.returned) + (cv.pending > 0 ? ' (⏳ 30% ' + U.won(cv.pending) + ' 지연)' : '') + ' → 🏦 대출 선순위 상환 ' + U.won(cv.repaid) + (cv.residualDebt > 0 ? ' · 🆘 잔여 원금 ' + U.won(cv.residualDebt) + ' → 구상권 분할 상환 이관' : (cv.loanLeft > 0 ? ' (남은 대출 ' + U.won(cv.loanLeft) + ')' : '')) + ' · 현금 입금 ' + U.won(cv.cashBack) + ' · 월세 ' + U.won(cv.rent) + ' + 관리비 ' + U.won(cv.mgmt) + ' (일 ' + U.won(cv.daily) + ')</div></div>';
+          + '<div class="lg-ct-sub">보증금 ' + U.won(cv.deposit) + ' → ' + U.won(cv.newDeposit) + ' · 반환 차액 ' + U.won(cv.returned) + (cv.pending > 0 ? ' (⏳ 30% ' + U.won(cv.pending) + ' 지연)' : '') + ' → 🏦 대출 선순위 상환 ' + U.won(cv.repaid) + (cv.residualDebt > 0 ? ' · 🆘 잔여 원금 ' + U.won(cv.residualDebt) + ' → 구상권 분할 상환 이관' : (cv.loanLeft > 0 ? ' (남은 대출 ' + U.won(cv.loanLeft) + ')' : '')) + (cv.jrRepaid > 0 ? ' → 🆘 구상권 자동 상환 ' + U.won(cv.jrRepaid) + (cv.jrCleared ? ' (🎉 전액 완납' + ((cv.jrCredit || 0) > 0 ? ' · 💳 신용 +' + cv.jrCredit : '') + ')' : ' · 남은 잔여 원금 ' + U.won(cv.jrLeft || 0)) : '') + ' · 현금 입금 ' + U.won(cv.cashBack) + ' · 월세 ' + U.won(cv.rent) + ' + 관리비 ' + U.won(cv.mgmt) + ' (일 ' + U.won(cv.daily) + ')</div></div>';
       }
     }
     // ⏳ 🏦 v37 오늘 전세자금대출 납입 유예 내역 (유예 시 1회 기록 · 비용 아님)
@@ -8116,14 +8285,15 @@ function openLedger(){
         + '<div class="lg-hnote">원금 ' + U.won(last.jrPrincipal || 0) + ' + 이자 ' + U.won(last.jrInterest || 0) + ' (이자만 그날 비용 · 원금은 구상권 잔액 차감 · 연 ' + (D.jeonseRecovery.apr * 100).toFixed(1) + '% ÷ 12 · 100원 반올림 · 마지막 회차 잔액 정산 오차 0) · 연속 성실 납부 ' + (last.jrStreak || 0) + '회' + ((last.jrCredit || 0) > 0 ? ' · 💳 신용 +' + last.jrCredit + ' 회복(' + ((last.jrCompleted) ? '전액 완납' : D.jeonseRecovery.streakForBonus + '회 연속 성실 납부') + ' · 상한 ' + D.credit.recoverCap + ')' : '') + (last.jrMiss ? ' · 💳 신용 −' + D.jeonseRecovery.missCredit + ' · 🧠 멘탈 −' + D.jeonseRecovery.missMental : '') + '</div>' : '')
       + (last.jrMiss && !(last.jrPaid > 0) ? row('🆘 구상권 분할 상환 지연 경고', '납입 0 · 잔여 ' + U.won(last.jrLeft || 0) + ' · 💳 신용 −' + D.jeonseRecovery.missCredit, 'minus sub') + '<div class="lg-hnote">현금 부족으로 이번 회차 납입이 밀렸어요 · 연속 성실 납부 0회 리셋 · 🧠 멘탈 −' + D.jeonseRecovery.missMental + ' · 파괴적 게임오버 없음 — 조기 상환하거나 다음 납입일에 갚으면 다시 성실 납부가 쌓여요 · ' + D.jeonseRecovery.missJokes[Math.max(0, (last.jrMissCount || 1) - 1) % D.jeonseRecovery.missJokes.length] + '</div>' : '')
       + ((last.jrPrepay || 0) > 0 ? row('🆘 구상권 조기 상환 (선불 · 이중 차감 0)', U.won(last.jrPrepay), 'sub') + '<div class="lg-hnote">원금 직접 상환(수수료 0 · 비용 아님 · 이미 결제 · 이중 차감 0) · 남은 잔여 원금 ' + U.won(last.jrLeft || 0) + ((last.jrCredit || 0) > 0 ? ' · 💳 신용 +' + last.jrCredit + ' 회복(전액 완납 · 상한 ' + D.credit.recoverCap + ')' : '') + '</div>' : '')
+      + ((last.jrRefundPay || 0) > 0 ? row('🆘 구상권 즉시 반환 자동 상환 (이중 차감 0)', U.won(last.jrRefundPay), 'sub') + '<div class="lg-hnote">전세 퇴거·월세 전환·단계 이동 즉시 반환 보증금 잉여에서 자동 상환 ' + (last.jrRefundCount || 0) + '건 · 회수 시 자동 상환 ON' + ((last.jrRefundCleared || 0) > 0 ? ' · 🎉 전액 완납 ' + last.jrRefundCleared + '건' : '') + ((last.jrRefundCredit || 0) > 0 ? ' · 💳 신용 +' + last.jrRefundCredit + ' 회복(상한 ' + D.credit.recoverCap + ')' : '') + ' · 남은 잔여 원금 ' + U.won(last.jrLeft || 0) + '</div>' : '')
       + (Array.isArray(last.jrStart) ? last.jrStart.map(js => row('🆘 기한이익상실 대위변제 → 구상권 이관' + (js.homeName ? ' · ' + js.homeName : ''), U.won(js.total || js.debt), 'sub') + '<div class="lg-hnote">' + (js.sourceLabel || '') + ' · 잔여 원금 ' + U.won(js.debt) + ' → 30게임일 주기 원리금 균등 · ' + js.termMonths + '개월 · 월 ' + U.won(js.monthly) + ' · 첫 납입일 Day ' + js.nextPayDay + ' · 연 ' + (D.jeonseRecovery.apr * 100).toFixed(1) + '% · 6/12/24개월 선택 · 1탭 조기 상환(10만/50만/전액) · 3회 연속 성실 납부/전액 완납 시 💳 신용 회복</div>').join('') : '')
       + (last.jeonseLoanEod ? row('🚨 기한이익상실(EOD) — 강제 퇴거 · ' + (last.jeonseLoanEodHome || ''), '💳 신용 −' + (last.jeonseLoanEodCredit || 0) + ' · 🧠 멘탈 −' + (last.jeonseLoanEodMental || 0), 'minus sub') + '<div class="lg-hnote">기한 Day ' + (last.jeonseLoanEodDue || 0) + ' 도과 → 보증금에서 🏦 전세대출 선순위 상환' + (last.jeonseLoanEodDowngrade ? ' · 💸 현금 부족 → ' + last.jeonseLoanEodDowngrade + ' 안전 이동' : '') + ' · 🚫 전세보증보험 가입/갱신 거절 (Day ' + (last.jeonseLoanEodRefusedUntil || 0) + '까지) · 영구 게임오버 없음 · ' + (last.jeonseLoanEodJoke || '') + '</div>' : '')
       + ((last.refiFee || 0) > 0 ? row('🏦 전세자금대출 대환 수수료 (잔액 0.5% · 이미 결제)', U.won(last.refiFee), 'sub') : '')
-      + (Array.isArray(last.jlConv) ? last.jlConv.map(cv => row('🔄 전세 → 월세 전환 · ' + (cv.name || cv.homeId), '월세 ' + U.won(cv.rent) + ' · 대출 상환 ' + U.won(cv.repaid), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(cv.deposit) + ' → ' + U.won(cv.newDeposit) + ' · 반환 ' + U.won(cv.returned) + (cv.pending > 0 ? ' (⏳ 30% ' + U.won(cv.pending) + ' 지연)' : '') + ' → 🏦 대출 상환 ' + U.won(cv.repaid) + (cv.residualDebt > 0 ? ' · 🆘 잔여 원금 ' + U.won(cv.residualDebt) + ' → 기한이익상실 대위변제·구상권 분할 상환 이관' : '') + '</div>').join('') : '')
+      + (Array.isArray(last.jlConv) ? last.jlConv.map(cv => row('🔄 전세 → 월세 전환 · ' + (cv.name || cv.homeId), '월세 ' + U.won(cv.rent) + ' · 대출 상환 ' + U.won(cv.repaid), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(cv.deposit) + ' → ' + U.won(cv.newDeposit) + ' · 반환 ' + U.won(cv.returned) + (cv.pending > 0 ? ' (⏳ 30% ' + U.won(cv.pending) + ' 지연)' : '') + ' → 🏦 대출 상환 ' + U.won(cv.repaid) + (cv.residualDebt > 0 ? ' · 🆘 잔여 원금 ' + U.won(cv.residualDebt) + ' → 기한이익상실 대위변제·구상권 분할 상환 이관' : '') + (cv.jrRepaid > 0 ? ' → 🆘 구상권 자동 상환 ' + U.won(cv.jrRepaid) + (cv.jrCleared ? ' (🎉 전액 완납' + ((cv.jrCredit || 0) > 0 ? ' · 💳 신용 +' + cv.jrCredit : '') + ')' : ' · 남은 잔여 원금 ' + U.won(cv.jrLeft || 0)) : '') + '</div>').join('') : '')
       + (Array.isArray(last.jlDefer) ? last.jlDefer.map(df => row('⏳ 전세자금대출 납입 유예 · ' + (df.name || df.homeId), '이자 납입일 Day ' + df.from + ' → ' + df.to + ' (유예 가산 ' + U.won(df.surcharge) + ')', 'sub')).join('') : '')
       + (Array.isArray(last.jlToOwn) ? last.jlToOwn.map(tw => row('🏠 전세 → 자가 매수 전환 · ' + (tw.name || tw.homeId), '주담대 ' + U.won(tw.mortgage), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(tw.deposit) + ' 환급' + (tw.pending > 0 ? ' (⏳ 30% ' + U.won(tw.pending) + ' 반영 대기)' : '') + ' → 🏦 전세대출 선순위 상환 ' + U.won(tw.repaid) + ' → 자기자본 ' + U.won(tw.equity) + ' · 매매가 ' + U.won(tw.price) + ' · 취득세 ' + U.won(tw.tax) + ' · 필요 자기자본 ' + U.won(tw.due) + ' · 잔여 현금 ' + U.won(tw.cashAfter) + '</div>').join('') : '')
       + (Array.isArray(last.jlRenew) ? last.jlRenew.map(rn => row('🔄 전세 계약 갱신' + (rn.withLoan ? ' + 추가 대출' : '') + ' · ' + (rn.name || rn.homeId), U.won(rn.newDeposit), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(rn.deposit) + ' → ' + U.won(rn.newDeposit) + ' (+' + U.won(rn.raiseAmt) + ') · 현금 ' + U.won(rn.cashPay) + ' + 🏦 추가 대출 ' + U.won(rn.addBorrow) + ' ≤ 새 LTV 한도 ' + U.won(rn.newLimit) + ' · 🏦 대출 만기 ' + (rn.matFrom > 0 ? 'Day ' + rn.matFrom + ' → ' : '') + 'Day ' + rn.matTo + ((rn.extFee || 0) > 0 ? ' · 연장 수수료 ' + U.won(rn.extFee) + ' (선불 · 이중 차감 0)' : '') + ' · 연 ' + ((rn.rate || 0) * 100).toFixed(1) + '%' + (rn.recalcApplied ? ' (금리 재산정 ' + ((rn.rateFrom || 0) * 100).toFixed(1) + '% → ' + ((rn.rateTo || 0) * 100).toFixed(1) + '%)' : '') + '</div>').join('') : '')
-      + (Array.isArray(last.moveOut) ? last.moveOut.map(mv => row('🏠 이사 완료 · ' + (mv.name || mv.homeId) + ' → ' + mv.pkgName, mv.cost > 0 ? '−' + U.won(mv.cost) : '₩0', 'sub') + '<div class="lg-hnote">' + (mv.downgraded ? '💸 현금 부족 → 안전 다운그레이드 · ' + mv.downgradeLabel + (mv.downgradeDue > 0 ? ' (보증금 ' + U.won(mv.downgradeDue) + ' · 월세 ' + U.won(mv.downgradeRent) + ' + 관리비 ' + U.won(mv.downgradeMgmt) + ')' : ' (계약 0 · 반지하 임시 숙소)') + ' · 셀프 이사 ₩0' : (mv.packing ? '📦 포장이사 ' + U.won(mv.packingCost) : '🚚 용달 ' + U.won(mv.vanCost)) + (mv.clean ? ' + 🧹 입주청소 ' + U.won(mv.cleanCost) : ' · 청소 생략') + ' = ' + U.won(mv.cost) + ' (선불 · 이중 차감 0)') + ' · 보증금 ' + U.won(mv.deposit) + ' → 즉시 ' + U.won(mv.immediate) + (mv.pending > 0 ? ' + ⏳ ' + U.won(mv.pending) : '') + (mv.jlRepaid > 0 ? ' → 🏦 전세대출 상환 ' + U.won(mv.jlRepaid) : '') + ' · 잔여 현금 ' + U.won(mv.cashAfter) + ' · 🧠 멘탈 −' + mv.mental + ' · ' + mv.joke + '</div>').join('') : '')
+      + (Array.isArray(last.moveOut) ? last.moveOut.map(mv => row('🏠 이사 완료 · ' + (mv.name || mv.homeId) + ' → ' + mv.pkgName, mv.cost > 0 ? '−' + U.won(mv.cost) : '₩0', 'sub') + '<div class="lg-hnote">' + (mv.downgraded ? '💸 현금 부족 → 안전 다운그레이드 · ' + mv.downgradeLabel + (mv.downgradeDue > 0 ? ' (보증금 ' + U.won(mv.downgradeDue) + ' · 월세 ' + U.won(mv.downgradeRent) + ' + 관리비 ' + U.won(mv.downgradeMgmt) + ')' : ' (계약 0 · 반지하 임시 숙소)') + ' · 셀프 이사 ₩0' : (mv.packing ? '📦 포장이사 ' + U.won(mv.packingCost) : '🚚 용달 ' + U.won(mv.vanCost)) + (mv.clean ? ' + 🧹 입주청소 ' + U.won(mv.cleanCost) : ' · 청소 생략') + ' = ' + U.won(mv.cost) + ' (선불 · 이중 차감 0)') + ' · 보증금 ' + U.won(mv.deposit) + ' → 즉시 ' + U.won(mv.immediate) + (mv.pending > 0 ? ' + ⏳ ' + U.won(mv.pending) : '') + (mv.jlRepaid > 0 ? ' → 🏦 전세대출 상환 ' + U.won(mv.jlRepaid) : '') + (mv.jrRepaid > 0 ? ' → 🆘 구상권 자동 상환 ' + U.won(mv.jrRepaid) + (mv.jrCleared ? ' (🎉 전액 완납' + ((mv.jrCredit || 0) > 0 ? ' · 💳 신용 +' + mv.jrCredit : '') + ')' : ' · 남은 잔여 원금 ' + U.won(mv.jrLeft || 0)) : '') + ' · 잔여 현금 ' + U.won(mv.cashAfter) + ' · 🧠 멘탈 −' + mv.mental + ' · ' + mv.joke + '</div>').join('') : '')
       + (Array.isArray(last.moveBroker) ? last.moveBroker.map(bm => row('🏷️ 새 집 계약 중개보수 · ' + (bm.name || bm.homeId), U.won(bm.fee), 'sub') + '<div class="lg-hnote">보증금 ' + U.won(bm.deposit) + ' × ' + (bm.rate * 100).toFixed(1) + '% = ' + U.won(bm.fee) + ' (100원 반올림 · 이사 후 첫 전월세 계약 1회 · 선불 처리 · 이중 차감 0)</div>').join('') : '')
       + (Array.isArray(last.moveBooking) ? last.moveBooking.map(bk => bk.kind === 'settle'
           ? row('🚚 이사 정산 · ' + (bk.name || bk.homeId) + ' ' + bk.stageName + ' · ' + bk.quoteName, U.won(bk.cost), 'sub') + '<div class="lg-hnote">' + (bk.quoteName || '') + ' ' + U.won(bk.quoteCost || 0) + (bk.damage > 0 ? ' + 💥 파손 배상 ' + U.won(bk.damagePaid || 0) : ' · 파손 0') + (bk.downgraded ? ' · 💸 현금 부족 → ' + (bk.originalQuote || '') + '에서 자동 변경' : '') + ' = ' + U.won(bk.cost) + ' (선불 · 이중 차감 0) · D-0 입주일 정산 → 📋 입주 체크리스트 D+' + D.moveChecklist.deadlineDays + ' 오픈' + (bk.checklistDeadline ? ' (Day ' + bk.checklistDeadline + ' 마감)' : '') + (bk.mental ? ' · 🧠 ' + (bk.mental > 0 ? '+' + bk.mental : '−' + (-bk.mental)) : '') + (bk.energy ? ' · ⚡ −' + (-bk.energy) : '') + ' · ' + (bk.joke || '') + '</div>'
@@ -9508,6 +9678,7 @@ function setupUI(){
     scrollPrivacyFrame(href.indexOf('#delete') >= 0 ? 'delete' : 'top');
   });
   document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){
+    const jhw = $('jrHistWrap'); if(jhw && !jhw.classList.contains('hidden')){ closeJrHistSheet(); return; }   // ⏳ v71 전체 상환 내역 시트 Esc 닫기
     if(moveSheetOpen()){ closeMoveSheet(); return; }
     if(menuSheetOpen()){ closeMenuSheet(); return; }
     const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')) closePrivacyModal(); } });
@@ -9631,6 +9802,7 @@ function setupUI(){
     const jrt = t.closest('[data-jr-term]'); if(jrt){ if(jrt.disabled) return; jeonseRecoverySetTerm(parseInt(jrt.dataset.jrTerm, 10)); return; }   // 🆘 v55 구상권 상환 기간 6/12/24개월
     const jrp = t.closest('[data-jr-prepay]'); if(jrp){ if(jrp.disabled) return; jeonseRecoveryPrepay(jrp.dataset.jrPrepay === 'all' ? 'all' : parseInt(jrp.dataset.jrPrepay, 10)); return; }   // 🆘 v55 1탭 조기 상환(10만/50만/전액)
     const jra = t.closest('[data-jr-auto]'); if(jra){ if(jra.disabled) return; jeonseRecoverySetAuto(); return; }   // ⏳ v70 회수 시 자동 상환 ON/OFF 토글
+    const jrho = t.closest('[data-jr-hist-open]'); if(jrho){ openJrHistSheet(); return; }   // ⏳ v71 구상권 전체 상환 내역 시트(최대 20건 · 요약 · 경로별 집계 · 텍스트 복사)
     const jlf = t.closest('[data-jl-refi]'); if(jlf){ if(jlf.disabled) return; jeonseLoanRefinance(); return; }
     const jlc = t.closest('[data-jl-convert]'); if(jlc){
       const hid = jlc.dataset.jlConvert, rc = G.housing && G.housing[hid];
@@ -10698,6 +10870,7 @@ function boot(){
     jeonseLoanExtFee:jeonseLoanExtFee, jeonseLoanExtendQuote:jeonseLoanExtendQuote, jeonseLoanExtendOnRenew:jeonseLoanExtendOnRenew, jeonseLoanRaiseQuote:jeonseLoanRaiseQuote, jeonseGuardRenewWithLoan:jeonseGuardRenewWithLoan, jeonsePendingInterest:jeonsePendingInterest, jeonseRenewLog:jeonseRenewLog,
     housingHubQuote:housingHubQuote, housingHubHtml:housingHubHtml, housingHubDueTxt:housingHubDueTxt,
     jeonseRecoveryDefaults:jeonseRecoveryDefaults, jeonseRecoveryOf:jeonseRecoveryOf, jeonseRecoveryQuote:jeonseRecoveryQuote, jeonseRecoveryStart:jeonseRecoveryStart, jeonseRecoverySettle:jeonseRecoverySettle, jeonseRecoverySetTerm:jeonseRecoverySetTerm, jeonseRecoveryPrepay:jeonseRecoveryPrepay, jeonseRecoveryMonthly:jeonseRecoveryMonthly, jeonseRecoveryInterest:jeonseRecoveryInterest, jeonseRecoveryHtml:jeonseRecoveryHtml, jeonseRecoverySaveObj:jeonseRecoverySaveObj, jeonseRecoverySetAuto:jeonseRecoverySetAuto, jeonseRecoveryOnRecovery:jeonseRecoveryOnRecovery, jeonseRecoveryLog:jeonseRecoveryLog, jeonseRecoveryHistHtml:jeonseRecoveryHistHtml,
+    jeonseRecoveryHistAll:jeonseRecoveryHistAll, jeonseRecoveryHistSummary:jeonseRecoveryHistSummary, jeonseRecoveryHistText:jeonseRecoveryHistText, jeonseRecoveryHistSheetHtml:jeonseRecoveryHistSheetHtml, jeonseRecoveryCopyHist:jeonseRecoveryCopyHist, openJrHistSheet:openJrHistSheet, closeJrHistSheet:closeJrHistSheet, jeonseRecoveryRefundKey:jeonseRecoveryRefundKey, jeonseRecoveryRefundPreview:jeonseRecoveryRefundPreview, jeonseRecoveryRefundLast:()=>JR_REFUND_LAST,
     jeonseMoveBrokerRate:jeonseMoveBrokerRate, jeonseMoveBrokerFee:jeonseMoveBrokerFee, jeonseMoveBrokerActive:jeonseMoveBrokerActive, jeonseMovePkgById:jeonseMovePkgById, jeonseMovePkgCost:jeonseMovePkgCost, jeonseMoveBrokerQuote:jeonseMoveBrokerQuote, jeonseMoveDowngradePlan:jeonseMoveDowngradePlan, jeonseMoveQuote:jeonseMoveQuote, jeonseMoveOut:jeonseMoveOut, jeonseMoveAutoSettle:jeonseMoveAutoSettle, jeonseMoveBoxHtml:jeonseMoveBoxHtml, jeonseMoveInlineHtml:jeonseMoveInlineHtml,
     moveChecklistDefaults:moveChecklistDefaults, moveChecklistOf:moveChecklistOf, moveChecklistQuote:moveChecklistQuote, moveChecklistStart:moveChecklistStart, moveChecklistComplete:moveChecklistComplete, moveChecklistPenaltyApply:moveChecklistPenaltyApply, moveChecklistOnHousingGone:moveChecklistOnHousingGone, moveChecklistSettle:moveChecklistSettle, moveChecklistBoxHtml:moveChecklistBoxHtml, moveChecklistHtml:moveChecklistHtml, moveChecklistInlineHtml:moveChecklistInlineHtml,
     moveBookingDefaults:moveBookingDefaults, moveBookingOf:moveBookingOf, moveBookingSaveObj:moveBookingSaveObj, moveBookingStageName:moveBookingStageName, moveBookingQuoteById:moveBookingQuoteById, moveBookingDateById:moveBookingDateById, moveBookingRoll:moveBookingRoll, moveBookingTarget:moveBookingTarget, moveBookingQuote:moveBookingQuote, moveBookingPreview:moveBookingPreview, moveBookingBook:moveBookingBook, moveBookingDoSettle:moveBookingDoSettle, moveBookingSettle:moveBookingSettle, moveBookingRelease:moveBookingRelease, moveBookingCancel:moveBookingCancel, moveBookingChange:moveBookingChange, moveBookingUiState:moveBookingUiState, moveBookingHtml:moveBookingHtml, moveBookingCfg:()=>D.moveBooking,
