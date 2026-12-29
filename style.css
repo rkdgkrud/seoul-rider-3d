@@ -2553,6 +2553,9 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .fit-ck{position:absolute; top:3px; right:3px; width:16px; height:16px; border-radius:50%; background:linear-gradient(135deg,#8f7bff,#5b8bff);
   color:#fff; font-size:10px; font-weight:900; display:none; align-items:center; justify-content:center; line-height:1; pointer-events:none;}
 .fit-card.on .fit-ck{display:flex;}
+/* v64 — 3D 의상 GLB 적용 아이템 배지: 어느 코디가 게임 속 3D 캐릭터까지 즉시 교체되는지 한눈에 안내 */
+.fit-3d{position:absolute; top:3px; left:3px; height:15px; line-height:15px; padding:0 5px; border-radius:8px; font-size:8px; font-weight:900; letter-spacing:.2px; color:#0b1020; background:linear-gradient(135deg,#7ef0ff,#8f7bff); box-shadow:0 1px 6px rgba(120,220,255,.55); pointer-events:none;}
+.fit-qcard .fit-3d{top:2px; left:2px;}
 .fit-row.fit-big{gap:8px;}
 .fit-row.fit-big .fit-card{width:76px; height:98px;}
 .fit-row.fit-big .fit-thumb, .fit-row.fit-big .fit-faceth{height:78px;}

@@ -2557,12 +2557,33 @@ SR.Avatar = (function(){
    ============================================================ */
 SR.Avatar3D = (function(){
   const FILES = { f:'assets/avatars3d/female_rigged.glb', m:'assets/avatars3d/male_rigged.glb' };
+  /* v64 — 3D 의상 GLB 스왑 (Mixamo 리깅 4모션 · 여 33본 · 28k tris · 1.70m · 1024² PNG)
+     새 코디 GLB가 완성될 때마다 이 맵에 1줄씩 추가하면(OUTFIT_GENDER 포함) 자동 확장된다 */
+  const OUTFIT_FILES = { female_outfit_black:'assets/avatars3d/female_outfit_black_rigged.glb' };
+  const OUTFIT_GENDER = { female_outfit_black:'f' };
   const FALLBACK = { f:'assets/models/female_opt.glb', m:'assets/models/male_opt.glb' };
   const MODEL_H = 1.70;
   const CLIP_NAMES = ['Idle', 'Walking', 'Running', 'Sitting'];
   const FADE = 0.20;
-  function newModel(){ return { state:'idle', root:null, rest:null, clips:[], clipMap:{}, cbs:[], err:'', tris:0, skinned:0, bones:0, fallback:false, directUsed:null }; }
-  const models = { f:newModel(), m:newModel() };
+  function newModel(key){ return { key:key, state:'idle', root:null, rest:null, clips:[], clipMap:{}, cbs:[], err:'', tris:0, skinned:0, bones:0, fallback:false, directUsed:null }; }
+  const models = { f:newModel('f'), m:newModel('m') };
+  for(const id in OUTFIT_FILES) models[id] = newModel(id);
+  function normG(g){ return g === 'f' ? 'f' : 'm'; }
+  function isOutfitId(id){ return !!(id && OUTFIT_FILES[id]); }
+  function outfitGender(id){ return (OUTFIT_GENDER[id] === 'm') ? 'm' : 'f'; }
+  /* 의상별 GLB URL — 기본 여/남은 female_rigged/male_rigged · female_outfit_black 장착 시 코디 GLB로 진짜 모델 교체 */
+  function urlFor(g, outfitId){
+    g = normG(g);
+    if(isOutfitId(outfitId) && outfitGender(outfitId) === g) return OUTFIT_FILES[outfitId];
+    return FILES[g];
+  }
+  function outfitFile(id){ return isOutfitId(id) ? OUTFIT_FILES[id] : ''; }
+  /* 인스턴스가 지금 사용할 모델 키 — 실패한 의상 GLB는 조용히 기본 성별 모델로 폴백 */
+  function modelKeyFor(g, outfitId){
+    g = normG(g);
+    if(isOutfitId(outfitId) && outfitGender(outfitId) === g && models[outfitId] && models[outfitId].state !== 'failed') return outfitId;
+    return g;
+  }
   const instances = [];
   let loader = null;
   function getLoader(){
@@ -2571,41 +2592,58 @@ SR.Avatar3D = (function(){
     try{ loader = new THREE.GLTFLoader(); }catch(e){ loader = null; }
     return loader;
   }
-  function failModel(g, err){
-    const m = models[g];
+  function failModel(key, err){
+    const m = models[key]; if(!m) return;
     m.state = 'failed'; m.err = err || 'load'; m.cbs = [];
-    for(let i=0;i<instances.length;i++){ const it = instances[i]; if(it.g === g && !it.mesh) it.failed = true; }
+    const isBase = (key === 'f' || key === 'm');
+    for(let i=0;i<instances.length;i++){
+      const it = instances[i];
+      if(isBase){
+        if(it._mk === key && it.g === key && !it.mesh) it.failed = true;
+      } else if(it._mk === key){
+        /* v64 — 의상 GLB 로드 실패 → 기본 성별 리깅 모델로 자동 폴백 (아바타 깨짐 0) */
+        unmount(it); it.failed = false; build(it);
+      }
+    }
   }
   function countTris(root){
     let n = 0;
     try{ root.traverse(function(o){ if(o.isMesh && o.geometry){ const g = o.geometry; n += g.index ? Math.floor(g.index.count / 3) : Math.floor((g.attributes.position ? g.attributes.position.count : 0) / 3); } }); }catch(e){}
     return n;
   }
-  function loadModel(g, cb){
-    g = (g === 'f') ? 'f' : 'm';
-    const m = models[g];
+  function loadModel(key, cb){
+    if(key !== 'f' && key !== 'm' && !isOutfitId(key)) key = 'f';
+    const m = models[key]; if(!m) return;
     if(m.state === 'ready'){ if(cb) cb(m.root); return; }
     if(m.state === 'failed') return;
     if(cb) m.cbs.push(cb);
     if(m.state === 'loading') return;
     const L = getLoader();
-    if(!L){ failModel(g, 'no-loader'); return; }
+    if(!L){ failModel(key, 'no-loader'); return; }
     m.state = 'loading';
+    const isBase = (key === 'f' || key === 'm');
+    const src = isBase ? FILES[key] : OUTFIT_FILES[key];
     const tryFallback = function(){
-      if(m.fallback){ failModel(g, 'load'); return; }
+      if(!isBase || m.fallback){ failModel(key, 'load'); return; }   // v64 — 의상 GLB 실패는 기본 성별 리깅 모델 폴백(인스턴스 재빌드)
       m.fallback = true;
       try{
-        L.load(FALLBACK[g], function(gltf){ prepareModel(g, gltf, true); }, undefined, function(){ failModel(g, 'load'); });
-      }catch(e){ failModel(g, 'throw'); }
+        L.load(FALLBACK[key], function(gltf){ prepareModel(key, gltf, true); }, undefined, function(){ failModel(key, 'load'); });
+      }catch(e){ failModel(key, 'throw'); }
     };
     try{
-      L.load(FILES[g], function(gltf){ prepareModel(g, gltf, false); }, undefined, tryFallback);
+      L.load(src, function(gltf){ prepareModel(key, gltf, false); }, undefined, tryFallback);
     }catch(e){ tryFallback(); }
   }
-  function prepareModel(g, gltf, isFallback){
-    const m = models[g];
+  /* v64 — 의상 GLB 지연 로드(lazy): female_outfit_black 착용 시에만 호출 → 기본 진입 시 초기 로딩 부담 0 */
+  function loadOutfit(id, cb){
+    if(!isOutfitId(id)) return false;
+    loadModel(id, cb);
+    return true;
+  }
+  function prepareModel(key, gltf, isFallback){
+    const m = models[key];
     const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
-    if(!root){ failModel(g, 'empty'); return; }
+    if(!root){ failModel(key, 'empty'); return; }
     let skinned = 0;
     root.traverse(function(o){
       if(!o.isMesh) return;
@@ -2634,7 +2672,7 @@ SR.Avatar3D = (function(){
     for(let i=0;i<cbs.length;i++){ try{ cbs[i](root); }catch(e){} }
   }
   function preload(){ loadModel('f'); loadModel('m'); }
-  function modelReady(g){ g = (g === 'f') ? 'f' : 'm'; return models[g].state === 'ready'; }
+  function modelReady(key){ return !!(models[key] && models[key].state === 'ready'); }
   /* SkeletonUtils 없이 — src→clone 노드 1:1 매핑으로 본(Skeleton) 재바인딩 + rest 스냅샷 복원 */
   function cloneRigged(m){
     const src = m.root; if(!src) return null;
@@ -2656,6 +2694,7 @@ SR.Avatar3D = (function(){
         try{
           const bones = s.skeleton.bones.map(function(b){ return map.get(b) || b; });
           d.skeleton = new THREE.Skeleton(bones, s.skeleton.boneInverses);
+          d.skeleton.__v64clone = true;   // v64 — 교체 시 boneTexture WebGL 자원 정리 대상(공유 모델 루트는 제외)
           d.bindMode = s.bindMode || 'attached';
           d.bindMatrix.copy(s.bindMatrix);
           d.bindMatrixInverse.copy(s.bindMatrixInverse);
@@ -2677,6 +2716,7 @@ SR.Avatar3D = (function(){
       x:Number(o.x) || 0, y:Number(o.y) || 0, z:Number(o.z) || 0, ry:Number(o.ry) || 0,
       bobY:0, rotX:0, rotZ:0, ready:false, failed:false, mesh:null, anim:null, motion:'', direct:!!o.direct,
       sprite:o.sprite || null, visibleWant:false, onReady:o.onReady || null,
+      outfit:(o.outfitId && OUTFIT_FILES[o.outfitId]) ? o.outfitId : '', _mk:null,   // v64 — 3D 의상 GLB 스왑(요청 id · 현재 모델 키)
       ride:null, _bones:null, _bonesMesh:null   // v52 — 스쿠터 핸들 그립 라이딩 IK 설정 / 본 이름 캐시
     };
     group.position.set(inst.x, inst.y, inst.z);
@@ -2687,17 +2727,21 @@ SR.Avatar3D = (function(){
     return inst;
   }
   function build(inst){
-    const g = inst.g, m = models[g];
+    const mk = modelKeyFor(inst.g, inst.outfit);
+    inst._mk = mk;
+    const m = models[mk];
     if(m.state === 'failed'){ inst.failed = true; return; }
     if(m.state === 'ready'){ mount(inst, m); return; }
-    if(m.state === 'idle') loadModel(g);
-    m.cbs.push(function(){ if(inst.g === g && !inst.mesh && models[g].state === 'ready') mount(inst, models[g]); });
+    if(m.state === 'idle') loadModel(mk);
+    m.cbs.push(function(){ if(!inst.dead && inst._mk === mk && !inst.mesh && models[mk].state === 'ready') mount(inst, models[mk]); });
   }
   function unmount(inst){
     stopAnim(inst);
     if(inst.mesh){
+      /* v64 — 수동 클론의 스켈레톤 boneTexture(DataTexture)를 반환 → 의상왕복 스왑 시 WebGL 텍스처 누수 0 */
+      try{ inst.mesh.traverse(function(o){ if(o.isSkinnedMesh && o.skeleton && o.skeleton.__v64clone && o.skeleton.dispose){ o.skeleton.dispose(); } }); }catch(e){}
       try{ inst.group.remove(inst.mesh); }catch(e){}
-      const mm = models[inst.g];
+      const mm = models[inst._mk];
       if(mm && mm.root === inst.mesh && mm.directUsed === inst) mm.directUsed = null;
       inst.mesh = null;
     }
@@ -2872,6 +2916,22 @@ SR.Avatar3D = (function(){
     applyDeltaWorld(bF, _ik.dq);
     if(bF.updateWorldMatrix) bF.updateWorldMatrix(false, true); else inst.mesh.updateWorldMatrix(true, true);
   }
+  /* v64 — 양손이 그립 목표(r)에 닿기까지 모자라는 거리(월드 m) — 0이면 도달 가능 */
+  function reachGap(B, cfg, wp){
+    let need = 0;
+    const sides = [['LeftArm', 'LeftForeArm', 'LeftHand', 'gripL'], ['RightArm', 'RightForeArm', 'RightHand', 'gripR']];
+    for(let i=0;i<sides.length;i++){
+      const bU = B[sides[i][0]], bF = B[sides[i][1]], bH = B[sides[i][2]], grip = cfg[sides[i][3]];
+      if(!bU || !bF || !bH || !grip) continue;
+      bU.getWorldPosition(_ik.A); bF.getWorldPosition(_ik.E); bH.getWorldPosition(_ik.W);
+      const L1 = _ik.A.distanceTo(_ik.E), L2 = _ik.E.distanceTo(_ik.W);
+      grip.getWorldPosition(_ik.gv);
+      const dRaw = _ik.A.distanceTo(_ik.gv) - wp;   // 손목 목표까지 거리(그립에서 shoulder 쪽으로 wp)
+      const dMax = L1 + L2 - 0.004;
+      if(dRaw > dMax) need = Math.max(need, dRaw - dMax);
+    }
+    return need;
+  }
   function applyRideIK(inst){
     const cfg = inst.ride; if(!cfg || !cfg.root) return;
     if(inst.motion !== 'Sitting') return;
@@ -2898,6 +2958,20 @@ SR.Avatar3D = (function(){
     inst.mesh.updateWorldMatrix(true, true);
     const wb = (cfg.wristPad == null) ? 0.052 : cfg.wristPad;
     const wp = (inst.g === 'f') ? ((cfg.wristPadF != null) ? cfg.wristPadF : wb) : ((cfg.wristPadM != null) ? cfg.wristPadM : wb);   // v53 — 여/남 실측 wristPad
+    /* v64 — 3D 의상 GLB(female_outfit_black) 대응: 의상 리그는 기본 모델보다 팔이 약 2% 짧고 어깨가 약간 높다 →
+       같은 lean 으로는 스쿠터에서 양손이 그립에 닿지 않는다(우측 6cm). 닿을 때까지 상체를 0.05rad 씩 추가로 숙여 자동 보정(최대 +0.30rad).
+       기본 여/남 모델은 이 블록을 타지 않아 v52~v60 실측 수치 불변. */
+    if(inst.outfit && inst._mk === inst.outfit){
+      for(let i=0;i<6;i++){
+        if(reachGap(B, cfg, wp) <= 0.002) break;
+        rotBoneWorld(B.Spine,  _ik.rightAxis, 0.05 * 0.30);
+        rotBoneWorld(B.Spine1, _ik.rightAxis, 0.05 * 0.35);
+        rotBoneWorld(B.Spine2, _ik.rightAxis, 0.05 * 0.35);
+        if(B.Neck) rotBoneWorld(B.Neck, _ik.rightAxis, -0.05 * 0.42);
+        if(B.Head) rotBoneWorld(B.Head, _ik.rightAxis, -0.05 * 0.42);
+        inst.mesh.updateWorldMatrix(true, true);
+      }
+    }
     solveArm(inst, B, 'LeftArm',  'LeftForeArm',  'LeftHand',  cfg.gripL,  1, _ik.rq, wp);
     solveArm(inst, B, 'RightArm', 'RightForeArm', 'RightHand', cfg.gripR, -1, _ik.rq, wp);
     /* v54 — 바이크 무릎 벌림(legSpread): hip 관절에서 허벅지를 차체 상방축(Y) 둘레로 yaw → 무릎이 탱크 양옆을 감싸고
@@ -2912,7 +2986,7 @@ SR.Avatar3D = (function(){
   function setRideIK(inst, cfg){ if(!inst) return; inst.ride = cfg || null; }
   function motionInfo(inst){
     const A = inst && inst.anim;
-    const out = { ready:!!(inst && inst.ready), g: inst ? inst.g : null, motion: inst ? (inst.motion || '') : '', cur: A ? A.cur : '',
+    const out = { ready:!!(inst && inst.ready), g: inst ? inst.g : null, outfit: inst ? (inst.outfit || '') : '', mk: inst ? (inst._mk || '') : '', motion: inst ? (inst.motion || '') : '', cur: A ? A.cur : '',
       time: A ? +A.mixer.time.toFixed(3) : 0, clips: A ? Object.keys(A.actions) : [], weights: {}, duration: 0 };
     if(!A) return out;
     for(const k in A.actions){
@@ -2955,15 +3029,37 @@ SR.Avatar3D = (function(){
   }
   function setGender(inst, g){
     if(!inst) return;
-    g = (g === 'f') ? 'f' : 'm';
+    g = normG(g);
     if(inst.g === g) return;
+    const want = modelKeyFor(g, inst.outfit);
+    inst.g = g;
+    if(inst._mk === want) return;                // 같은 GLB면 리빌드 없이 유지
     unmount(inst);
-    inst.g = g; inst.failed = false; inst.group.visible = false;
+    inst.failed = false; inst.group.visible = false;
     build(inst);
+  }
+  /* v64 — 3D 의상 GLB 스왑: 로드 전엔 기존 모델 유지 → 준비되면 같은 인스턴스를 자동 교체(IK·AnimationMixer 재바인딩) */
+  function setOutfit(inst, outfitId){
+    if(!inst) return;
+    const nid = (isOutfitId(outfitId) && outfitGender(outfitId) === inst.g) ? outfitId : '';
+    if((inst.outfit || '') === nid) return;
+    inst.outfit = nid;
+    const want = modelKeyFor(inst.g, nid);
+    if(inst._mk === want) return;
+    if(!inst.mesh){ inst.failed = false; build(inst); return; }   // 기본 모델도 아직 로드 전이면 새 키로 바로 빌드
+    const m = models[want];
+    if(m.state === 'ready'){ unmount(inst); inst.failed = false; build(inst); return; }
+    if(m.state === 'failed') return;                              // 실패한 의상 → 기본 모델 유지
+    loadModel(want, function(){
+      if(inst.dead || inst._mk === want) return;
+      if(modelKeyFor(inst.g, inst.outfit) !== want) return;
+      unmount(inst); inst.failed = false; build(inst);
+    });
   }
   function setParams(inst, o){
     if(!inst || !o) return;
     if(o.g) setGender(inst, o.g);
+    if(o.outfitId !== undefined) setOutfit(inst, o.outfitId);
     if(o.h != null) inst.h = Number(o.h) || inst.h;
     if(o.x != null) inst.x = Number(o.x) || 0;
     if(o.y != null) inst.y = Number(o.y) || 0;
@@ -2996,12 +3092,14 @@ SR.Avatar3D = (function(){
     inst.mesh = null; inst.ready = false; inst.dead = true;
   }
   function status(){
-    const md = (g)=>({ state:models[g].state, err:models[g].err, tris:models[g].tris, skinned:models[g].skinned, bones:models[g].bones, fallback:models[g].fallback,
-      clips: models[g].clips.map(function(c){ return { name:c.name, duration:+c.duration.toFixed(3), tracks:c.tracks.length }; }) });
-    return { files:FILES, modelH:MODEL_H, clipNames:CLIP_NAMES, f:md('f'), m:md('m'),
-      instances: instances.map(function(i){ const mi = motionInfo(i); return { g:i.g, h:i.h, direct:!!i.direct, ready:i.ready, failed:i.failed, visible:!!i.group.visible, want:!!i.visibleWant, hasMesh:!!i.mesh, motion:i.motion || '', cur:mi.cur, clips:mi.clips }; }) };
+    const md = (k)=>({ key:k, state:models[k].state, err:models[k].err, tris:models[k].tris, skinned:models[k].skinned, bones:models[k].bones, fallback:models[k].fallback,
+      clips: models[k].clips.map(function(c){ return { name:c.name, duration:+c.duration.toFixed(3), tracks:c.tracks.length }; }) });
+    const outfits = {}; for(const id in OUTFIT_FILES) outfits[id] = md(id);
+    return { files:FILES, outfitFiles:OUTFIT_FILES, modelH:MODEL_H, clipNames:CLIP_NAMES, f:md('f'), m:md('m'), outfits:outfits,
+      instances: instances.map(function(i){ const mi = motionInfo(i); return { g:i.g, outfit:i.outfit || '', mk:i._mk || '', h:i.h, direct:!!i.direct, ready:i.ready, failed:i.failed, visible:!!i.group.visible, want:!!i.visibleWant, hasMesh:!!i.mesh, motion:i.motion || '', cur:mi.cur, clips:mi.clips }; }) };
   }
-  return { FILES:FILES, MODEL_H:MODEL_H, CLIP_NAMES:CLIP_NAMES, preload:preload, loadModel:loadModel, modelReady:modelReady,
+  return { FILES:FILES, OUTFIT_FILES:OUTFIT_FILES, OUTFIT_GENDER:OUTFIT_GENDER, MODEL_H:MODEL_H, CLIP_NAMES:CLIP_NAMES, preload:preload, loadModel:loadModel, loadOutfit:loadOutfit, modelReady:modelReady,
+    urlFor:urlFor, outfitFile:outfitFile, setOutfit:setOutfit,
     make:make, setGender:setGender, setParams:setParams, setVisible:setVisible, pose:pose, setMotion:setMotion, tick:tick,
     dispose:dispose, status:status, motionInfo:motionInfo, boneInfo:boneInfo, setRideIK:setRideIK };
 })();

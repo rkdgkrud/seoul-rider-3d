@@ -223,6 +223,14 @@ function avThumbHtml(id, g, cls, alt, imgId, own){
   return '<span class="dt-avth' + (cls ? ' ' + cls : '') + '"><img' + (imgId ? ' id="' + esc(imgId) + '"' : '') + ' src="' + esc(it ? ('assets/avatars/' + it.file) : '') + '" alt="' + esc(alt || '') + '" draggable="false"></span>';
 }
 function avOwned(id){ return AV.owned.indexOf(id) >= 0; }
+/* v64 — 3D 의상 GLB 스왑: 여성 코디 중 SR.Avatar3D.OUTFIT_FILES에 등록된(GLBo 있는) 아이템이면 그 id, 아니면 '' */
+function avOutfitOf(id){
+  try{
+    const it = avShopItem(id); if(!it || it.g === 'm') return '';
+    return (window.SR && SR.Avatar3D && SR.Avatar3D.outfitFile && SR.Avatar3D.outfitFile(id)) ? id : '';
+  }catch(e){ return ''; }
+}
+function fitHas3D(it){ return !!(it && avOutfitOf(it.id)); }
 function avEquippedId(g){
   g = g === 'f' ? 'f' : 'm';
   const it = avShopItem(AV.equipped && AV.equipped[g]);
@@ -3065,13 +3073,16 @@ function lbApplyAvatar(ent){
   const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, 0); sp.renderOrder = 2;
   ent.root.add(sp); ent.avatarSprite = sp; ent.avUrl = url; ent.labelY = dm.top + 0.14;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
-  /* v41 — 진짜 3D GLB 아바타(성별 여/남)를 root 자식으로 배치 · 준비되면 2D 스프라이트 숨김(대기·실패 시 폴백) */
+  /* v41 — 진짜 3D GLB 아바타(성별 여/남)를 root 자식으로 배치 · 준비되면 2D 스프라이트 숨김(대기·실패 시 폴백)
+     v64 — 내 캐릭터가 3D 의상 GLB(예: female_outfit_black)를 입고 있으면 그 리깅 GLB 로 교체 */
   if(window.SR && SR.Avatar3D){
+    const avIt = avItemByUrl(url);
+    const outfitId = ent.isMe ? avOutfitOf(avIt ? avIt.id : '') : '';
     if(!ent.avatar3d){
-      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:LB_AV3_H, x:0, y:0, z:0, sprite:sp });
+      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:LB_AV3_H, x:0, y:0, z:0, sprite:sp, outfitId:outfitId });
       ent.avatar3d.isLounge = true;
     } else {
-      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:LB_AV3_H, x:0, y:0, z:0 });
+      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:LB_AV3_H, x:0, y:0, z:0, outfitId:outfitId });
     }
     ent.avatar3d.sprite = sp;
     SR.Avatar3D.setVisible(ent.avatar3d, true);
@@ -3630,13 +3641,15 @@ function scApplyAvatar(ent, id){
   const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, -0.12); sp.renderOrder = 3;
   ent.root.add(sp); ent.avatarSprite = sp; ent.avId = id; ent.avSpriteY = dm.cy;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
-  /* v41 — 1:1 테이블도 진짜 3D GLB 아바타(서로 마주 보도록 root 회전 그대로) · v43 Sitting 클립 + 의자 높이 Y */
+  /* v41 — 1:1 테이블도 진짜 3D GLB 아바타(서로 마주 보도록 root 회전 그대로) · v43 Sitting 클립 + 의자 높이 Y
+     v64 — 내 캐릭터(SC.me)가 3D 의상 GLB를 입고 있으면 그 리깅 GLB 로 교체 */
   if(window.SR && SR.Avatar3D){
+    const outfitId = (ent === SC.me) ? avOutfitOf(id) : '';
     if(!ent.avatar3d){
-      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0, sprite:sp });
+      ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0, sprite:sp, outfitId:outfitId });
       ent.avatar3d.isTable = true;
     } else {
-      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0 });
+      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0, outfitId:outfitId });
     }
     ent.avatar3d.sprite = sp;
     SR.Avatar3D.setVisible(ent.avatar3d, true);
@@ -4337,8 +4350,10 @@ function fitItemCardsHtml(list, g){
     const sel = (FIT.selType === 'item' && FIT.previewId === it.id);
     const eq = avEquippedId(g) === it.id, own = avOwned(it.id);
     const b = eq ? { c:'equip', t:'착용 중' } : own ? { c:'own', t:'보유' } : (!it.price ? { c:'free', t:'무료' } : { c:'gem', t:'💎 ' + it.price });
-    h += '<button class="fit-card' + (sel ? ' on' : '') + (own ? ' own' : '') + (eq ? ' eq' : '') + '" type="button" data-fit="pick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · ' + b.t) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+    const is3d = fitHas3D(it);
+    h += '<button class="fit-card' + (sel ? ' on' : '') + (own ? ' own' : '') + (eq ? ' eq' : '') + '" type="button" data-fit="pick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · ' + b.t + (is3d ? ' · 3D 모델' : '')) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
          '<span class="fit-thumb"><img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false"></span>' +
+         (is3d ? '<span class="fit-3d" aria-label="게임 속 3D 모델 적용">3D</span>' : '') +   // v64 — 어느 코디가 진짜 3D 캐릭터까지 적용되는지 한눈에 안내
          '<span class="fit-bdg ' + b.c + '">' + esc(b.t) + '</span>' +
          '<span class="fit-ck">✓</span>' +
          '</button>';
@@ -4382,8 +4397,10 @@ function fitQuickHtml(g){
   for(const it of list){
     const sel = (FIT.selType === 'item' && FIT.previewId === it.id);
     const eq = avEquippedId(g) === it.id, own = avOwned(it.id);
-    h += '<button class="fit-qcard' + (sel ? ' on' : '') + (eq ? ' eq' : '') + '" type="button" data-fit="quick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · 전신 코디 미리보기') + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+    const is3d = fitHas3D(it);
+    h += '<button class="fit-qcard' + (sel ? ' on' : '') + (eq ? ' eq' : '') + '" type="button" data-fit="quick" data-id="' + esc(it.id) + '" aria-label="' + esc(it.name + ' · 전신 코디 미리보기' + (is3d ? ' · 3D 모델' : '')) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
          '<img src="' + esc(avFileUrl(it.id)) + '" alt="" draggable="false">' +
+         (is3d ? '<span class="fit-3d">3D</span>' : '') +
          (own ? '' : '<span class="fit-qgem">💎 ' + it.price + '</span>') +
          '<span class="fit-qck">✓</span>' +
          '</button>';
@@ -4399,9 +4416,9 @@ function renderFit(){
   const bal = fitWrap.querySelector('#fitBal b'); if(bal) bal.textContent = fmtG(wBal());
   const st0 = fitScroll ? fitScroll.scrollTop : 0;
   let h = '';
-  if(FIT.tab === 'dress'){ h += fitSecHtml(g, 'hair') + fitSecHtml(g, 'face') + fitSecHtml(g, 'outfit') + '<div class="fit-note">👗 새 코디·성형은 <b>2D 프로필·피팅룸 즉시 반영</b> / 3D 모델 순차 확대 중</div>'; }
+  if(FIT.tab === 'dress'){ h += fitSecHtml(g, 'hair') + fitSecHtml(g, 'face') + fitSecHtml(g, 'outfit') + '<div class="fit-note">👗 새 코디·성형은 <b>2D 프로필·피팅룸 즉시 반영</b> · <b>3D</b> 배지 코디는 게임 속 3D 캐릭터까지 즉시 교체 / 나머지 3D 모델 순차 확대 중</div>'; }
   else if(FIT.tab === 'face'){ h += '<div class="fit-note">🙂 얼굴 성형은 <b>무료 초상화 프리셋</b>이에요 · 고르고 <b>✓ 적용하기</b>를 누르면 저장돼요 · <b>2D 프로필·피팅룸 즉시 반영</b> / 3D 모델 순차 확대 중</div>' + fitSecHtml(g, 'face', true); }
-  else { h += '<div class="fit-note">👕 내 옷장 — 보유 중인 헤어·코디만 보여요.</div>' + fitSecHtml(g, 'hair', false, true) + fitSecHtml(g, 'outfit', false, true); }
+  else { h += '<div class="fit-note">👕 내 옷장 — 보유 중인 헤어·코디만 보여요 · <b>3D</b> 배지 코디는 게임 속 3D 캐릭터 즉시 교체</div>' + fitSecHtml(g, 'hair', false, true) + fitSecHtml(g, 'outfit', false, true); }
   fitScroll.innerHTML = h;
   fitScroll.scrollTop = st0;
   const ql = fitQuick ? fitQuick.scrollLeft : 0;
@@ -4415,7 +4432,7 @@ function renderFit(){
   } else {
     const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(g));
     if(nm) nm.textContent = (g === 'f' ? '👩 ' : '👨 ') + (it ? it.name : '');
-    if(sub) sub.textContent = it ? (avEquippedId(it.g) === it.id ? '착용 중' : avOwned(it.id) ? '보유 중 · 적용하면 착용' : '💎 ' + it.price + ' · 적용 시 구매 확인') : '';
+    if(sub) sub.textContent = it ? (avEquippedId(it.g) === it.id ? '착용 중' : avOwned(it.id) ? '보유 중 · 적용하면 착용' : '💎 ' + it.price + ' · 적용 시 구매 확인') + (fitHas3D(it) ? ' · 🎮 3D 모델' : '') : '';
   }
   if(fitCtx) fitCtx.textContent = fitCtxText();
 }
