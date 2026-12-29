@@ -766,7 +766,7 @@ const AV3_SIT_DY = 0.025;    // v43 — 식당 의자(좌판 상단 0.495m)에 S
 let avCharSpeedMul = 1;      // v43 — QA/디버그 훅(도보 속도 배율 · Running 전환 검증)
 const AV3_VEH = {
   scooter: { h:1.74, x:0,     y:0.34,  z:-0.30, tilt:0.04 },   // v52 — 실사 스쿠터(안장 0.794 · 플로어보드 0.342) 기준 재정렬
-  bike:    { h:1.72, x:0,     y:0.555, z:-0.105, tilt:0.06 },  // v53 — 바이크 그립 IK (클립온 그립 z 0.44 에 닿도록 앞으로·포워드 리안)
+  bike:    { h:1.72, x:0,     y:0.372, z:-0.127, tilt:0.06 },  // v54 — 실사 바이크(안장 0.82 · 그립 1.045) 기준 재정렬 + 무릎 벌림 legSpread
   super:   { h:1.40, x:-0.36, y:0.22,  z:0.02,  tilt:0.05 },
   heli:    { h:1.45, x:0,     y:0.72,  z:0.15,  tilt:0.02 }
 };
@@ -787,7 +787,7 @@ const AV3_VEH = {
     // v52 — 스쿠터 라이더 핸들 그립 라이딩 IK · v53 — 바이크 클립온 그립 IK 확장 + 여/남 실측 wristPad 미세 튜닝
     if((k === 'scooter' || k === 'bike') && r.gripL && r.gripR && AV3.setRideIK){
       const isBike = (k === 'bike');
-      AV3.setRideIK(r.avatar3d, { root:VROOT[k], gripL:r.gripL, gripR:r.gripR, lean:(isBike ? 0.78 : 0.40), wristPadF:(isBike ? 0.040 : 0.038), wristPadM:(isBike ? 0.040 : 0.040) });
+      AV3.setRideIK(r.avatar3d, { root:VROOT[k], gripL:r.gripL, gripR:r.gripR, lean:(isBike ? 0.72 : 0.40), wristPadF:(isBike ? 0.040 : 0.038), wristPadM:(isBike ? 0.040 : 0.040), legSpread:(isBike ? 0.28 : 0) });   // v54 — 바이크 legSpread 0.28
     }
   }
   AV3.preload();   // 여/남 GLB 1회 비동기 로드(준비 전엔 2.5D 빗보드 폴백)
@@ -863,6 +863,7 @@ function activeVeh(){ return VROOT[vehKind(activeVehId())] || scooter; }
 function applyActiveVehLook(){
   const v = vehById(activeVehId()) || D.vehicles[0];
   if(v.kind === 'scooter'){ A.applyScooterLook(scooter, G.scooterLv, G.boxLv); return; }
+  if(v.kind === 'bike' && A.applyBikeLook) A.applyBikeLook(VROOT.bike, G.boxLv);   // v54 — 바이크 배달통 레벨 외형(공용 boxLevels)
   const g = VROOT[v.kind]; if(g && A.applyVehicleVariant) A.applyVehicleVariant(g, v);
 }
 
@@ -7916,7 +7917,7 @@ function updateDrive(dt, t){
   vg.rotation.x = U.damp(vg.rotation.x, clamp(-accel * 0.0045, -0.05, 0.055) + Math.sin(t*13.0) * 0.003 * spdN, 7, dt);
   const refs = vg.userData.refs;
   if(refs.wheels){
-    const wheelR = (kind === 'scooter') ? (refs.wheelR || 0.27) : 0.315;   // v52 — 스쿠터 실사 타이어 반경 0.27m
+    const wheelR = refs.wheelR || (kind === 'scooter' ? 0.27 : 0.315);   // v52 — 스쿠터 실사 타이어 반경 0.27m · v54 바이크 0.325
     for(const w of refs.wheels) w.rotation.x += (G.speed / wheelR) * dt;
   }
   if(refs.steerG){                                                          // v52/v53 — 조향 그룹(스쿠터 핸들바·카울·앞바퀴 · 바이크 클립온/그립) 레익축 회전
@@ -7969,8 +7970,8 @@ function updateDrive(dt, t){
   if(twoWheel && G.handleView){
     // v52 — 실사 스쿠터 좌석(0.794) 기준 라이더 눈높이 1.50 · 거치대 폰(y≈1.17, z≈0.17)이 화면 하단에 보이도록 살짝 아래 시선
     const isSc = (kind === 'scooter');
-    const eyeY = isSc ? 1.43 : 1.84, eyeZ = isSc ? -0.04 : (kind === 'bike' ? 0.0 : -0.06);
-    const yawOff = kind === 'bike' ? 0.40 : (isSc ? 0.06 : 0.28), pit = kind === 'bike' ? 1.9 : (isSc ? 2.0 : 0.6);
+    const eyeY = isSc ? 1.43 : 1.42, eyeZ = isSc ? -0.04 : (kind === 'bike' ? -0.02 : -0.06);
+    const yawOff = kind === 'bike' ? 0.08 : (isSc ? 0.06 : 0.28), pit = kind === 'bike' ? 1.85 : (isSc ? 2.0 : 0.6);
     const lookYaw = G.pos.yaw + orbit.yaw + yawOff;
     const ex = G.pos.x + Math.sin(G.pos.yaw)*eyeZ, ez = G.pos.z + Math.cos(G.pos.yaw)*eyeZ;
     cam.position.set(ex, gy + eyeY, ez);
@@ -7984,8 +7985,8 @@ function updateDrive(dt, t){
     // v44 — 기본 정후면(orbit 0) 스쿠터 카메라: 높이 2.92→3.22 · 거리 6.0→6.30 · 약한 3/4 오프셋(0.34m) + 시선 살짝 낮춤(lookAhead 2.9→2.65 · lookAt y 1.86→1.50)
     //        → 배달통(상단 ~1.41m) 뒤에 가리던 라이더 상체·허리까지 보임 (핸들 뷰·충돌·안장 정합은 불변 · 드로우콜 예산 유지)
     // v52 — 실사 스쿠터 비율(안장 0.794 · 머리 ~1.45 · 배달통 상단 ~1.24)에 맞춰 추격 카메라도 재정렬
-    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.6 : 4.90) + ratioN*1.00 + (heal ? 1.4 : 0);
-    const height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.74 : 2.58) + ratioN*0.32 - (heal ? 0.62 : 0);
+    const dist = (kind === 'super' ? 7.4 : kind === 'bike' ? 5.05 : 4.90) + ratioN*1.00 + (heal ? 1.4 : 0);
+    const height = (kind === 'super' ? 3.15 : kind === 'bike' ? 2.46 : 2.58) + ratioN*0.32 - (heal ? 0.62 : 0);
     const orbK = clamp(1 - Math.abs(orbit.yaw)/Math.PI, 0, 1); // 1=뒤(추격), 0=앞(얼굴)
     const shOff = (kind === 'scooter') ? 0.34 * (heal ? 0.4 : 1) * orbK : 0;   // v44 — 스쿠터만 약한 3/4 어깨 너머 오프셋(바이크·슈퍼카 기존 유지)
     const rgtX = -fz, rgtZ = fx;   // 차량 오른쪽(화면 오른쪽)
@@ -7994,8 +7995,8 @@ function updateDrive(dt, t){
     const dXZ = heal ? 3.8 : 5.5, dY = heal ? 3.0 : 4.5;
     chase.x = U.damp(chase.x, tx, dXZ, dt); chase.y = U.damp(chase.y, ty, dY, dt); chase.z = U.damp(chase.z, tz, dXZ, dt);
     cam.position.set(chase.x, chase.y, chase.z);
-    const lookAhead = (heal ? 3.8 : (kind === 'scooter' ? 2.15 : 2.9))*orbK + 0.3;
-    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : (kind === 'scooter' ? 1.16 : 1.86), 1-orbK) + (kind === 'super' ? 0.15 : 0) - (heal ? 0.22 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
+    const lookAhead = (heal ? 3.8 : (kind === 'scooter' ? 2.15 : (kind === 'bike' ? 2.45 : 2.9)))*orbK + 0.3;
+    cam.lookAt(G.pos.x + fx*lookAhead + (-fz)*scooterSteerVisual*0.5*orbK, gy + U.lerp(1.3, kind === 'super' ? 0.9 : (kind === 'scooter' ? 1.16 : (kind === 'bike' ? 1.38 : 1.86)), 1-orbK) + (kind === 'super' ? 0.15 : 0) - (heal ? 0.22 : 0), G.pos.z + fz*lookAhead + fx*scooterSteerVisual*0.5*orbK);
     cam.rotateZ(-scooterSteerVisual * (heal ? 0.035 : 0.055) * clamp(Math.abs(G.speed)/14, 0, 1));
     cam.fov = U.damp(cam.fov, targetFov, 3.4, dt); cam.updateProjectionMatrix();
   }
