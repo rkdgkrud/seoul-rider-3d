@@ -204,19 +204,66 @@ function avItemByUrl(url){ const s = String(url || ''); if(!s) return null; cons
 /* v31 P5 — 고퀄 아바타 썸네일(비율 유지 · 얼굴 안 잘림: object-fit:cover + object-position:top center)
    avatarId가 없거나 잘못되면 성별 기본(female_base/male_base)으로 폴백 */
 function avThumbUrl(id, g){ const it = avShopItem(id) || avShopItem(avDefaultId(g)); return it ? ('assets/avatars/' + it.file) : ''; }
-/* v63 — 내 아바타 썸네일은 성형 얼굴(FACE[g])이 적용돼 있으면 초상화로 표시 · 상대 썸네일은 옷 아바타 그대로 */
+/* v65 — 내 아바타 썸네일은 [현재 착용 옷 이미지 + 성형 얼굴 패치 레이어] 합성 · 상대 썸네일은 옷 아바타 그대로
+   v63 초상화 통째 교체(옷·헤어까지 바뀌던 문제) 폐지 → 옷·헤어는 그대로, 얼굴(패치)만 독립 합성 */
 function avMeThumbInfo(g){
   g = g === 'm' ? 'm' : 'f';
   const f = (typeof faceFor === 'function') ? faceFor(g) : null;
-  if(f && f.file) return { url:'assets/avatars/' + f.file, face:f };
   const it = avShopItem(myAvatarId()) || avShopItem(avDefaultId(g));
-  return { url: it ? ('assets/avatars/' + it.file) : '', face:null };
+  const url = it ? ('assets/avatars/' + it.file) : '';
+  const hasPatch = !!(f && f.patch);
+  return { url, item:it, face:hasPatch ? f : null, patchUrl:hasPatch ? ('assets/avatars/' + f.patch) : '' };
+}
+/* v65 — .dt-avth.fc 안의 작은 캔버스를 object-fit:cover(top center)와 동일하게 맞춰 얼굴 패치 정합 유지 */
+const FC_RO = (typeof ResizeObserver !== 'undefined') ? new ResizeObserver((ents)=>{
+  for(const e of ents){ const box = e.target; if(box && box.querySelectorAll) box.querySelectorAll('.fc-stage').forEach(st=>fcFitStage(st)); }
+}) : null;
+function fcFitStage(st){
+  if(!st || !st.parentNode) return;
+  const box = st.parentNode, w = box.clientWidth, h = box.clientHeight;
+  if(!w || !h) return;
+  const g = st.getAttribute('data-g') === 'm' ? 'm' : 'f';
+  const base = (typeof FIT_PATCH_BASE !== 'undefined') ? FIT_PATCH_BASE[g] : { w:g==='m'?276:540, h:720 };
+  const k = Math.max(w / base.w, h / base.h), sw = base.w * k, sh = base.h * k;
+  st.style.width = sw.toFixed(2) + 'px';
+  st.style.height = sh.toFixed(2) + 'px';
+  st.style.left = ((w - sw) / 2).toFixed(2) + 'px';
+  st.style.top = '0px';
+  st.setAttribute('data-box', w + 'x' + h);
+}
+function hydrateFaceComps(root){
+  const scope = root && root.querySelectorAll ? root : document;
+  scope.querySelectorAll('.dt-avth.fc').forEach(box=>{
+    const st = box.querySelector('.fc-stage'); if(!st) return;
+    if(FC_RO && !st.__fcObs){ FC_RO.observe(box); st.__fcObs = 1; }
+    fcFitStage(st);
+  });
+}
+if(typeof MutationObserver !== 'undefined'){
+  try{
+    new MutationObserver(muts=>{
+      for(const m of muts){
+        for(const n of m.addedNodes){
+          if(!n || n.nodeType !== 1) continue;
+          if(n.classList && n.classList.contains('dt-avth') && n.classList.contains('fc')) hydrateFaceComps(n.parentNode || n);
+          else if(n.querySelectorAll && n.querySelectorAll('.dt-avth.fc').length) hydrateFaceComps(n);
+        }
+      }
+    }).observe(document.body, { childList:true, subtree:true });
+  }catch(e){}
 }
 function avThumbHtml(id, g, cls, alt, imgId, own){
   if(own){
-    const mi = avMeThumbInfo(g);
-    if(mi.face){
-      return '<span class="dt-avth face' + (cls ? ' ' + cls : '') + '"><img' + (imgId ? ' id="' + esc(imgId) + '"' : '') + ' src="' + esc(mi.url) + '" alt="' + esc(alt || '') + '" draggable="false" data-face="' + esc(mi.face.id) + '" style="object-position:' + esc(mi.face.pos || '50% 18%') + '"></span>';
+    const og = (typeof myGender === 'function') ? myGender() : (g === 'm' ? 'm' : 'f');
+    const mi = avMeThumbInfo(og);
+    if(mi.face && mi.patchUrl){
+      const oid = mi.item ? mi.item.id : avDefaultId(og);
+      const pv = facePatchVals(oid, og, mi.face);
+      return '<span class="dt-avth facecomp fc' + (cls ? ' ' + cls : '') + '" data-face="' + esc(mi.face.id) + '" data-outfit="' + esc(oid) + '" data-g="' + og + '">' +
+        '<span class="fc-stage" data-g="' + og + '">' +
+          '<img class="fc-base"' + (imgId ? ' id="' + esc(imgId) + '"' : '') + ' src="' + esc(mi.url) + '" alt="' + esc(alt || '') + '" draggable="false" data-face="' + esc(mi.face.id) + '" data-outfit="' + esc(oid) + '">' +
+          '<img class="fc-face" src="' + esc(mi.patchUrl) + '" alt="" draggable="false" data-face="' + esc(mi.face.id) + '" style="left:' + pv.left + '%;top:' + pv.top + '%;width:' + pv.width + '%;height:' + pv.height + '%">' +
+        '</span></span>';
     }
   }
   const it = avShopItem(id) || avShopItem(avDefaultId(g));
@@ -910,28 +957,21 @@ function lobbyMembers(){
   return out;
 }
 /* v31 P5 — 로비 내 현재 착용 아바타 썸네일 카드(탭 → 옷장) */
-function myAvatarCardHtml(){
+function myAvatarCardInnerHtml(){
   const g = myGender(), id = myAvatarId();
   const it = avShopItem(id) || avShopItem(avDefaultId(g));
   const fc = (typeof faceFor === 'function') ? faceFor(g) : null;
-  return '<button class="dt-meav" type="button" data-dt="wardrobeOpen" id="dtLobbyMeAv" aria-label="내 아바타 · 꾸미기 옷장 열기">' +
-    avThumbHtml(id, g, 'dt-meav-th', '내 아바타', 'dtMeAvImg', true) +
+  return avThumbHtml(id, g, 'dt-meav-th', '내 아바타', 'dtMeAvImg', true) +
     '<span class="dt-meav-tx"><i>내 아바타 · ' + (g === 'f' ? '👩 여자' : '👨 남자') + '</i><b>' + esc(myNick()) + '</b><em>' + esc((it ? it.name : '기본 세트') + (fc && fc.file ? ' · 🙂 ' + fc.name : '')) + '</em></span>' +
-    '<span class="dt-meav-cta">👗 꾸미기 ›</span></button>';
+    '<span class="dt-meav-cta">👗 꾸미기 ›</span>';
+}
+function myAvatarCardHtml(){
+  return '<button class="dt-meav" type="button" data-dt="wardrobeOpen" id="dtLobbyMeAv" aria-label="내 아바타 · 꾸미기 옷장 열기">' + myAvatarCardInnerHtml() + '</button>';
 }
 function updateMyAvatarCard(){
   const box = $('dtLobbyMeAv'); if(!box) return;
-  const g = myGender(), id = myAvatarId();
-  const it = avShopItem(id) || avShopItem(avDefaultId(g));
-  const mi = avMeThumbInfo(g);
-  const img = $('dtMeAvImg'); const u = mi.url;
-  if(img){
-    if(img.getAttribute('src') !== u) img.setAttribute('src', u);
-    img.style.objectPosition = mi.face ? (mi.face.pos || '50% 18%') : '';
-    if(mi.face) img.setAttribute('data-face', mi.face.id); else img.removeAttribute('data-face');
-    const th = img.parentNode; if(th && th.classList) th.classList.toggle('face', !!mi.face);
-  }
-  const em = box.querySelector('.dt-meav-tx em'); if(em) em.textContent = (it ? it.name : '기본 세트') + (mi.face ? ' · 🙂 ' + mi.face.name : '');
+  box.innerHTML = myAvatarCardInnerHtml();
+  hydrateFaceComps(box);
 }
 function showLobby(){
   st.screen = 'lobby'; setWrapMode('dt-opaque'); st.inLobby = true;
@@ -4262,14 +4302,46 @@ function doWdBuy(id){
    v42의 CSS filter 꼼수(peach/rose/cool) 폐지 → 성별별 진짜 초상화(natural 기본 + 여 f1~f4 / 남 m1~m2)
    · 기존 저장값(peach/rose/cool 등)은 그대로 natural 로 안전 폴백(오류 0) */
 const FIT_FACES = [
-  { id:'natural', g:'', name:'내추럴', note:'기본 얼굴 · 무보정', file:'' },
-  { id:'f1_cat_chic', g:'f', name:'고양이 시크', note:'올라간 고양이 눈매 · 레드립 · 흑발', file:'face_f1_cat_chic.webp', pos:'50% 18%' },
-  { id:'f2_puppy_pure', g:'f', name:'강아지 청순', note:'크고 둥근 눈 · 코랄립 · 밀크브라운', file:'face_f2_puppy_pure.webp', pos:'50% 18%' },
-  { id:'f3_juicy_doll', g:'f', name:'과즙 인형', note:'애교살 · 핑크 글로스 립 · 볼 홍조', file:'face_f3_juicy_doll.webp', pos:'50% 18%' },
-  { id:'f4_girlcrush_smoky', g:'f', name:'걸크러시 스모키', note:'스모키 · 두꺼운 아이라인 · 누드립 · 은발', file:'face_f4_girlcrush_smoky.webp', pos:'50% 18%' },
-  { id:'m1_sharp_cold', g:'m', name:'날카로운 차도남', note:'올라간 차가운 눈 · 짙은 눈썹 · 흑발', file:'face_m1_sharp_cold.webp', pos:'50% 18%' },
-  { id:'m2_soft_puppy', g:'m', name:'부드러운 멍뭉미', note:'둥근 눈 · 밝은 브라운 헤어 · 미소', file:'face_m2_soft_puppy.webp', pos:'50% 18%' }
+  { id:'natural', g:'', name:'내추럴', note:'기본 얼굴 · 무보정', file:'', patch:'' },
+  { id:'f1_cat_chic', g:'f', name:'고양이 시크', note:'올라간 고양이 눈매 · 레드립 · 흑발', file:'face_f1_cat_chic.webp', patch:'face_patch_f1_cat_chic.webp', pos:'50% 18%' },
+  { id:'f2_puppy_pure', g:'f', name:'강아지 청순', note:'크고 둥근 눈 · 코랄립 · 밀크브라운', file:'face_f2_puppy_pure.webp', patch:'face_patch_f2_puppy_pure.webp', pos:'50% 18%' },
+  { id:'f3_juicy_doll', g:'f', name:'과즙 인형', note:'애교살 · 핑크 글로스 립 · 볼 홍조', file:'face_f3_juicy_doll.webp', patch:'face_patch_f3_juicy_doll.webp', pos:'50% 18%' },
+  { id:'f4_girlcrush_smoky', g:'f', name:'걸크러시 스모키', note:'스모키 · 두꺼운 아이라인 · 누드립 · 은발', file:'face_f4_girlcrush_smoky.webp', patch:'face_patch_f4_girlcrush_smoky.webp', pos:'50% 18%' },
+  { id:'m1_sharp_cold', g:'m', name:'날카로운 차도남', note:'올라간 차가운 눈 · 짙은 눈썹 · 흑발', file:'face_m1_sharp_cold.webp', patch:'face_patch_m1_sharp_cold.webp', pos:'50% 18%' },
+  { id:'m2_soft_puppy', g:'m', name:'부드러운 멍뭉미', note:'둥근 눈 · 밝은 브라운 헤어 · 미소', file:'face_m2_soft_puppy.webp', patch:'face_patch_m2_soft_puppy.webp', pos:'50% 18%' }
 ];
+/* v65 — 얼굴 전용 투명 패치(face_patch_*.webp)는 기본 아바타(female_base/male_base)의 얼굴 좌표에
+   1:1 정합된 전체 캔버스 레이어 · 각 코디 이미지의 얼굴 앵커/스케일(FIT_FACE_CAL)에 맞춰 비균일 합성한다. */
+const FIT_PATCH_BASE = {
+  f: { w:540, h:720, cx:271.0, ey:144.5, chin:177.5, rx:40.0 },
+  m: { w:276, h:720, cx:122.5, ey:78.0, chin:112.5, rx:37.5 }
+};
+const FIT_FACE_CAL = {
+  female_outfit_red_dress:    { cx:269.5, ey:138.5, chin:176.0, rx:43.5 },
+  female_outfit_rider_jacket: { cx:267.5, ey:142.5, chin:172.0, rx:42.0 },
+  female_outfit_denim_y2k:    { cx:268.5, ey:148.0, chin:181.0, rx:37.0 },
+  female_outfit_suit_emerald: { cx:267.0, ey:143.0, chin:177.0, rx:41.0 },
+  male_outfit_navy_suit:      { cx:122.0, ey:71.0,  chin:117.5, rx:34.5 },
+  male_outfit_varsity:        { cx:122.0, ey:83.0,  chin:116.0, rx:34.0 },
+  male_outfit_beige_coat:     { cx:125.0, ey:81.0,  chin:117.0, rx:33.0 }
+};
+function fitFaceCal(id, g){
+  g = g === 'm' ? 'm' : 'f';
+  const c = FIT_FACE_CAL[id];
+  return c ? c : FIT_PATCH_BASE[g];
+}
+function facePatchUrl(f){ return (f && f.patch) ? ('assets/avatars/' + f.patch) : ''; }
+/* 전체 캔버스 대비 패치 레이어의 % 좌표(썸네일 · 스테이지 공용) — 옷·헤어는 1도 가리지 않고 얼굴만 정합 */
+function facePatchVals(itemId, g, f){
+  g = g === 'm' ? 'm' : 'f';
+  const base = FIT_PATCH_BASE[g], cal = fitFaceCal(itemId, g);
+  const tx = cal.rx / base.rx, ty = (cal.chin - cal.ey) / (base.chin - base.ey);
+  return { g, base, cal, tx, ty,
+    left:+((cal.cx - base.cx * tx) / base.w * 100).toFixed(3),
+    top:+((cal.ey - base.ey * ty) / base.h * 100).toFixed(3),
+    width:+(tx * 100).toFixed(3),
+    height:+(ty * 100).toFixed(3) };
+}
 function fitFacesFor(g){ g = g === 'm' ? 'm' : 'f'; return FIT_FACES.filter(f => f.id === 'natural' || f.g === g); }
 function faceById(id, g){ const list = g ? fitFacesFor(g) : FIT_FACES; for(const x of list){ if(x.id === id) return x; } return FIT_FACES[0]; }
 function faceFor(g){ g = g === 'm' ? 'm' : 'f'; return faceById(FACE[g], g); }
@@ -4281,7 +4353,7 @@ const FACE = { v:2, f:'natural', m:'natural' };
 function saveFace(){ try{ SR.store.set('avatarFace', FACE); }catch(e){} }
 const FIT = { open:false, from:'', gender:'f', tab:'dress', selType:'item', previewId:'', faceId:'natural', rotY:0, modal:false, buyLock:0, savedWine:null };
 const WFIT = { active:false, gender:'f', show3d:true, rot:0 };
-let fitWrap = null, fitScroll = null, fitQuick = null, fitImg = null, fitImgWrap = null, fitCtx = null, fitModal = null;
+let fitWrap = null, fitScroll = null, fitQuick = null, fitImg = null, fitFacImg = null, fitImgWrap = null, fitCtx = null, fitModal = null;
 const fitDrag = { id:null, x:0, rot:0 };
 
 function ensureFitDom(){
@@ -4292,7 +4364,7 @@ function ensureFitDom(){
   fitWrap.setAttribute('aria-hidden', 'true');
   fitWrap.innerHTML =
     '<div id="fitDrag" class="fit-drag" aria-label="아바타를 좌우로 드래그해서 360도 돌려 보세요"><span class="fit-drag-hint">↔ 드래그로 360° 돌려 보기</span></div>' +
-    '<div id="fitImgWrap" class="fit-imgwrap hidden"><img id="fitImg" class="fit-img" alt="실시간 아바타 미리보기" draggable="false"></div>' +
+    '<div id="fitImgWrap" class="fit-imgwrap hidden"><img id="fitImg" class="fit-img" alt="실시간 아바타 미리보기" draggable="false"><img id="fitFacImg" class="fit-facepatch" alt="성형 얼굴 레이어" draggable="false"></div>' +
     '<div class="fit-top">' +
       '<div class="fit-seg" role="group" aria-label="성별 전환 미리보기">' +
         '<button class="fit-gbtn f" type="button" data-fit="gender" data-g="f" aria-pressed="false">👩 여자</button>' +
@@ -4315,13 +4387,13 @@ function ensureFitDom(){
     '<div class="fit-quick" id="fitQuick" aria-label="전신 코디 퀵바"></div>' +
     '<div class="fit-modal hidden" id="fitModal" role="dialog" aria-modal="true"></div>';
   document.body.appendChild(fitWrap);
-  fitScroll = $('fitScroll'); fitQuick = $('fitQuick'); fitImg = $('fitImg'); fitImgWrap = $('fitImgWrap'); fitCtx = $('fitCtx'); fitModal = $('fitModal');
+  fitScroll = $('fitScroll'); fitQuick = $('fitQuick'); fitImg = $('fitImg'); fitFacImg = $('fitFacImg'); fitImgWrap = $('fitImgWrap'); fitCtx = $('fitCtx'); fitModal = $('fitModal');
   fitWrap.addEventListener('click', onFitClick);
   fitWrap.addEventListener('pointerdown', onFitDown, {passive:false});
   fitWrap.addEventListener('pointermove', onFitMove, {passive:false});
   fitWrap.addEventListener('pointerup', onFitUp);
   fitWrap.addEventListener('pointercancel', onFitUp);
-  window.addEventListener('resize', ()=>{ if(FIT.open){ const it = avShopItem(FIT.previewId); if(fitImgWrap && !fitImgWrap.classList.contains('hidden')){ if(fitImgWrap.classList.contains('face')) applyFitFacePos(); else if(it) applyFitImgPos(it); } } });
+  window.addEventListener('resize', ()=>{ if(FIT.open){ const it = avShopItem(FIT.previewId); if(fitImgWrap && !fitImgWrap.classList.contains('hidden') && it){ applyFitImgPos(it); if(fitImgWrap.classList.contains('facepatch')) applyFitPatchPos(it, faceById(FIT.faceId, FIT.gender)); } } });
 }
 function onFitDown(e){
   if(!e.target || e.target.id !== 'fitDrag') return;
@@ -4367,7 +4439,7 @@ function fitFaceCardsHtml(g, big){
     const saved = (faceFor(g).id === f.id);
     /* v63 — 초상화 카드는 object-fit:cover + object-position(상단 18%) 크롭으로 얼굴이 큼직하게 · natural 은 기존 기본 아바타 배경 크롭 */
     const thumb = f.file
-      ? '<span class="fit-thumb fit-faceth fit-faceimgw"><img class="fit-faceimg" src="' + esc(faceUrl(f)) + '" alt="" draggable="false" data-face="' + esc(f.id) + '" style="object-position:' + esc(f.pos || '50% 18%') + '"></span>'
+      ? '<span class="fit-thumb fit-faceth fit-faceimgw"><img class="fit-faceimg" src="' + esc(faceUrl(f)) + '" alt="" draggable="false" data-face="' + esc(f.id) + '" data-patch="' + esc(facePatchUrl(f)) + '" style="object-position:' + esc(f.pos || '50% 18%') + '"></span>'
       : '<span class="fit-thumb fit-faceth" style="background-image:url(\'' + esc(avFileUrl(avDefaultId(g))) + '\')"></span>';
     h += '<button class="fit-card face' + (sel ? ' on' : '') + (big ? ' fit-big' : '') + '" type="button" data-fit="face" data-id="' + f.id + '" aria-label="' + esc('얼굴 성형 ' + f.name + ' · ' + f.note + ' · 무료') + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
          thumb +
@@ -4380,7 +4452,7 @@ function fitFaceCardsHtml(g, big){
 function fitSecHtml(g, cat, big, ownedOnly){
   if(cat === 'face'){
     if(ownedOnly) return '';
-    return '<section class="fit-sec" data-sec="face"><header><span class="fit-sec-ico">🙂</span><b>얼굴 성형</b><i>' + fitFacesFor(g).length + '종 · 무료 초상화</i></header><div class="fit-row' + (big ? ' fit-big' : '') + '">' + fitFaceCardsHtml(g, big) + '</div></section>';
+    return '<section class="fit-sec" data-sec="face"><header><span class="fit-sec-ico">🙂</span><b>얼굴 성형</b><i>' + fitFacesFor(g).length + '종 · 얼굴만 변경 · 무료</i></header><div class="fit-row' + (big ? ' fit-big' : '') + '">' + fitFaceCardsHtml(g, big) + '</div></section>';
   }
   const all = fitItemList(g, cat, false), items = ownedOnly ? all.filter(it => avOwned(it.id)) : all;
   const label = cat === 'hair' ? '헤어' : '상의·코디';
@@ -4416,8 +4488,8 @@ function renderFit(){
   const bal = fitWrap.querySelector('#fitBal b'); if(bal) bal.textContent = fmtG(wBal());
   const st0 = fitScroll ? fitScroll.scrollTop : 0;
   let h = '';
-  if(FIT.tab === 'dress'){ h += fitSecHtml(g, 'hair') + fitSecHtml(g, 'face') + fitSecHtml(g, 'outfit') + '<div class="fit-note">👗 새 코디·성형은 <b>2D 프로필·피팅룸 즉시 반영</b> · <b>3D</b> 배지 코디는 게임 속 3D 캐릭터까지 즉시 교체 / 나머지 3D 모델 순차 확대 중</div>'; }
-  else if(FIT.tab === 'face'){ h += '<div class="fit-note">🙂 얼굴 성형은 <b>무료 초상화 프리셋</b>이에요 · 고르고 <b>✓ 적용하기</b>를 누르면 저장돼요 · <b>2D 프로필·피팅룸 즉시 반영</b> / 3D 모델 순차 확대 중</div>' + fitSecHtml(g, 'face', true); }
+  if(FIT.tab === 'dress'){ h += fitSecHtml(g, 'hair') + fitSecHtml(g, 'face') + fitSecHtml(g, 'outfit') + '<div class="fit-note">👗 <b>얼굴만 바뀌어요 · 옷·헤어와 자유롭게 조합 가능!</b> 성형 얼굴은 다른 옷·헤어를 골라도 그대로 유지돼요 · <b>3D</b> 배지 코디는 게임 속 3D 캐릭터까지 즉시 교체</div>'; }
+  else if(FIT.tab === 'face'){ h += '<div class="fit-note">🙂 <b>얼굴만 바뀌어요 · 옷·헤어와 자유롭게 조합 가능!</b> 눈·코·입·눈썹·윤곽만 교체하고 지금 입은 옷·헤어는 그대로 둬요 · 고르고 <b>✓ 적용하기</b>를 누르면 저장돼요</div>' + fitSecHtml(g, 'face', true); }
   else { h += '<div class="fit-note">👕 내 옷장 — 보유 중인 헤어·코디만 보여요 · <b>3D</b> 배지 코디는 게임 속 3D 캐릭터 즉시 교체</div>' + fitSecHtml(g, 'hair', false, true) + fitSecHtml(g, 'outfit', false, true); }
   fitScroll.innerHTML = h;
   fitScroll.scrollTop = st0;
@@ -4428,7 +4500,7 @@ function renderFit(){
   if(FIT.selType === 'face'){
     const f = faceById(FIT.faceId, g);
     if(nm) nm.textContent = '🙂 얼굴 성형 · ' + f.name;
-    if(sub) sub.textContent = (FACE[g] === f.id ? '성형 중 · ' : '') + f.note + ' · 무료';
+    if(sub) sub.textContent = (FACE[g] === f.id ? '성형 중 · ' : '') + f.note + ' · 얼굴만 변경 · 무료';
   } else {
     const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(g));
     if(nm) nm.textContent = (g === 'f' ? '👩 ' : '👨 ') + (it ? it.name : '');
@@ -4457,8 +4529,31 @@ function applyFitImgPos(it){
   fitImg.style.width = imgW.toFixed(1) + 'px';
   fitImg.style.top = top.toFixed(1) + 'px';
   fitImg.style.left = left.toFixed(1) + 'px';
+  FIT._geom = { g:g, left:left, top:top, imgW:imgW, imgH:imgH };
   const cx = left + (cv.centerX / cv.w) * imgW, hw = imgW * 0.225;
   FIT._imgRect = { x:+(cx - hw).toFixed(1), y:+(ih * 0.30).toFixed(1), w:+(hw * 2).toFixed(1), h:+(ih * 0.50).toFixed(1), r:+(cx + hw).toFixed(1), b:+(ih * 0.80).toFixed(1) };
+}
+/* v65 — 현재 옷 이미지 위에 성형 얼굴 패치를 같은 캔버스 좌표로 정합 합성 (옷·헤어 불변) */
+function applyFitPatchPos(it, f){
+  if(!fitFacImg || !it || !f || !f.patch || !FIT._geom) return false;
+  const g = it.g === 'm' ? 'm' : 'f';
+  const base = FIT_PATCH_BASE[g], cal = fitFaceCal(it.id, g), gm = FIT._geom;
+  const tx = cal.rx / base.rx, ty = (cal.chin - cal.ey) / (base.chin - base.ey);
+  const sc = gm.imgH / base.h;
+  const w = gm.imgW * tx, h = gm.imgH * ty;
+  const left = gm.left + (cal.cx - base.cx * tx) * sc;
+  const top = gm.top + (cal.ey - base.ey * ty) * sc;
+  const src = facePatchUrl(f);
+  if(fitFacImg.getAttribute('src') !== src) fitFacImg.setAttribute('src', src);
+  fitFacImg.style.display = 'block';
+  fitFacImg.style.width = w.toFixed(1) + 'px';
+  fitFacImg.style.height = h.toFixed(1) + 'px';
+  fitFacImg.style.left = left.toFixed(1) + 'px';
+  fitFacImg.style.top = top.toFixed(1) + 'px';
+  fitFacImg.setAttribute('data-face', f.id);
+  FIT._patchRect = { x:+left.toFixed(1), y:+top.toFixed(1), w:+w.toFixed(1), h:+h.toFixed(1), r:+(left + w).toFixed(1), b:+(top + h).toFixed(1) };
+  FIT._patchVals = { tx:+tx.toFixed(4), ty:+ty.toFixed(4), cal:cal, base:base, g:g };
+  return true;
 }
 function applyFitFacePos(){
   /* v63 — 성형 초상화(540×720)를 무대 왼쪽 중앙(20.5%)에 크게 배치 — 얼굴이 또렷하게 */
@@ -4477,29 +4572,31 @@ function applyFitFacePos(){
 }
 function applyFitPreview(){
   const it = avShopItem(FIT.previewId) || avShopItem(avEquippedId(FIT.gender));
-  const fSel = (FIT.selType === 'face') ? faceById(FIT.faceId, FIT.gender) : null;   // v63 — 초상화 선택 시 무대에 얼굴 초상화 미리보기
-  const faceOnly = !!(fSel && fSel.file);
-  const show3d = !!(it && it.category === 'base' && FIT.selType !== 'face');
+  const fSel = faceById(FIT.faceId, FIT.gender);                        // v65 — 스테이지에 유지/미리보기할 얼굴
+  const hasPatch = !!(fSel && fSel.patch);
+  const show3d = !!(it && it.category === 'base' && FIT.selType !== 'face' && !hasPatch);
   if(FIT.from === 'dating'){ WFIT.active = true; WFIT.gender = FIT.gender; WFIT.show3d = show3d; WFIT.rot = FIT.rotY; }
   else if(window.SR && SR.FitStage){ SR.FitStage.setPreview({ show3d:show3d, gender:FIT.gender, rotY:FIT.rotY }); }
-  if(fitImgWrap && fitImg){
-    if(show3d || !it){ fitImgWrap.classList.add('hidden'); fitImgWrap.classList.remove('face'); FIT._imgRect = null; }
-    else if(faceOnly){
-      fitImg.src = faceUrl(fSel);
-      fitImg.alt = fSel.name;
-      fitImg.style.filter = '';
-      fitImgWrap.setAttribute('data-id', fSel.id);
-      fitImgWrap.classList.add('face');
-      fitImgWrap.classList.remove('hidden');
-      applyFitFacePos();
+  if(fitImgWrap && fitImg && fitFacImg){
+    if(show3d || !it){
+      fitImgWrap.classList.add('hidden'); fitImgWrap.classList.remove('face'); fitImgWrap.classList.remove('facepatch');
+      fitImgWrap.removeAttribute('data-face'); FIT._imgRect = null; FIT._patchRect = null;
+      fitFacImg.style.display = 'none'; fitFacImg.removeAttribute('src'); fitFacImg.removeAttribute('data-face');
     } else {
       fitImg.src = avFileUrl(it.id);
       fitImg.alt = it.name;
       fitImg.style.filter = '';
       fitImgWrap.setAttribute('data-id', it.id);
-      fitImgWrap.classList.remove('face');
+      if(hasPatch) fitImgWrap.setAttribute('data-face', fSel.id); else fitImgWrap.removeAttribute('data-face');
+      fitImgWrap.classList.toggle('face', hasPatch);
+      fitImgWrap.classList.toggle('facepatch', hasPatch);
       fitImgWrap.classList.remove('hidden');
       applyFitImgPos(it);
+      if(hasPatch){
+        applyFitPatchPos(it, fSel);
+      } else {
+        fitFacImg.style.display = 'none'; fitFacImg.removeAttribute('src'); fitFacImg.removeAttribute('data-face'); FIT._patchRect = null; FIT._patchVals = null;
+      }
     }
   }
 }
@@ -4633,7 +4730,7 @@ function fitApply(){
     FACE[FIT.gender] = f.id; saveFace();
     try{ updateMyAvatarCard(); }catch(e){}
     sfx('ok'); haptic(10);
-    toast('🙂 얼굴 성형 · ' + f.name + ' 적용 완료!' + (f.file ? ' 프로필 카드·로비 썸네일 반영' : ''), 'gold', 2200);
+    toast('🙂 얼굴 성형 · ' + f.name + ' 적용 완료!' + (f.file ? ' 얼굴만 교체 · 옷·헤어 유지' : ''), 'gold', 2200);
     fitClose();
     return;
   }
@@ -4694,18 +4791,20 @@ function fitDebug(){
   const q = s => document.querySelector(s);
   const btns = Array.from(document.querySelectorAll('#fitWrap button')).filter(b=>{ const cs = getComputedStyle(b), r = b.getBoundingClientRect(); return cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }).map(b=>{ const r = b.getBoundingClientRect(); return { txt:(b.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 14), w:+r.width.toFixed(1), h:+r.height.toFixed(1) }; });
   const imgV = !!(fitImgWrap && !fitImgWrap.classList.contains('hidden') && fitImg && fitImg.getAttribute('src'));
+  const patchV = !!(fitImgWrap && !fitImgWrap.classList.contains('hidden') && fitFacImg && fitFacImg.style.display !== 'none' && fitFacImg.getAttribute('src'));
   const out = { open:FIT.open, from:FIT.from, gender:FIT.gender, tab:FIT.tab, selType:FIT.selType, previewId:FIT.previewId, faceId:FIT.faceId, rotY:+FIT.rotY.toFixed(3),
     bal:wBal(), owned:AV.owned.slice(), equipped:{ f:AV.equipped.f, m:AV.equipped.m }, hostGender:(window.SR && SR.Avatar && SR.Avatar.activeGender) ? SR.Avatar.activeGender() : '',
     faceSaved:{ f:FACE.f, m:FACE.m },
     faceList: fitFacesFor(FIT.gender).map(f=>f.id), faceFile: (function(){ const f = faceById(FIT.faceId, FIT.gender); return f.file || ''; })(),
     imgFace: fitImgWrap ? fitImgWrap.classList.contains('face') : false,
+    facePatch: { visible:patchV, src:fitFacImg ? (fitFacImg.getAttribute('src') || '') : '', face:fitFacImg ? (fitFacImg.getAttribute('data-face') || '') : '', rect:rect(fitFacImg), style:{ left:(fitFacImg && fitFacImg.style.left) || '', top:(fitFacImg && fitFacImg.style.top) || '', width:(fitFacImg && fitFacImg.style.width) || '', height:(fitFacImg && fitFacImg.style.height) || '' }, vals:FIT._patchVals || null },
     panel:rect(q('#fitPanel')), closeB:rect(q('#fitClose')), apply:rect(q('#fitApply')), quick:rect(q('#fitQuick')), ctx:rect(q('#fitCtx')), top:rect(q('.fit-top')), seg:rect(q('.fit-seg')), balR:rect(q('#fitBal')), hint:rect(q('.fit-drag-hint')),
     tabs:Array.from(document.querySelectorAll('#fitWrap .fit-tab')).map(b=>({ txt:(b.textContent || '').trim(), on:b.classList.contains('on'), r:rect(b) })),
     cards:Array.from(document.querySelectorAll('#fitWrap .fit-card')).map(b=>({ id:b.dataset.id || '', on:b.classList.contains('on'), r:rect(b) })),
     qcards:Array.from(document.querySelectorAll('#fitWrap .fit-qcard')).map(b=>({ id:b.dataset.id || '', on:b.classList.contains('on'), r:rect(b) })),
     btns:btns, nBtns:btns.length, minBtnH:btns.length ? Math.min.apply(null, btns.map(b=>b.h)) : 0, minBtnW:btns.length ? Math.min.apply(null, btns.map(b=>b.w)) : 0,
     modal: !!(fitModal && !fitModal.classList.contains('hidden')), modalTxt: fitModal ? (fitModal.textContent || '').slice(0, 160) : '',
-    stageImg: { visible:imgV, src:fitImg ? (fitImg.getAttribute('src') || '') : '', filter:fitImg ? (fitImg.style.filter || '') : '', rect:FIT._imgRect || null, id:fitImgWrap ? (fitImgWrap.getAttribute('data-id') || '') : '' },
+    stageImg: { visible:imgV, src:fitImg ? (fitImg.getAttribute('src') || '') : '', filter:fitImg ? (fitImg.style.filter || '') : '', rect:FIT._imgRect || null, patchRect:FIT._patchRect || null, id:fitImgWrap ? (fitImgWrap.getAttribute('data-id') || '') : '', faceId:fitImgWrap ? (fitImgWrap.getAttribute('data-face') || '') : '', cls:fitImgWrap ? fitImgWrap.className : '', nw:fitImg ? fitImg.naturalWidth : 0, nh:fitImg ? fitImg.naturalHeight : 0 },
     stage: (window.SR && SR.FitStage) ? SR.FitStage.dump() : null };
   if(FIT.from === 'dating' && LB.built && LB.cam && window.THREE){
     const cam = LB.cam, w = window.innerWidth || 390, h = window.innerHeight || 844;
@@ -5312,6 +5411,10 @@ SR.Fit = {
   faces: FIT_FACES,
   faceList: (g)=>fitFacesFor(g),
   faceOf: (g)=>faceFor(g),
+  facePatchUrl: facePatchUrl,
+  facePatchVals: facePatchVals,
+  faceCal: fitFaceCal,
+  hydrateFaceComps: hydrateFaceComps,
   debug: fitDebug
 };
 if(SR.debug) SR.debug.fit = fitDebug;
