@@ -4,6 +4,8 @@
 const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Actors, S = SR.store, T = SR.Tex;
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
+/* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
+const APP_VER = 'v101';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8465,6 +8467,18 @@ function openLedger(){
   const LV = G.life || lifeDefaults();
   const kind = vehKind(activeVehId());
   let h = '';
+  // 📈 v101 — 가계부 상단 1줄 3칸 KPI 스트립(배달 · 순수익 · 신호위반 · 실제 오늘 값만 · 비버튼)
+  {
+    const kDel = Math.max(0, Math.floor(Number(t.deliveries) || 0));
+    const kNet = Math.round(Number(tot.net) || 0);
+    const kVio = Math.max(0, Math.floor(Number(t.violations) || 0));
+    const kAria = '오늘 요약 · 배달 ' + kDel + '건 · 순수익 ' + wonS(kNet) + ' · 신호위반 ' + kVio + '회';
+    h += '<div class="lg-kpi-strip" data-lg-kpi-strip="1" role="region" aria-label="' + wrEsc(kAria) + '" title="' + wrEsc(kAria) + '">'
+      + '<span class="lg-kpi" data-lg-kpi="del"' + (kDel > 0 ? '' : ' data-kpi-zero="1"') + '><span class="lg-kpi-l">배달</span> <b data-lg-kpi-txt="del">' + kDel + '건</b></span>'
+      + '<span class="lg-kpi" data-lg-kpi="net"' + (kNet < 0 ? ' data-kpi-warn="1"' : (kNet === 0 ? ' data-kpi-zero="1"' : '')) + '><span class="lg-kpi-l">순수익</span> <b data-lg-kpi-txt="net">' + wonS(kNet) + '</b></span>'
+      + '<span class="lg-kpi" data-lg-kpi="vio"' + (kVio > 0 ? ' data-kpi-warn="1"' : ' data-kpi-zero="1"') + '><span class="lg-kpi-l">신호위반</span> <b data-lg-kpi-txt="vio">' + kVio + '회</b></span>'
+      + '</div>';
+  }
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
     + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div>'
     + '<div class="lh-sub lg-life"><span>🧠 멘탈 <b>' + Math.round(LV.mental) + '</b></span><span>⭐ 평판 <b>' + Math.round(LV.rep) + '</b></span></div>'
@@ -11359,8 +11373,8 @@ function openSettings(){
     h += '<div class="set-row"><button class="btn sm ghost set-toggle" data-reset="arm">🗑 저장 데이터 초기화…</button><span class="sr-hint">2단계 확인 후 진행</span></div>';
   }
   h += '<div class="note">⏸ <b>일시정지 안내</b>: 시트를 열면 배달 콜 타이머와 콜 생성이 멈춰요. 시트를 닫으면 다시 이어져요.<br>💡 현재 현금 <b>' + U.won(G.cash) + '</b> · 배달 <b>' + G.stats.deliveries + '건</b> · 캐릭터 <b>' + (g === 'male' ? '👨 남자' : '👩 여자') + '</b></div>';
-  // 🎉 v100 — 설정 시트 하단 앱 버전 1줄(작은 회색 · 새 버튼 0)
-  h += '<div class="set-ver" data-app-ver="v100" role="note">서울 배달 라이더 3D · v100</div>';
+  // 📈 v101 — 설정 시트 하단 앱 버전 1줄(단일 상수 APP_VER · 작은 회색 · 새 버튼 0)
+  h += '<div class="set-ver" data-app-ver="' + APP_VER + '" role="note">서울 배달 라이더 3D · ' + APP_VER + '</div>';
   openSheet('⚙️ 설정 · 옵션', h, 'settings');
 }
 function resetAllData(){
