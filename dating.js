@@ -3394,15 +3394,19 @@ function lbApplyAvatar(ent){
   ent.root.add(sp); ent.avatarSprite = sp; ent.avUrl = url; ent.labelY = dm.top + 0.14;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
   /* v41 — 진짜 3D GLB 아바타(성별 여/남)를 root 자식으로 배치 · 준비되면 2D 스프라이트 숨김(대기·실패 시 폴백)
-     v64 — 내 캐릭터가 3D 의상 GLB(예: female_outfit_black)를 입고 있으면 그 리깅 GLB 로 교체 */
+     v64 — 내 캐릭터가 3D 의상 GLB(예: female_outfit_black)를 입고 있으면 그 리깅 GLB 로 교체
+     v84 — 라운지 상대 참여자도 avatarId 가 3D 의상 GLB 3벌(female_outfit_black · female_outfit_red_dress · male_outfit_navy_suit)이면
+           기본 여/남 리깅 GLB 대신 그 의상 GLB 로 교체 — avOutfitOf 성별 일치 가드 · 지연 로드(setOutfit) · 실패 시 기본 모델 폴백 · 안전 dispose 재사용 */
   if(window.SR && SR.Avatar3D){
     const avIt = avItemByUrl(url);
-    const outfitId = ent.isMe ? avOutfitOf(avIt ? avIt.id : '') : '';
+    const oidTry = avOutfitOf(avIt ? avIt.id : '');
+    const ogL = SR.Avatar3D.OUTFIT_GENDER || {};
+    const outfitId = (oidTry && (!ogL[oidTry] || ogL[oidTry] === g)) ? oidTry : '';   // v84 — 상대(원격) 포함 · 성별 일치 가드
     if(!ent.avatar3d){
       ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:LB_AV3_H, x:0, y:0, z:0, sprite:sp, outfitId:outfitId });
       ent.avatar3d.isLounge = true;
     } else {
-      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:LB_AV3_H, x:0, y:0, z:0, outfitId:outfitId });
+      SR.Avatar3D.setParams(ent.avatar3d, { g:g, h:LB_AV3_H, x:0, y:0, z:0, outfitId:outfitId });   // v84 — 상대도 의상 교체 시 같은 루트에서 AV3.setOutfit 지연 로드 스왑
     }
     ent.avatar3d.sprite = sp;
     SR.Avatar3D.setVisible(ent.avatar3d, true);

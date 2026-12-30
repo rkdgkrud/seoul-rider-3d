@@ -2872,3 +2872,13 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .wr-last-done b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; color:#fff;}
 .wr-last-none{font-size:11.5px; line-height:1.45; color:var(--muted); word-break:keep-all;}
 .wr-last-empty{font-size:11.5px; line-height:1.5; color:var(--muted); word-break:keep-all;}
+/* ---- v84 ☰ 메뉴 '🏆 주간 랭킹' 타일 우상단 지난주 미수령 보상 배지 (+50💎/+30💎/+10💎 · 수령 즉시 사라짐 · 신규 HUD 버튼 0) ---- */
+.m-tile .wr-badge{position:absolute; top:5px; right:5px; z-index:1; display:inline-flex; align-items:center; justify-content:center;
+  min-height:20px; padding:2px 6px; border-radius:999px; font-style:normal; font-size:10.5px; font-weight:900; line-height:1; letter-spacing:.01em;
+  color:#fff8e1; background:linear-gradient(180deg, #ff5b63 0%, #c9172b 55%, #8e0f22 100%);
+  border:1px solid rgba(255,209,102,.95); box-shadow:0 0 0 2px rgba(8,10,24,.92), 0 0 10px rgba(255,77,109,.7);
+  white-space:nowrap; pointer-events:none; animation:wrBadgePulse 1.15s ease-in-out infinite;}
+.m-tile .wr-badge.hidden{display:none;}
+@keyframes wrBadgePulse{0%,100%{transform:scale(1); box-shadow:0 0 0 2px rgba(8,10,24,.92), 0 0 8px rgba(255,77,109,.65);}
+  50%{transform:scale(1.09); box-shadow:0 0 0 2px rgba(8,10,24,.92), 0 0 16px rgba(255,209,102,.95);}}
+@media (prefers-reduced-motion: reduce){ .m-tile .wr-badge{animation:none;} }
