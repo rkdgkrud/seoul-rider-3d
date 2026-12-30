@@ -3025,7 +3025,8 @@ function savingsCancel(){                        // 중도 해지 — 이자 50%
   const T = SV.term, q = savingsTermQuote(T);
   G.cash += q.payout;
   if(G.ledger && G.ledger.today && q.keep > 0) G.ledger.today.interest = (G.ledger.today.interest || 0) + q.keep;
-  toast('🏦 적금 중도 해지 · 원금 ' + U.won(q.principal) + ' + 이자 ' + U.won(q.keep) + ' <small>이자 50% 차감 −' + U.won(q.penalty) + '</small>', 'warn', 3600);
+  // 🏦 v97 — 차감 금액(−₩) nowrap 보호(문구·수치·로직 불변)
+  toast('🏦 적금 중도 해지 · 원금 ' + U.won(q.principal) + ' + 이자 ' + U.won(q.keep) + ' <small><span style="white-space:nowrap">이자 50% 차감 −' + U.won(q.penalty) + '</span></small>', 'warn', 3600);
   SV.term = {active:false, monthly:0, monthsPaid:0, totalPaid:0, startDay:0, skipped:0};
   G.savingsArm = false;
   SR.Audio.sfx('cash'); haptic(20);
@@ -6386,10 +6387,10 @@ function jeonseRecoveryPrepay(mode){
     if(gain > 0) LT.jrCredit = Math.round((LT.jrCredit || 0) + gain);
   }
   if(cleared){
-    toast('🎉 <b>구상권 전액 완납!</b> · −' + U.won(amt) + '<br><small>잔여 원금 ₩0 · <b>정상 종결</b> · 💳 신용 ' + (gain > 0 ? '+' + gain + ' → ' + creditScore() + '점' : '이미 상한 ' + creditScore() + '점') + ' (상한 ' + D.credit.recoverCap + ' · 전액 완납 1회) · ' + C.clearedJokes[G.day % C.clearedJokes.length] + '</small>', 'gold', 4800);
+    toast('🎉 <b>구상권 전액 완납!</b> · <span style="white-space:nowrap">−' + U.won(amt) + '</span><br><small>잔여 원금 ₩0 · <b>정상 종결</b> · 💳 신용 ' + (gain > 0 ? '+' + gain + ' → ' + creditScore() + '점' : '이미 상한 ' + creditScore() + '점') + ' (상한 ' + D.credit.recoverCap + ' · 전액 완납 1회) · ' + C.clearedJokes[G.day % C.clearedJokes.length] + '</small>', 'gold', 4800);
     SR.Audio.sfx('complete'); haptic(25);
   } else {
-    toast('💸 <b>구상권 조기 상환</b> · −' + U.won(amt) + '<br><small>남은 잔여 원금 ' + U.won(R.residualDebt) + ' · 월 납입 ' + U.won(R.monthly) + ' 유지(마지막 회차 잔액 정산) · 다음 납입일 Day ' + R.nextPayDay + ' (D-' + q.dLeft + ') · 원금 직접 상환 수수료 0 · 💳 신용 변동 없음</small>', 'gold', 3600);
+    toast('💸 <b>구상권 조기 상환</b> · <span style="white-space:nowrap">−' + U.won(amt) + '</span><br><small>남은 잔여 원금 ' + U.won(R.residualDebt) + ' · 월 납입 ' + U.won(R.monthly) + ' 유지(마지막 회차 잔액 정산) · 다음 납입일 Day ' + R.nextPayDay + ' (D-' + q.dLeft + ') · 원금 직접 상환 수수료 0 · 💳 신용 변동 없음</small>', 'gold', 3600);
     SR.Audio.sfx('cash'); haptic(16);
   }
   jeonseRecoveryLog({day:G.day, amt:amt, kind:'manual', left:R.residualDebt});   // ⏳ v70 최근 상환 내역(수동)
@@ -9103,7 +9104,8 @@ function applyEventChoice(i, fund){
       if(!p.canPark){ toast('🏦 파킹통장 비상금이 부족해요 · 잔고 ' + U.won(p.park), 'warn', 2400); SR.Audio.sfx('err'); return false; }
       G.savings.parkingBal -= p.short; G.cash += p.short;            // 부족분만 자동 출금
       funding = {type:'parking', park:p.short, bal:G.savings.parkingBal};
-      toast('🏦 비상금 자동 출금 −' + U.won(p.short) + ' <small>파킹통장 잔고 ' + U.won(G.savings.parkingBal) + '</small>', 'gold', 3200);
+      // 🏦 v97 — 차감 금액(−₩) nowrap 보호(문구·수치·로직 불변)
+      toast('🏦 비상금 자동 출금 <span style="white-space:nowrap">−' + U.won(p.short) + '</span> <small>파킹통장 잔고 ' + U.won(G.savings.parkingBal) + '</small>', 'gold', 3200);
       SR.Audio.sfx('cash');
     } else if(fund === 'overdraft'){
       if(!p.canOd){ toast('📉 마이너스 통장 한도 초과 · 여유 ' + U.won(p.room) + ' / 필요 ' + U.won(p.rest), 'warn', 2600); SR.Audio.sfx('err'); return false; }
@@ -9195,7 +9197,8 @@ function refuel(call){                               // call=true → 호출 주
   if(G.ledger) G.ledger.today.fuelPaid = (G.ledger.today.fuelPaid || 0) + fuelCost;   // v20 선불 회계 — 기름값만 (호출 수수료는 비용)
   L.fuel[kind] = 100; L.fuelWarned = false; L.dryWarned = false;
   saveProfile(); updateHUD(); SR.Audio.sfx('cash');
-  toast('⛽ 주유 완료 · ' + liters.toFixed(1) + 'L · ' + U.won(price) + (call ? ' <small>호출 +₩' + F.callFee + '</small>' : ''), 'gold', 2600);
+  // ⛽ v97 — 주유 금액·호출 수수료 금액/부호 nowrap 보호(문구·수치·로직 불변)
+  toast('⛽ 주유 완료 · ' + liters.toFixed(1) + 'L · <span style="white-space:nowrap">' + U.won(price) + '</span>' + (call ? ' <small><span style="white-space:nowrap">호출 +₩' + F.callFee + '</span></small>' : ''), 'gold', 2600);
 }
 function repairVehicle(){
   const L = lifeOf(), c = L.cond, cost = r100((100 - c) * D.vehicleUpkeep.repairPerPt);
@@ -9211,12 +9214,15 @@ function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.li
   return r100(I.monthly * (1 - I.discountPerLvl * L.level) * (1 - creditInsDiscount()) / 30) + vehicleInsDaily(); }   // 💳 v24 신용 700↑ 보험료 5% 추가 할인 · 🚗 v27 차량 등급별 보험 일할 가산(최고 등급 1대만)
 function onAccident(){
   const I = D.insurance, L = lifeOf(); if(!L) return;
+  const hadClean = !!L.ins.cleanToday, hadSafe = safeStreakNow();   // 💥 v97 — 직전 무사고 기록·안전운전 연속(보조 1줄 안내 조건)
   L.ins.cleanToday = false;
   G.cash = Math.max(0, G.cash - I.accidentFine);
   L.rep = clamp(L.rep - I.accidentRep, 0, 100);
   L.cond = clamp(L.cond - D.vehicleUpkeep.accidentCond, 0, 100);
-  // 🚨 v96 — 수치 블록(합의금·평판·정비)을 `·` 구분자와 함께 nowrap span 으로 보호 → 부호/숫자 고아 줄바꿈 0(390px 2줄 · 좁아지면 `·` 뒤에서만 줄바꿈)
-  toast('<span style="white-space:nowrap">💥 접촉사고! 합의금 ' + U.won(I.accidentFine) + ' ·</span> <span style="white-space:nowrap">평판 −' + I.accidentRep + ' ·</span> <span style="white-space:nowrap">정비 −' + D.vehicleUpkeep.accidentCond + ' ·</span> <span style="white-space:nowrap">무사고 기록 리셋</span>', 'warn', 3200);
+  // 💥 v97 — v96 신호위반 토스트와 같은 문체·규칙으로 390px 1줄 압축 + 각 수치 블록(구분자 `·` 포함) nowrap 보호 · 실제 차감 변수 그대로(하드코딩 0)
+  toast('<span style="white-space:nowrap">💥 접촉사고 ·</span> <span style="white-space:nowrap">−' + U.won(I.accidentFine) + ' ·</span> <span style="white-space:nowrap">⭐ −' + I.accidentRep + ' ·</span> <span style="white-space:nowrap">🔧 −' + D.vehicleUpkeep.accidentCond + '</span>', 'warn', 3200);
+  // 🛡️ v97 — 무사고 기록이 리셋될 때만 짧은 보조 1줄 토스트(상태 리셋 로직은 기존 그대로 · 직전 안전운전 연속 2+ 포함)
+  if(hadClean || hadSafe >= 2) toast('<span style="white-space:nowrap">🛡️ 무사고 기록 리셋</span>', 'warn', 2600);
   saveProfile(); updateHUD();
 }
 /* ⛽🔧 연료 · 정비 경고 토스트 (1회씩) — frame()에서 호출 */
@@ -9481,8 +9487,9 @@ function completeDelivery(){
   G.delivery = null; G.callTimer = 11;
   W.setBeacon(null);
   SR.Audio.sfx('complete'); SR.Audio.sfx('cash');
-  toast('🧾 배달 완료! <b>' + U.won(netPay) + '</b> 입금' + (withhold > 0 ? ' · 원천징수 3.3% −' + U.won(withhold) : '') + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : '') + (sigOk ? ' · 🛡️ ' + safeN + '연속' : ' · 🛡️ 연속 초기화'), 'gold');
-  if(safeBonus) toast('🛡️ ' + safeBonus.title + '! <b>' + safeN + '연속</b> 보너스 <b>+' + U.won(safeCash) + '</b>' + (safeGems ? ' · 💎 +' + safeGems : ''), 'gold', 3200);   // 🛡️ v89 연속 달성 보너스 안내
+  // 💰 v97 — 자주 뜨는 배달·금융 토스트 금액/부호 nowrap 보호(문구·수치·로직 불변 · 줄바꿈 보호 태그만)
+  toast('🧾 배달 완료! <span style="white-space:nowrap"><b>' + U.won(netPay) + '</b> 입금 ·</span>' + (withhold > 0 ? ' <span style="white-space:nowrap">원천징수 3.3% −' + U.won(withhold) + ' ·</span>' : '') + (pay.longPay > 0 ? ' <span style="white-space:nowrap">🚀 장거리 할증 포함 ·</span>' : '') + (sigOk ? ' <span style="white-space:nowrap">🛡️ ' + safeN + '연속</span>' : ' <span style="white-space:nowrap">🛡️ 연속 초기화</span>'), 'gold');
+  if(safeBonus) toast('🛡️ ' + safeBonus.title + '! <b>' + safeN + '연속</b> <span style="white-space:nowrap">보너스 <b>+' + U.won(safeCash) + '</b></span>' + (safeGems ? ' · 💎 +' + safeGems : ''), 'gold', 3200);   // 🛡️ v89 연속 달성 보너스 안내 · v97 금액 nowrap
   if(safeNewRecord && safeBestPrev >= 3) toast('🏆 안전운전 신기록! <b>' + safeN + '연속</b> 달성', 'gold', 2800, {keep:true});   // 🏆 v91 — 이전 최고 3연속 이상을 경신했을 때만 1줄 신기록 안내 · v92 보호 토스트
   // 🔔 v93 — 안전운전 신기록·마일스톤 사운드/햅틱 (동시 달성이면 record 1회만 재생해 겹침 방지)
   if(safeNewRecord && safeBestPrev >= 3) playSafeChime('record');
