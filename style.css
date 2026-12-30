@@ -232,6 +232,12 @@ body.filming .speedo{opacity:0;}
 .rc-rows .row > span{flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .rc-rows .row b{flex:0 0 auto; white-space:nowrap; color:var(--txt); font-weight:600; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; letter-spacing:.02em;}
 .rc-taxsub{font-size:9.5px; line-height:1.15; margin-top:-3px; color:rgba(232,238,255,.48); white-space:nowrap; letter-spacing:-.01em;}
+/* 🛡️ v94 — 배달 완료 영수증 하단 안전운전 다음 보너스 1줄 안내(390px 1줄 유지 · 말줄임 0 · 겹침 0) */
+.rc-safe-next{display:flex; align-items:center; justify-content:center; width:100%; max-width:100%; box-sizing:border-box; margin-top:2px; padding:6px 8px; border-radius:10px;
+  background:rgba(255,209,102,.10); border:1px solid rgba(255,209,102,.30); color:#ffe6a8; font-size:10.5px; font-weight:700; line-height:1.25;
+  letter-spacing:-.02em; text-align:center;}
+.rc-safe-next .rc-safe-next-txt{display:block; white-space:nowrap; text-overflow:clip; overflow:visible; font-variant-numeric:tabular-nums;}
+.rc-safe-next[data-rc-safe-reset="1"]{background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.14); color:rgba(232,238,255,.74);}
 .rc-rows .row.neg b{color:#ff8a9a;}
 .rc-total{display:flex; justify-content:space-between; align-items:center; margin-top:9px; padding-top:9px; border-top:1px dashed rgba(255,255,255,.2);}
 .rc-total span{font-size:12px; color:var(--muted);}

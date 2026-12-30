@@ -9311,7 +9311,7 @@ function acceptCall(){
        5의 배수(10 배수 제외)   모범 라이더 보너스  +₩30,000 + 💎2 (SR.gems.add · 'safe_streak_5')
        10의 배수               무사고 마스터        +₩60,000 + 💎5 (SR.gems.add · 'safe_streak_10') — 이후 매 10배수마다 반복
    · 보너스 현금은 팁처럼 원천징수 대상 밖(받은 금액 그대로) · 완료 영수증·토스트에 표시
-   · 신호위반(redLightViolation) 시 즉시 초기화 + '⚠️ 신호위반 — 연속 안전운전 초기화' 토스트 1줄 */
+   · 신호위반(redLightViolation) 시 즉시 초기화 + v94 '🚦 신호 위반! 안전운전 N연속 초기화 · 3연속 시 +₩15,000' 토스트 1줄(prev 1은 간결 · prev 0은 생략) */
 const SAFE_TIER = { tipAt:3, tipCash:15000, modelAt:5, modelCash:30000, modelGems:2, masterAt:10, masterCash:60000, masterGems:5 };
 function safeStreakNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeStreak) || 0)); }
 function safeBestNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeBest) || 0)); }   // 🏆 v90 최고 연속 기록(위반 초기화에도 유지)
@@ -9453,7 +9453,22 @@ function completeDelivery(){
     + (tip > 0 ? '<div class="row plus"><span>🙏 고객 팁</span><b>+' + U.won(tip) + '</b></div>' : '')
     + '<div class="row neg rc-tax" data-rc-tax="1" title="원천징수 = 팁·연속 보너스 제외 배달 수수료의 3.3% (소득세 3.0% + 지방소득세 0.3%)"><span>💰 원천징수 3.3%</span><b>−' + U.won(withhold) + '</b></div>'
     + '<div class="rc-taxsub" aria-hidden="true">소득세 3.0% + 지방소득세 0.3%</div>'
-    + '<div class="row"><span>⭐ 고객 리뷰' + (d.violations > 0 ? ' (신호위반 ' + d.violations + '회)' : '') + (d.late ? ' (지연)' : '') + '</span><b>★' + stars.toFixed(1) + '</b></div>';
+    + '<div class="row"><span>⭐ 고객 리뷰' + (d.violations > 0 ? ' (신호위반 ' + d.violations + '회)' : '') + (d.late ? ' (지연)' : '') + '</span><b>★' + stars.toFixed(1) + '</b></div>'
+    + (()=>{   // 🛡️ v94 — 배달 완료 영수증 하단 안전운전 다음 보너스 1줄 안내(.rc-safe-next · 390px 1줄 유지)
+        const sp = safeProgInfo(safeN);
+        const left = Math.max(0, sp.next - safeN);
+        const reset = (safeN <= 0);
+        let txt, aria;
+        if(reset){
+          const tipB = safeStreakBonus(SAFE_TIER.tipAt) || {title:'안전운전 팁', cash:SAFE_TIER.tipCash, gems:0};
+          txt = '🛡️ 안전운전 초기화 · 다시 ' + SAFE_TIER.tipAt + '연속 시 +' + U.won(tipB.cash);
+          aria = '안전운전 초기화 · 다시 ' + SAFE_TIER.tipAt + '연속 시 ' + tipB.title + ' +' + U.won(tipB.cash);
+        } else {
+          txt = '🛡️ 안전운전 ' + safeN + '연속 · ' + left + '건 더 → +' + U.won(sp.bonus.cash) + (sp.bonus.gems ? ' · 💎' + sp.bonus.gems : '');
+          aria = '안전운전 ' + safeN + '연속 · 다음 ' + sp.bonus.title + ' +' + U.won(sp.bonus.cash) + (sp.bonus.gems ? ' · 💎' + sp.bonus.gems : '') + '까지 ' + left + '건 남음';
+        }
+        return '<div class="rc-safe-next" data-rc-safe="1" data-rc-safe-reset="' + (reset ? '1' : '0') + '" data-rc-safe-cur="' + safeN + '" data-rc-safe-next="' + sp.next + '" data-rc-safe-left="' + left + '" role="status" aria-label="' + wrEsc(aria) + '" title="' + wrEsc(aria) + '"><span class="rc-safe-next-txt" data-rc-safe-txt="1">' + wrEsc(txt) + '</span></div>';
+      })();
   $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(netPay);
   hudEls.receipt.classList.remove('hidden');
   G.receiptTimer = 8;
@@ -9697,9 +9712,14 @@ function redLightViolation(){
   flash(); SR.Audio.sfx('buzz');
   if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - 1, 0, 100); G.life.cond = clamp(G.life.cond - D.vehicleUpkeep.violationCond, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
   toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감 · ⭐ 평판 −1 · 🔧 정비 −' + D.vehicleUpkeep.violationCond, 'warn', 2800);
-  if(hadSafe > 0){   // 🛡️ v89 — 현재 연속이 있었으면 즉시 0으로 초기화 + 1줄 안내
+  if(hadSafe > 0){   // 🛡️ v89 — 현재 연속이 있었으면 즉시 0으로 초기화 + 1줄 안내 · v94 — 2연속 이상은 잃은 연속 수와 재도전 보너스 힌트
     G.stats.safeStreak = 0;
-    toast('⚠️ 신호위반 — 연속 안전운전 초기화 (🛡️ ' + hadSafe + '연속 → 0)', 'warn', 2600);
+    if(hadSafe >= 2){
+      const tipB = safeStreakBonus(SAFE_TIER.tipAt) || {cash:SAFE_TIER.tipCash};
+      toast('🚦 신호 위반! 안전운전 ' + hadSafe + '연속 초기화 · ' + SAFE_TIER.tipAt + '연속 시 <span style="white-space:nowrap">+' + U.won(tipB.cash) + '</span>', 'warn', 2600);
+    } else {
+      toast('🚦 신호 위반! 안전운전 연속 초기화', 'warn', 2600);
+    }
   }
   saveProfile();
 }
