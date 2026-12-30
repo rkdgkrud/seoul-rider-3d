@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v105';
+const APP_VER = 'v106';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -7914,7 +7914,7 @@ function r100(v){ return Math.round(v / 100) * 100; }
 function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
-    weatherPay:0, peakPay:0, tipPay:0, adBonus:0, safePay:0, withheld:0, fines:0,
+    weatherPay:0, peakPay:0, tipPay:0, adBonus:0, safePay:0, withheld:0, fines:0, accidentFines:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
     fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0, capTax:0, refiFee:0, jlConv:[], jlRenew:[],
     moveCost:0, moveOut:[], moveBroker:[], checklistCost:0, checklist:[], mcDispute:[], moveBooking:[], jlDelinqPay:0, jlDelinqCredit:0, jlWorkoutPay:0,
@@ -7988,19 +7988,20 @@ function ledgerTotals(t){
   const checklistCost = Math.round(t.checklistCost || 0);   // 📋 v45 확정일자 인지대 ₩600 — 이미 현금 차감 → 선불 처리(비용 포함·정산 때 이중 차감 0)
   const jlDelinqPay = Math.round(t.jlDelinqPay || 0);   // 🏦 v46 전세대출 연체 이자 완납 — 이미 현금 차감 → 선불 처리(비용 포함·정산 때 이중 차감 0)
   const fines = Math.max(0, Math.round(Number(t.fines) || 0));   // 🚨 v105 신호위반 벌금 — 위반 즉시 현금 차감 → 선불 처리(비용 포함·정산 때 이중 차감 0 · 구세이브 fines 없음 → 0)
+  const accidentFines = Math.max(0, Math.round(Number(t.accidentFines) || 0));   // 💥 v106 접촉사고 처리비 — 사고 즉시 현금 차감 → 선불 처리(비용 포함·정산 때 이중 차감 0 · 구세이브 accidentFines 없음 → 0)
   const jlDelinqCredit = Math.round(t.jlDelinqCredit || 0);   // 🏦 v46 연체 이자 완납 시 신용 회복량(기록용 · 원장 기록)
   const fuelPaid = Math.round(t.fuelPaid || 0);                     // ⛽ 주유 선불 (호출 수수료 제외한 기름값)
   const repairPaid = Math.round(t.repairPaid || 0);                 // 🔧 정비 선불
   const foodPaid = Math.min(foodActual, Math.max(0, Math.round(t.foodPaid || 0)));   // 🍚 식사 실제 결제분 (v19 이중 차감 버그 수정)
-  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid + withheld + capTax + refiFee + moveCost + checklistCost + jlDelinqPay + fines;      // 선불 합계 = eventPay + 주유 + 정비 + 식사 + 원천징수 + 양도세 + 대환 수수료 + 이사 + 확정일자 + 연체이자 + 🚨 v105 신호위반 벌금
-  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest + carTax + withheld + capTax + refiFee + moveCost + checklistCost + jlDelinqPay + fines;
+  const prepaid = eventPay + fuelPaid + repairPaid + foodPaid + withheld + capTax + refiFee + moveCost + checklistCost + jlDelinqPay + fines + accidentFines;      // 선불 합계 = eventPay + 주유 + 정비 + 식사 + 원천징수 + 양도세 + 대환 수수료 + 이사 + 확정일자 + 연체이자 + 🚨 v105 신호위반 벌금 + 💥 v106 접촉사고 처리비
+  const cost = fuel + food + housing + repair + investFee + tax + eventPay + insurance + odInterest + carTax + withheld + capTax + refiFee + moveCost + checklistCost + jlDelinqPay + fines + accidentFines;
   const gross = (t.gross || 0) + eventGain + interest;
   const cashDue = Math.max(0, cost - prepaid - odInterest);          // 💳 마통 이자는 잔액 가산이라 현금 차감 제외
   return { km: Math.round(km), fuel: fuel, food: food, foodActual: foodActual, foodShort: foodShort,
     housing: housing, housingId: hd.id, housingName: hd.name, housingStage: hd.stage, housingStageName: hd.stageName || '', housingLoanInt: hd.loanInt || 0,
     repair: repair, investFee: investFee, tax: tax, eventPay: eventPay, eventGain: eventGain, interest: interest, odInterest: odInterest,
     insurance: insurance, fuelPaid: fuelPaid, repairPaid: repairPaid, foodPaid: foodPaid, carTax: carTax, withheld: withheld, capTax: capTax, refiFee: refiFee, moveCost: moveCost, checklistCost: checklistCost,
-    jlDelinqPay: jlDelinqPay, jlDelinqCredit: jlDelinqCredit, fines: fines,
+    jlDelinqPay: jlDelinqPay, jlDelinqCredit: jlDelinqCredit, fines: fines, accidentFines: accidentFines,
     prepaid: prepaid, cashDue: cashDue,
     cost: cost, gross: gross, net: gross - cost };
 }
@@ -8204,7 +8205,7 @@ function settleLedgerDay(newDay){
     investFee:tot.investFee, tax:tot.tax, eventPay:tot.eventPay, eventGain:tot.eventGain, interest:tot.interest, odInterest:tot.odInterest,
     insurance:tot.insurance, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, foodPaid:tot.foodPaid, carTax:tot.carTax, taxWithheld:tot.withheld, capTax:tot.capTax,
     prepaid:prepaid, cashDue:cashDue, refiFee:tot.refiFee || 0, moveCost:tot.moveCost || 0, moveOut:Array.isArray(t.moveOut) ? t.moveOut.slice() : [], moveBroker:Array.isArray(t.moveBroker) ? t.moveBroker.slice() : [], checklistCost:tot.checklistCost || 0, checklist:Array.isArray(t.checklist) ? t.checklist.slice() : [], mcDispute:Array.isArray(t.mcDispute) ? t.mcDispute.slice() : [], moveBooking:Array.isArray(t.moveBooking) ? t.moveBooking.slice() : [], moveChecklistMiss:!!(mcRes && mcRes.missed), jlConv:Array.isArray(t.jlConv) ? t.jlConv.slice() : [], jlDefer:Array.isArray(t.jlDefer) ? t.jlDefer.slice() : [], jlToOwn:Array.isArray(t.jlToOwn) ? t.jlToOwn.slice() : [], jlRenew:Array.isArray(t.jlRenew) ? t.jlRenew.slice() : [],
-    cost:recCost, net:recNet, shortfall:shortfall, fines:(tot.fines || 0),
+    cost:recCost, net:recNet, shortfall:shortfall, fines:(tot.fines || 0), accidentFines:(tot.accidentFines || 0),
     nhiDue:(nhiRes ? nhiRes.due : 0), nhiAmt:(nhiRes ? nhiRes.amount : 0), nhiPaid:(nhiRes ? nhiRes.paid : 0), nhiUnpaid:(nhiRes ? nhiRes.unpaid : 0), nhiMiss:nhiMiss,
     incomeTaxGross:(incomeRes ? incomeRes.gross : 0), incomeTaxWithheld:(incomeRes ? incomeRes.withheld : 0), incomeTaxSettle:(incomeRes ? incomeRes.settle : 0),
     incomeTaxPaid:(incomeRes ? incomeRes.paid : 0), incomeTaxRefund:(incomeRes ? incomeRes.refund : 0), incomeTaxUnpaid:(incomeRes ? incomeRes.unpaid : 0), incomeTaxMiss:taxMiss,
@@ -8282,6 +8283,7 @@ function ledgerSettleToast(rec){
   let s = '🧾 하루 정산 · 매출 ' + U.won(rec.gross) + ' − 현실 비용 ' + U.won(rec.cost) + ' = 순수익 ' + wonS(rec.net);
   if(rec.shortfall > 0) s += '<br><small>현금이 부족해 ' + U.won(rec.shortfall) + '은 미납이에요</small>';
   if((rec.fines || 0) > 0) s += '<br><small>🚨 신호위반 벌금 ' + U.won(rec.fines) + ' · 위반 즉시 차감(오늘 현실 비용에 포함)</small>';
+  if((rec.accidentFines || 0) > 0) s += '<br><small>💥 접촉사고 처리비 ' + U.won(rec.accidentFines) + ' · 사고 즉시 차감(오늘 현실 비용에 포함)</small>';
   if((rec.carTax || 0) > 0) s += '<br><small>🚗 자동차세 ' + U.won(rec.carTax) + ' 부과 (6개월마다 연 2회 · 다음 납부 Day ' + ((G.carLife && G.carLife.nextTaxDay) || 0) + ')</small>';
   if(rec.odInterest > 0) s += '<br><small>💳 마통 이자 ' + U.won(rec.odInterest) + ' 잔액 가산 (연 12% 일할 · 잔액 ' + U.won(rec.overdraft || 0) + ')</small>';
   if((rec.cardBill || 0) > 0) s += '<br><small>💳 카드 청구서 ' + U.won(rec.cardBill) + ' → 자동 출금 ' + U.won(rec.cardPaid || 0) + ((rec.cardUnpaid || 0) > 0 ? ' · 미납 ' + U.won(rec.cardUnpaid) + ' 이월 · 신용 −' + D.card.penalty : ' 완납') + '</small>';
@@ -8638,6 +8640,7 @@ function openLedger(){
   if(tot.checklistCost > 0) h += row('📋 확정일자 인지대 (주민센터 · 이미 결제)', U.won(tot.checklistCost), 'sub');
   if(tot.jlDelinqPay > 0) h += row('🏦 전세자금대출 연체 이자 완납 (이미 결제)', U.won(tot.jlDelinqPay), 'sub');
   if(tot.fines > 0) h += row('🚨 신호위반 벌금 (이미 차감)', U.won(tot.fines), 'sub');   // 🚨 v105 — 0원이면 숨김(기존 변동 비용 행 패턴)
+  if(tot.accidentFines > 0) h += row('💥 접촉사고 처리비 (이미 차감)', U.won(tot.accidentFines), 'sub');   // 💥 v106 — 0원이면 숨김(신호위반 벌금 행과 별도 · 명확히 구분)
   // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0)
   if(tot.prepaid > 0){
     const pp = [];
@@ -8652,6 +8655,7 @@ function openLedger(){
     if(tot.checklistCost > 0) pp.push('📋 확정일자 ' + U.won(tot.checklistCost));
     if(tot.jlDelinqPay > 0) pp.push('🏦 연체이자 ' + U.won(tot.jlDelinqPay));
     if(tot.fines > 0) pp.push('🚨 신호위반 벌금 ' + U.won(tot.fines));
+    if(tot.accidentFines > 0) pp.push('💥 접촉사고 처리비 ' + U.won(tot.accidentFines));
     h += '<div class="lg-prepaid"><div class="lg-pp-top"><span>이미 결제한 선불 (정산 때 다시 차감 안 함)</span><b>−' + U.won(tot.prepaid) + '</b></div>'
       + '<div class="lg-pp-parts">' + pp.join(' · ') + '</div></div>';
   }
@@ -9333,15 +9337,18 @@ function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.li
 function onAccident(){
   const I = D.insurance, L = lifeOf(); if(!L) return;
   const hadClean = !!L.ins.cleanToday;   // 💥 v98 — 직전 무사고 기록만(실제 리셋 변수 L.ins.cleanToday 와 1:1 · safeStreak 는 건드리지 않음)
+  const fine = I.accidentFine;   // 💥 v106 — 현금 차감·가계부 누적·토스트가 같은 변수 하나를 쓴다(하드코딩 0)
   L.ins.cleanToday = false;
-  G.cash = Math.max(0, G.cash - I.accidentFine);
+  G.cash = Math.max(0, G.cash - fine);
+  if(G.ledger && G.ledger.today) G.ledger.today.accidentFines = Math.max(0, Math.round(Number(G.ledger.today.accidentFines) || 0)) + Math.max(0, Math.round(Number(fine) || 0));   // 💥 v106 — 접촉사고 처리비 가계부 오늘 현실 비용에 누적(현금 차감과 동일 변수 fine · 중복 가산 0)
   L.rep = clamp(L.rep - I.accidentRep, 0, 100);
   L.cond = clamp(L.cond - D.vehicleUpkeep.accidentCond, 0, 100);
   // 💥 v97 — v96 신호위반 토스트와 같은 문체·규칙으로 390px 1줄 압축 + 각 수치 블록(구분자 `·` 포함) nowrap 보호 · 실제 차감 변수 그대로(하드코딩 0)
-  toast('<span style="white-space:nowrap">💥 접촉사고 ·</span> <span style="white-space:nowrap">−' + U.won(I.accidentFine) + ' ·</span> <span style="white-space:nowrap">⭐ −' + I.accidentRep + ' ·</span> <span style="white-space:nowrap">🔧 −' + D.vehicleUpkeep.accidentCond + '</span>', 'warn', 3200);
+  toast('<span style="white-space:nowrap">💥 접촉사고 ·</span> <span style="white-space:nowrap">−' + U.won(fine) + ' ·</span> <span style="white-space:nowrap">⭐ −' + I.accidentRep + ' ·</span> <span style="white-space:nowrap">🔧 −' + D.vehicleUpkeep.accidentCond + '</span>', 'warn', 3200);
   // 🛡️ v98 — 무사고 기록이 실제로 리셋될 때만 짧은 보조 1줄 토스트(실제 상태 변화 L.ins.cleanToday true→false 와 100% 일치 · safeStreak 는 변경하지 않으므로 조건 제외)
   if(hadClean) toast('<span style="white-space:nowrap">🛡️ 무사고 기록 리셋</span>', 'warn', 2600);
   saveProfile(); updateHUD();
+  try { refreshLedgerKpi(); } catch(e){}   // 🔄 v106 — 가계부 시트가 열려 있으면 접촉사고 즉시 순수익·어제 대비 증감·안전운전 요약 in-place 갱신(닫혀 있으면 무부하)
 }
 /* ⛽🔧 연료 · 정비 경고 토스트 (1회씩) — frame()에서 호출 */
 function updateUpkeepWarn(){
