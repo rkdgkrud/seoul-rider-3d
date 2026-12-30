@@ -111,18 +111,78 @@ function pushCols(cols, x, z, r){
   return {x:x, z:z, hit:hit};
 }
 I.COL_R = COL_R;
+/* ===== v79 — 집 가구 배치(🛋️) 충돌체 · 실내 NPC 겹침 방지(소프트 분리) =====
+   · 배치 가구: decorateHome 이 meta.furCols 를 채우고 resolve 가 meta.cols 뒤에 이어서 밀어낸다(같은 슬라이딩 규칙 · 그리기 비용 0)
+     - meta.cols(방 구조물)는 그대로 · 가구 충돌체는 별도 목록이라 배치/치우기(G.furnPlaced) 즉시 갱신
+   · NPC 분리: meta.npcs 몸 반경 NPC_R(0.30m) + 플레이어 COL_R(0.30m) = 0.60m 안으로 겹치면 바깥(막히면 접선) 방향으로 밀어낸다
+     - 벽·충돌체에 막혀 밀어낼 자리가 없으면 밀지 않는다 → 구석에 갇히지 않고 빠져나갈 탈출 여백 보장
+     - 들어온 쪽(prev) 반대로 되돌려 보내므로 어느 프레임률에서도 NPC 몸을 뚫고 지나가지 않는다 */
+const NPC_R = 0.30;
+I.NPC_R = NPC_R;
+/* 가구 kind 별 최소 충돌 반경(m · scale 1 기준) — 몸통 핵심만 막는다 · rug 는 밟고 다니는 평면이라 0 */
+const FUR_COL = { neon: 0.26, bear: 0.42, rug: 0, plant: 0.26, chair: 0.32, juke: 0 };
+const FUR_BOX = { juke: [0.425, 0.25] };   // 주크박스 캐비닛(0.85 × 0.50) 회전 박스
+I.FUR_COL = FUR_COL; I.FUR_BOX = FUR_BOX;
+function pointBlocked(meta, x, z, r){
+  const b = meta.bounds, EPS = 1e-4;   // 경계에 딱 붙은 후보(부동소수 잡음)는 막힘으로 치지 않는다
+  if(x < b.x1 - EPS || x > b.x2 + EPS || z < b.z1 - EPS || z > b.z2 + EPS) return true;
+  if((meta.cols || []).length){ const p = pushCols(meta.cols, x, z, r); if(Math.hypot(p.x - x, p.z - z) > EPS) return true; }
+  if((meta.furCols || []).length){ const p = pushCols(meta.furCols, x, z, r); if(Math.hypot(p.x - x, p.z - z) > EPS) return true; }
+  return false;
+}
+I.pointBlocked = pointBlocked;
+// meta.npcs 유효 좌표 — 종업원(waiter)은 서빙 중 실제 waiter.g 위치를 따라간다
+function npcSpot(meta, n){
+  if(n.role === 'waiter' && meta.waiter && meta.waiter.g) return {x:meta.waiter.g.position.x, z:meta.waiter.g.position.z};
+  return n;
+}
+I.npcSep = function(meta, x, z, r, prev){
+  const npcs = meta.npcs;
+  if(!npcs || !npcs.length) return {x:x, z:z, hit:0, blocked:0};
+  r = (r == null) ? COL_R : r;
+  const rr = NPC_R + r;
+  let hit = 0, blocked = 0;
+  for(let i=0;i<npcs.length;i++){
+    const n = npcSpot(meta, npcs[i]);
+    const dx = x - n.x, dz = z - n.z, d2 = dx*dx + dz*dz;
+    if(d2 >= rr*rr - 1e-9) continue;
+    const d = Math.sqrt(d2);
+    let ux, uz;
+    if(d > 0.08){ ux = dx/d; uz = dz/d; }
+    else {
+      // 너무 깊거나 정중앙 — 들어온 쪽(prev) 반대로 되돌린다
+      let px = prev ? (prev.x - n.x) : 0, pz = prev ? (prev.z - n.z) : -1, pd = Math.hypot(px, pz);
+      if(pd > 1e-4){ ux = px/pd; uz = pz/pd; } else if(d > 1e-5){ ux = dx/d; uz = dz/d; } else { ux = 0; uz = 1; }
+    }
+    // ① 바깥 경계(rr)로 완전 분리 → ② 50% → ③ 접선 좌/우(벽·충돌체에 막혔을 때 미끄러지듯 옆으로 · 50%) — 막힌 후보는 버린다
+    const tx = -uz, tz = ux;
+    const cands = [[n.x + ux*rr, n.z + uz*rr], [x + ux*(rr - d)*0.5, z + uz*(rr - d)*0.5],
+                   [x + tx*0.08, z + tz*0.08], [x - tx*0.08, z - tz*0.08]];
+    let ok = false;
+    for(let c=0;c<cands.length;c++){
+      if(pointBlocked(meta, cands[c][0], cands[c][1], r)) continue;
+      const ndx = cands[c][0] - n.x, ndz = cands[c][1] - n.z;
+      if(ndx*ndx + ndz*ndz < d2 + 1e-9) continue;   // 겹침을 키우는 후보는 버린다
+      x = cands[c][0]; z = cands[c][1]; ok = true; break;
+    }
+    if(ok) hit++; else blocked++;
+  }
+  return {x:x, z:z, hit:hit, blocked:blocked};
+};
 /* 방 경계 클램프 + 충돌체 밀어내기 반복(최대 12회) → 어떤 위치에서도 구조물 안으로 들어가지 않음 */
 I.resolve = function(meta, x, z, r){
   r = (r == null) ? COL_R : r;
   const b = meta.bounds; if(!b) return {x:x, z:z, hit:0};
-  const cols = meta.cols || [];
+  const cols = meta.cols || [], fur = meta.furCols || [];
   let hit = 0;
   for(let it=0; it<12; it++){
     x = U.clamp(x, b.x1, b.x2); z = U.clamp(z, b.z1, b.z2);
-    if(!cols.length) break;
+    if(!cols.length && !fur.length) break;
     const res = pushCols(cols, x, z, r);
-    if(!res.hit) break;
-    x = res.x; z = res.z; hit += res.hit;
+    let nx = res.x, nz = res.z, fh = 0;
+    if(fur.length){ const rf = pushCols(fur, nx, nz, r); nx = rf.x; nz = rf.z; fh = rf.hit; }   // v79 — 배치 가구 충돌체
+    if(!res.hit && !fh) break;
+    x = nx; z = nz; hit += res.hit + fh;
   }
   x = U.clamp(x, b.x1, b.x2); z = U.clamp(z, b.z1, b.z2);
   return {x:x, z:z, hit:hit};
@@ -1652,6 +1712,7 @@ function buildHome(homeId){
     colB(meta, 2.55, -2.0, 0.30, 0.30);
     colB(meta, 2.4, 0.9, 0.85, 0.33);
     colB(meta, -2.3, 1.6, 0.75, 0.23);
+    colC(meta, 2.4, 1.7, 0.28);   // v79 — 책상 의자 충돌체
   }
   else if(homeId === 'officetel'){
     windowSky(sc, skyCity, 1.4, 1.85, -d/2 + 0.06, 4.4, 2.3, 0, 0x14161e);
@@ -1736,6 +1797,10 @@ function buildHome(homeId){
     colB(meta, 5.6, 2.6, 0.25, 1.2);
     colB(meta, -5.4, 2.6, 0.25, 1.1);
     colB(meta, 1.5, 2.95, 0.87, 1.07);
+    // v79 — 다이닝 의자 2 · 협탁 충돌체 보강
+    colC(meta, 2.3, 0.6, 0.28);
+    colC(meta, 4.9, 0.6, 0.28);
+    colB(meta, 2.62, 3.62, 0.23, 0.22);
   }
   else { // trimage
     // 파노라마 창 (뒷벽 + 오른쪽 벽)
@@ -1788,6 +1853,9 @@ function buildHome(homeId){
     colB(meta, -5.4, 3.2, 1.5, 0.45);
     colC(meta, 4.8, -3.0, 1.15);
     colB(meta, -2.0, 3.25, 1.0, 1.08, Math.PI);
+    // v79 — 피아노 스툴 · 협탁 충돌체 보강
+    colC(meta, -2.2, 0.4, 0.28);
+    colB(meta, -0.72, 4.15, 0.25, 0.22);
     // 자쿠지 김
     const steams = [];
     for(let i=0;i<5;i++){
@@ -1831,7 +1899,30 @@ function decorateHome(meta){
     g.position.set(a.x, 0.02, a.z); g.rotation.y = a.ry || 0;
     meta.scene.add(g); meta._fur[fid] = g;
   }
+  meta.furCols = furCollidersFor(meta);   // v79 — 배치된 가구 최소 충돌체(치우면 즉시 빠짐 · 러그는 밟고 다니는 평면이라 제외)
 }
+/* v79 — 배치 가구(인형뽑기 경품 6종) 최소 충돌체 — 원형(neon·bear·plant·chair) · 회전 박스(juke) · rug 0 */
+function furCollidersFor(meta){
+  const ST = SR.G; const out = [];
+  if(!ST || !meta || meta.type !== 'home') return out;
+  const owned = Array.isArray(ST.furnPlaced) ? ST.furnPlaced : (ST.furniture || []);
+  const anchors = HOME_FUR_ANCHORS[meta.homeId] || HOME_FUR_ANCHORS.oneroom;
+  for(const fid of owned){
+    if(!meta._fur || !meta._fur[fid]) continue;
+    const f = D.furniture.find(x=>x.id===fid); if(!f) continue;
+    const a = anchors[D.furniture.indexOf(f) % anchors.length];
+    const s = a.s || 1, kind = f.kind;
+    if(FUR_BOX[kind]){
+      const ry = a.ry || 0;
+      out.push({t:'b', x:a.x, z:a.z, hx:FUR_BOX[kind][0]*s, hz:FUR_BOX[kind][1]*s, ry:ry, cs:Math.cos(ry), sn:Math.sin(ry), fur:fid});
+    } else {
+      const rr = (FUR_COL[kind] || 0) * s;
+      if(rr > 0) out.push({t:'c', x:a.x, z:a.z, r:rr, fur:fid});
+    }
+  }
+  return out;
+}
+I.furCollidersFor = furCollidersFor;
 I.decorateHome = decorateHome;
 I.refreshFurniture = function(){
   for(const k in I.cache){ const mm = I.cache[k]; if(mm && mm.type === 'home') decorateHome(mm); }
