@@ -4651,7 +4651,7 @@ function moveChecklistBoxHtml(q){
   const stateTxt = q.allDone ? '4/4 · 완료' : (q.dLeft > 0 ? q.doneCount + '/' + q.total + ' · D-' + q.dLeft : (q.overdue ? q.doneCount + '/' + q.total + ' · D+7 경과' : q.doneCount + '/' + q.total + ' · D-0'));
   let h = '<div class="jg-box jg-mc' + cls + '" data-mc-box="' + q.homeId + '">'
     + '<div class="jg-btop"><span>📋 입주 체크리스트 (' + stateTxt + ')</span><em class="' + (q.allDone ? 'on' : 'due') + '">' + (q.allDone ? '올클리어' : (q.missed ? '⚠️ 대항력 미확보' : '진행 중')) + '</em></div>'
-    + '<div class="jg-sub">' + q.stageName + ' 입주 · <b>' + q.name + '</b> · Day ' + q.startDay + ' 입주 → <b>D+' + P.deadlineDays + ' 마감 Day ' + q.deadlineDay + '</b>' + (q.allDone ? ' (완료)' : (q.dLeft > 0 ? ' (D-' + q.dLeft + ')' : (q.overdue ? ' (경과)' : ' (D-0)'))) + ' · 항목 1탭 완료 · 확정일자 인지대 ₩' + P.stampCost + ' 1회</div>';
+    + '<div class="jg-sub">' + q.stageName + ' 입주 · <b>' + q.name + '</b> · Day ' + q.startDay + ' 입주 → <b>D+' + P.deadlineDays + ' 마감 Day ' + q.deadlineDay + '</b>' + (q.allDone ? ' (완료)' : (q.dLeft > 0 ? ' (D-' + q.dLeft + ')' : (q.overdue ? ' (경과)' : ' (D-0)'))) + ' · 항목 1탭 완료 · 확정일자 인지대 ' + U.won(P.stampCost) + ' 1회</div>';
   if(q.missed && !q.allDone){
     h += '<div class="jg-warn">⚠️ <b>대항력 미확보 경고</b> — D+7 마감(Day ' + q.deadlineDay + ')이 지났는데 ' + q.doneCount + '/' + q.total + '예요. 이 상태로 역전세·보증금 반환 분쟁이 나면 반환 대기 <b>+' + P.lateExtraDays + '일</b> · 🧠 멘탈 <b>−' + P.lateMental + '</b> 페널티. 지금 완료하면 대항력·우선변제권은 살 수 있어요.</div>';
   }
@@ -4663,7 +4663,7 @@ function moveChecklistBoxHtml(q){
     h += '<button class="mc-item' + (done ? ' done' : '') + (q.missed && !done ? ' overdue' : '') + '" type="button" data-mc-do="' + it.id + '" aria-pressed="' + (done ? 'true' : 'false') + '">'
       + '<span class="mc-ic">' + it.ic + '</span>'
       + '<span class="mc-tx"><b>' + it.name + '</b><small>' + meta + '</small></span>'
-      + '<span class="mc-st">' + (done ? '✓ 완료' : (it.cost > 0 ? '₩' + it.cost + ' 완료' : '완료하기')) + '</span>'
+      + '<span class="mc-st">' + (done ? '✓ 완료' : (it.cost > 0 ? won(it.cost) + ' 완료' : '완료하기')) + '</span>'
       + '</button>';
   }
   h += '</div>';
@@ -4930,7 +4930,7 @@ function moveChecklistReminderOnDay(newDay){
   const left = total - doneCount;
   const leftNames = P.items.filter(it => !(MC.done && MC.done[it.id] > 0)).map(it => it.name).join(' · ');
   MC.remindDay = dayKey;
-  const msg = '📋 입주 체크리스트 마감 임박! 미완료 ' + left + '건<br><small>' + (MC.name || '내 집') + ' · ' + (dLeft === 1 ? '내일 D-1' : '오늘 D-0') + ' 마감 (Day ' + due + ') · 미완료: ' + leftNames + ' · 예적금 🛡️ 카드·한빛부동산에서 1탭 완료 (확정일자 ₩' + P.stampCost + ')</small>';
+  const msg = '📋 입주 체크리스트 마감 임박! 미완료 ' + left + '건<br><small>' + (MC.name || '내 집') + ' · ' + (dLeft === 1 ? '내일 D-1' : '오늘 D-0') + ' 마감 (Day ' + due + ') · 미완료: ' + leftNames + ' · 예적금 🛡️ 카드·한빛부동산에서 1탭 완료 (확정일자 ' + U.won(P.stampCost) + ')</small>';
   if(G.started) toast(msg, 'warn', 5200);
   return {kind:'checklist', dLeft:dLeft, day:dayKey, deadlineDay:due, left:left};
 }
@@ -7142,8 +7142,8 @@ function openDealer(tab){
         + '<div class="ln-box' + (loanOff ? ' off' : '') + '">'
           + '<div class="ln-head"><span>🏦 할부 구매 (선수금 20%)</span><em>신용 ' + creditScore() + '점 · 연 ' + (q12.apr * 100).toFixed(1) + '%</em></div>'
           + '<div class="ln-price">선수금 지금 <b>' + U.won(q12.down) + '</b> · 원금 ' + U.won(q12.principal) + '</div>'
-          + '<div class="ln-line"><span>12개월</span><b>₩' + U.fmt(q12.monthly) + ' × 12회</b> <small>월 납입 · 총 이자 ' + U.won(q12.totalInterest) + ' · 마지막 회차 ' + U.won(q12.lastDue) + '</small></div>'
-          + '<div class="ln-line"><span>36개월</span><b>₩' + U.fmt(q36.monthly) + ' × 36회</b> <small>월 납입 · 총 이자 ' + U.won(q36.totalInterest) + ' · 마지막 회차 ' + U.won(q36.lastDue) + '</small></div>'
+          + '<div class="ln-line"><span>12개월</span><b>' + U.won(q12.monthly) + ' × 12회</b> <small>월 납입 · 총 이자 ' + U.won(q12.totalInterest) + ' · 마지막 회차 ' + U.won(q12.lastDue) + '</small></div>'
+          + '<div class="ln-line"><span>36개월</span><b>' + U.won(q36.monthly) + ' × 36회</b> <small>월 납입 · 총 이자 ' + U.won(q36.totalInterest) + ' · 마지막 회차 ' + U.won(q36.lastDue) + '</small></div>'
           + '<div class="ln-btns">'
             + '<button class="btn buy sm ln-btn" data-veh-loan="' + v.id + ':12"' + (loanOff ? ' disabled' : '') + '>🏦 할부 구매 (선수금 20%)</button>'
             + '<button class="btn ghost sm ln-btn" data-veh-loan="' + v.id + ':36"' + (loanOff ? ' disabled' : '') + '>36개월 할부</button>'
@@ -8501,7 +8501,7 @@ function openLedger(){
   const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
   const foodDetail = tot.foodShort > 0 ? '식사 ' + U.won(tot.foodActual) + ' + 컵라면 ' + U.won(tot.foodShort) : '식사 ' + U.won(tot.foodActual);
   h += '<div class="lg-sum"><span>현실 비용</span><b>' + U.won(tot.cost) + '</b></div>';
-  h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + (Math.round(fuelRate*100)/100) + ')', U.won(tot.fuel), 'sub');
+  h += row('🛵 기름·충전 (' + tot.km + 'km × ₩' + (Math.round(fuelRate*100)/100).toLocaleString('ko-KR') + ')', U.won(tot.fuel), 'sub');
   h += row('🍚 식비 (' + foodDetail + ')', U.won(tot.food), 'sub');
   h += row('🏠 주거비 (' + tot.housingName + (tot.housingStage && tot.housingStage !== 'none' ? ' ' + tot.housingStageName : '') + ' 일할)', U.won(tot.housing), 'sub');
   h += '<div class="lg-hnote">' + housingBreakdownText() + (housingDaily().mortgage ? ' · 전세·자가는 월세 0 — 관리비만 일할, 주담대 원리금은 30일마다 상환돼요.' : ' · 전세·자가는 월세 0 — 관리비와 대출이자만 나가요.') + '</div>';
@@ -8677,7 +8677,7 @@ function openLedger(){
         const itemTxt = D.moveChecklist.items.map(it => (mcq.done[it.id] > 0 ? '✓' : '○') + ' ' + it.name).join(' · ');
         const stTxt = mcq.allDone ? '4/4 완료' : (mcq.dLeft > 0 ? mcq.doneCount + '/' + mcq.total + ' · D-' + mcq.dLeft : (mcq.overdue ? mcq.doneCount + '/' + mcq.total + ' · D+7 경과' : mcq.doneCount + '/' + mcq.total + ' · D-0'));
         h += '<div class="lg-tx' + (mcq.missed && !mcq.allDone ? ' warn' : '') + '"><div class="lg-ct-top"><span>📋 입주 체크리스트 (' + stTxt + ')</span><b>' + (mcq.allDone ? '올클리어' : (mcq.missed ? '⚠️ 대항력 미확보' : mcq.doneCount + '/' + mcq.total)) + '</b></div>'
-          + '<div class="lg-ct-sub">' + mcq.stageName + ' 입주 · ' + mcq.name + ' · Day ' + mcq.startDay + ' → D+' + D.moveChecklist.deadlineDays + ' 마감 Day ' + mcq.deadlineDay + ' · ' + itemTxt + ' · 확정일자 인지대 ₩' + D.moveChecklist.stampCost + ' 1회 · 예적금 🛡️ 카드·한빛부동산에서 1탭 완료'
+          + '<div class="lg-ct-sub">' + mcq.stageName + ' 입주 · ' + mcq.name + ' · Day ' + mcq.startDay + ' → D+' + D.moveChecklist.deadlineDays + ' 마감 Day ' + mcq.deadlineDay + ' · ' + itemTxt + ' · 확정일자 인지대 ' + U.won(D.moveChecklist.stampCost) + ' 1회 · 예적금 🛡️ 카드·한빛부동산에서 1탭 완료'
           + (mcq.missed && !mcq.allDone ? ' · ⚠️ D+7 경과 — 역전세/보증금 반환 분쟁 시 반환 대기 +' + D.moveChecklist.lateExtraDays + '일 · 🧠 멘탈 −' + D.moveChecklist.lateMental : '') + '</div></div>';
       }
       const mcs = Array.isArray(t.checklist) ? t.checklist : [];
@@ -9197,8 +9197,8 @@ function refuel(call){                               // call=true → 호출 주
   if(G.ledger) G.ledger.today.fuelPaid = (G.ledger.today.fuelPaid || 0) + fuelCost;   // v20 선불 회계 — 기름값만 (호출 수수료는 비용)
   L.fuel[kind] = 100; L.fuelWarned = false; L.dryWarned = false;
   saveProfile(); updateHUD(); SR.Audio.sfx('cash');
-  // ⛽ v97 — 주유 금액·호출 수수료 금액/부호 nowrap 보호(문구·수치·로직 불변)
-  toast('⛽ 주유 완료 · ' + liters.toFixed(1) + 'L · <span style="white-space:nowrap">' + U.won(price) + '</span>' + (call ? ' <small><span style="white-space:nowrap">호출 +₩' + F.callFee + '</span></small>' : ''), 'gold', 2600);
+  // ⛽ v97 — 주유 금액·호출 수수료 금액/부호 nowrap 보호 · v98 호출 수수료도 U.won() 천 단위 콤마(호출 +₩2,000)
+  toast('⛽ 주유 완료 · ' + liters.toFixed(1) + 'L · <span style="white-space:nowrap">' + U.won(price) + '</span>' + (call ? ' <small><span style="white-space:nowrap">호출 +' + U.won(F.callFee) + '</span></small>' : ''), 'gold', 2600);
 }
 function repairVehicle(){
   const L = lifeOf(), c = L.cond, cost = r100((100 - c) * D.vehicleUpkeep.repairPerPt);
@@ -9214,15 +9214,15 @@ function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.li
   return r100(I.monthly * (1 - I.discountPerLvl * L.level) * (1 - creditInsDiscount()) / 30) + vehicleInsDaily(); }   // 💳 v24 신용 700↑ 보험료 5% 추가 할인 · 🚗 v27 차량 등급별 보험 일할 가산(최고 등급 1대만)
 function onAccident(){
   const I = D.insurance, L = lifeOf(); if(!L) return;
-  const hadClean = !!L.ins.cleanToday, hadSafe = safeStreakNow();   // 💥 v97 — 직전 무사고 기록·안전운전 연속(보조 1줄 안내 조건)
+  const hadClean = !!L.ins.cleanToday;   // 💥 v98 — 직전 무사고 기록만(실제 리셋 변수 L.ins.cleanToday 와 1:1 · safeStreak 는 건드리지 않음)
   L.ins.cleanToday = false;
   G.cash = Math.max(0, G.cash - I.accidentFine);
   L.rep = clamp(L.rep - I.accidentRep, 0, 100);
   L.cond = clamp(L.cond - D.vehicleUpkeep.accidentCond, 0, 100);
   // 💥 v97 — v96 신호위반 토스트와 같은 문체·규칙으로 390px 1줄 압축 + 각 수치 블록(구분자 `·` 포함) nowrap 보호 · 실제 차감 변수 그대로(하드코딩 0)
   toast('<span style="white-space:nowrap">💥 접촉사고 ·</span> <span style="white-space:nowrap">−' + U.won(I.accidentFine) + ' ·</span> <span style="white-space:nowrap">⭐ −' + I.accidentRep + ' ·</span> <span style="white-space:nowrap">🔧 −' + D.vehicleUpkeep.accidentCond + '</span>', 'warn', 3200);
-  // 🛡️ v97 — 무사고 기록이 리셋될 때만 짧은 보조 1줄 토스트(상태 리셋 로직은 기존 그대로 · 직전 안전운전 연속 2+ 포함)
-  if(hadClean || hadSafe >= 2) toast('<span style="white-space:nowrap">🛡️ 무사고 기록 리셋</span>', 'warn', 2600);
+  // 🛡️ v98 — 무사고 기록이 실제로 리셋될 때만 짧은 보조 1줄 토스트(실제 상태 변화 L.ins.cleanToday true→false 와 100% 일치 · safeStreak 는 변경하지 않으므로 조건 제외)
+  if(hadClean) toast('<span style="white-space:nowrap">🛡️ 무사고 기록 리셋</span>', 'warn', 2600);
   saveProfile(); updateHUD();
 }
 /* ⛽🔧 연료 · 정비 경고 토스트 (1회씩) — frame()에서 호출 */
@@ -9442,8 +9442,8 @@ function completeDelivery(){
   saveProfile(); updateQuestBadge(); haptic(30);
   // 영수증
   let h = '<div class="row"><span>기본 배달료</span><b>' + U.won(pay.base) + '</b></div>'
-    + '<div class="row"><span>거리 보상 (' + Math.round(d.dist) + 'm × ₩' + DL.perM + ')</span><b>' + U.won(pay.distPay) + '</b></div>'
-    + (pay.longPay > 0 ? '<div class="row"><span>🚀 장거리 할증 (' + Math.round(d.dist) + 'm × ₩' + DL.longPerM + ')</span><b>+' + U.won(pay.longPay) + '</b></div>' : '')
+    + '<div class="row"><span>거리 보상 (' + Math.round(d.dist) + 'm × ' + U.won(DL.perM) + ')</span><b>' + U.won(pay.distPay) + '</b></div>'
+    + (pay.longPay > 0 ? '<div class="row"><span>🚀 장거리 할증 (' + Math.round(d.dist) + 'm × ' + U.won(DL.longPerM) + ')</span><b>+' + U.won(pay.longPay) + '</b></div>' : '')
     + (pay.superPay > 0 ? '<div class="row"><span>🚀 초장거리 보너스 (' + DL.superMin + 'm+)</span><b>+' + U.won(pay.superPay) + '</b></div>' : '')
     + (sigOk
         ? '<div class="row"><span>신호 준수 보너스</span><b>+' + U.won(sigPay) + '</b></div>'
