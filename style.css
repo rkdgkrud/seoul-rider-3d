@@ -2969,3 +2969,14 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 @media (prefers-reduced-motion: reduce){ .m-tile .wr-badge{animation:none;} }
 /* ---- 🎉 v100 설정 시트 하단 앱 버전 1줄(작은 회색 · 말줄임 0 · 새 버튼 0) ---- */
 .set-ver{box-sizing:border-box; width:100%; max-width:100%; margin:10px 0 0; padding:8px 4px 2px; text-align:center; font-size:11px; font-weight:600; line-height:1.3; letter-spacing:.02em; color:rgba(232,238,255,.5); white-space:nowrap; font-variant-numeric:tabular-nums;}
+/* ---- 📈 v101 가계부 상단 1줄 3칸 KPI 스트립(배달 · 순수익 · 신호위반 · 비버튼 · nowrap · 말줄임 0) ---- */
+.lg-kpi-strip{display:flex; align-items:center; justify-content:space-between; gap:6px; box-sizing:border-box; width:100%; max-width:100%; margin:0 0 8px; padding:7px 10px; border-radius:14px;
+  background:linear-gradient(135deg,rgba(255,209,102,.12),rgba(120,150,255,.08)); border:1px solid rgba(255,255,255,.14);
+  color:var(--muted); font-size:10.5px; font-weight:700; line-height:1.25; letter-spacing:-.01em;
+  white-space:nowrap; font-variant-numeric:tabular-nums;}
+.lg-kpi-strip .lg-kpi{display:inline-flex; align-items:baseline; gap:4px; flex:0 0 auto; min-width:0; white-space:nowrap; text-overflow:clip;}
+.lg-kpi-strip .lg-kpi + .lg-kpi{padding-left:8px; border-left:1px solid rgba(255,255,255,.14);}
+.lg-kpi-strip .lg-kpi-l{font-size:10.5px; color:var(--muted); white-space:nowrap;}
+.lg-kpi-strip .lg-kpi b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:15px; font-weight:800; color:#fff3d0; letter-spacing:.02em; white-space:nowrap; font-variant-numeric:tabular-nums;}
+.lg-kpi-strip .lg-kpi[data-kpi-zero="1"] b{color:rgba(232,238,255,.68);}
+.lg-kpi-strip .lg-kpi[data-kpi-warn="1"] b{color:#ff8a9a;}
