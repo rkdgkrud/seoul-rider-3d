@@ -31,6 +31,7 @@ const SEND_MS = 150;         // ≈ 6.7Hz 브로드캐스트
 const TTL_MS = 10000;        // 10초 이상 패킷 없는 유저 자동 제거
 const STALE_POS_MS = 20000;  // presence 는 살아있는데 pos 만 20초 끊기면 스텁으로 강등(아바타 반환)
 const TRACK_MS = 5000;       // presence self-heal 재-track 주기
+const RANK_MS = 10000;       // v83 — 주간 랭킹 rank_sync 주기 브로드캐스트(배달 완료 시 즉시 송신 + 10초 하트비트)
 const NEAR_M = 80;           // '근처' 기준 거리
 
 /* v81 — 상대 3D 리깅 아바타 배치 (main.js AV3_CHAR / AV3_VEH 와 동일 실측값) */
@@ -53,6 +54,7 @@ const S = {
   followId: null, followUntil: 0,
   started: false,
   pres: {}, presNow: {}, lastTrack: 0,   // v81 — presence_state/diff 원본 + 정규화 캐시 + self-heal 시각
+  lastRankSync: 0,                        // v83 — 마지막 rank_sync 송신 시각
   loc: null                               // v81 — 내 이동 속도 샘플(위치 델타)
 };
 
@@ -167,6 +169,9 @@ function buildPayload(){
     sit: localSit(),                            // v81 — 착석(Sitting 클립)
     sp: Math.round(localSpeed(st) * 10) / 10,   // v81 — 이동 속도(m/s) → Idle/Walking/Running
     gender: G.gender || 'male',
+    weekKey: (SR.WeekRank && SR.WeekRank.weekKey) ? SR.WeekRank.weekKey() : '',   // v83 — 주간 랭킹 (구버전 클라이언트는 이 필드를 무시 = 하위호환)
+    count: (SR.WeekRank && SR.WeekRank.myCount) ? SR.WeekRank.myCount() : 0,
+    updatedAt: (SR.WeekRank && SR.WeekRank.myUpdatedAt) ? SR.WeekRank.myUpdatedAt() : 0,   // 배달 건수가 마지막으로 바뀐 시각(선달성 정렬용)
     coat: (G.outfit.jacket && G.outfit.jacket.color) || '#20232e', coatStyle: (G.outfit.jacket && G.outfit.jacket.style) || 'jacket',
     pants: (G.outfit.pants && G.outfit.pants.color) || '#2d4166',
     helmet: (G.outfit.helmet && G.outfit.helmet.color) || '#f0f2f7', helmetStyle: (G.outfit.helmet && G.outfit.helmet.style) || 'open',
@@ -201,12 +206,36 @@ function setStatus(st){
   S.status = st; S.started = true;
   renderBadge();
 }
-/* v81 — presence track (5초 주기 self-heal · join 직후 1회) */
+/* v81 — presence track (5초 주기 self-heal · join 직후 1회)
+   v83 — metas 에 주간 랭킹 {weekKey, count, updatedAt, gender} 도 실어 위치 패킷 전 접속자(스텁)도 주간 기록을 공유 */
 function trackPresence(){
   if(!S.live || !S.wsReady || !S.ws || S.ws.readyState !== 1) return false;
-  wsSend({topic:TOPIC, event:'presence', payload:{type:'presence', event:'track', payload:{id:uid(), nick:nick(), ts:Date.now()}}, ref:String(++S.wsRef)});
+  const meta = {id:uid(), nick:nick(), ts:Date.now()};
+  if(SR.WeekRank && SR.WeekRank.weekKey){
+    meta.weekKey = SR.WeekRank.weekKey(); meta.count = SR.WeekRank.myCount(); meta.updatedAt = SR.WeekRank.myUpdatedAt();
+    meta.gender = (SR.G && SR.G.gender === 'female') ? 'f' : 'm';
+  }
+  wsSend({topic:TOPIC, event:'presence', payload:{type:'presence', event:'track', payload:meta}, ref:String(++S.wsRef)});
   S.lastTrack = performance.now();
   return true;
+}
+/* v83 — 주간 랭킹 rank_sync 송신 (배달 완료 즉시 · join 직후 · 10초 주기) */
+function sendRankSync(){
+  if(!S.live || !S.wsReady || !S.ws || S.ws.readyState !== 1) return false;
+  if(!SR.WeekRank || !SR.WeekRank.myEntry) return false;
+  let e = null; try{ e = SR.WeekRank.myEntry(); }catch(err){ e = null; }
+  if(!e) return false;
+  S.lastRankSync = performance.now();
+  return broadcast('rank_sync', e);
+}
+/* v83 — 상대 rank_sync 수신 → SR.WeekRank.onPeer (서버 테이블 없이 로컬+실시간 병합) */
+function onRankSync(q){
+  if(!q || typeof q !== 'object') return;
+  const id = String(q.id || ''); if(!id || id === uid()) return;
+  if(typeof q.weekKey !== 'string' || typeof q.count !== 'number' || !isFinite(q.count)) return;
+  const WR = SR.WeekRank; if(!WR || !WR.onPeer) return;
+  const g = (q.gender === 'female' || q.gender === 'f') ? 'f' : 'm';
+  WR.onPeer({id:id, nick:sanitizeNick(q.nick), gender:g, weekKey:q.weekKey, count:Math.max(0, Math.floor(q.count)), updatedAt:Number(q.updatedAt) || 0});
 }
 function connect(){
   if(!LIVE){ setStatus('demo'); return; }
@@ -241,7 +270,7 @@ function connect(){
     let m; try{ m = JSON.parse(ev.data); }catch(e){ return; }
     if(!m || !m.event) return;
     if(m.topic === TOPIC && m.event === 'phx_reply' && m.ref === S.joinRef && m.payload){
-      if(m.payload.status === 'ok'){ S.wsReady = true; S.retry = 0; setStatus('live'); sendPos(); trackPresence(); }   // join 완료 후 presence track
+      if(m.payload.status === 'ok'){ S.wsReady = true; S.retry = 0; setStatus('live'); sendPos(); trackPresence(); sendRankSync(); }   // join 완료 후 presence track + 주간 랭킹 동기화
       else setStatus('error');
       return;
     }
@@ -250,6 +279,7 @@ function connect(){
       if(p.event === 'pos' && p.payload) onPos(p.payload);
       else if(p.event === 'greet' && p.payload) onGreet(p.payload);
       else if(p.event === 'bye' && p.payload) onBye(p.payload);
+      else if(p.event === 'rank_sync' && p.payload) onRankSync(p.payload);   // v83 — 주간 랭킹 동기화
       return;
     }
     // v81 — presence_state / presence_diff (접속자 목록·배지 이중 동기화)
@@ -328,6 +358,11 @@ function reconcilePresence(){
   for(const id in P){
     if(id === me) continue;
     const meta = P[id] || {};
+    // v83 — presence 메타의 주간 랭킹 기록도 병합 (위치 패킷 전 스텁 접속자 포함)
+    if(meta.weekKey && typeof meta.count === 'number' && SR.WeekRank && SR.WeekRank.onPeer){
+      try{ SR.WeekRank.onPeer({id:id, nick:sanitizeNick(meta.nick), gender:(meta.gender === 'f' || meta.gender === 'female') ? 'f' : 'm',
+        weekKey:String(meta.weekKey), count:Math.max(0, Math.floor(meta.count)), updatedAt:Number(meta.updatedAt) || 0}); }catch(e){}
+    }
     let p = S.peers[id];
     if(!p){ p = S.peers[id] = stubPeer(id, meta.nick); p.pres = true; }
     else { p.pres = true; if(!p.hasPos && meta.nick) p.nick = sanitizeNick(meta.nick); }
@@ -587,6 +622,10 @@ function onPos(p){
   peer.sp = sp; peer.hasSp = (sp != null);
   peer.coat = p.coat || ''; peer.pants = p.pants || ''; peer.helmet = p.helmet || '';
   peer.coatStyle = p.coatStyle || 'jacket'; peer.helmetStyle = p.helmetStyle || 'open'; peer.cosmetic = p.cosmetic || null;
+  // v83 — pos 패킷에 실린 주간 랭킹 기록도 병합 (구버전 패킷: 필드 없음 → 무시 = 하위호환)
+  if(typeof p.weekKey === 'string' && p.weekKey && typeof p.count === 'number' && isFinite(p.count) && SR.WeekRank && SR.WeekRank.onPeer){
+    try{ SR.WeekRank.onPeer({id:id, nick:peer.nick, gender:(g === 'f' ? 'f' : 'm'), weekKey:p.weekKey, count:Math.max(0, Math.floor(p.count)), updatedAt:Number(p.updatedAt) || 0}); }catch(e){}
+  }
 
   if(!peer.root && !peer.inst){
     ensurePeerAvatar(peer);
@@ -735,6 +774,8 @@ function update(dt, t){
   }
   // presence self-heal — 5초마다 내 존재를 다시 track (놓친 join 재전달)
   if(S.live && S.wsReady && now - S.lastTrack >= TRACK_MS) trackPresence();
+  // v83 — 주간 랭킹 하트비트 (10초마다 rank_sync · 배달 완료 시 wrOnDelivery 가 즉시 송신)
+  if(S.live && S.wsReady && G.started && now - (S.lastRankSync || 0) >= RANK_MS) sendRankSync();
 
   const localActive = G.started && G.mode !== 'title';
   const myRoom = localActive ? currentRoomKey() : '';
@@ -854,7 +895,9 @@ SR.MP = {
   /* v81 — QA/디버그 훅 */
   onPresence: presApply, presence: ()=>S.presNow, trackPresence: trackPresence, roomKey: currentRoomKey,
   AV3_VEH: AV3_VEH, AV3_CHAR_H: AV3_CHAR_H, TRACK_MS: TRACK_MS, STALE_POS_MS: STALE_POS_MS,
-  LABEL: {w:LABEL_W, h:LABEL_H, cw:LABEL_CW, ch:LABEL_CH, y:LABEL_Y}   // v82 — QA/디버그 훅
+  LABEL: {w:LABEL_W, h:LABEL_H, cw:LABEL_CW, ch:LABEL_CH, y:LABEL_Y},   // v82 — QA/디버그 훅
+  /* v83 — 주간 랭킹 동기화 훅 */
+  sendRankSync: sendRankSync, onRankSync: onRankSync, RANK_MS: RANK_MS
 };
 
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
