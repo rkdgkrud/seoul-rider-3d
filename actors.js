@@ -126,6 +126,114 @@ function boxDetailSpecs(){
 function boxAccentMaterial(){
   return new THREE.MeshStandardMaterial({color:0xf5d76e, roughness:0.34, metalness:0.5, emissive:0xf5d76e, emissiveIntensity:0.20});
 }
+/* ============================================================
+   v77 — 배달통 레벨별 리어 캐리어 스케일·오프셋 정합 (스쿠터·바이크 공용)
+   Lv1(size 0.58 · 스쿠터 v60 / 바이크 v54 실측값) 을 기준으로 k = size / 0.58 로
+   캐리어 x·z 를 확장하고, 박스는 '앞면' 이 Lv1 과 같은 z 에 머물도록 중심을 뒤로
+   (size − 0.58) / 2 만큼 민다 → 큰 배달통은 뒤로만 커진다.
+   · 캐리어 상단(y 0.848 스쿠터 / 0.930 바이크) ↔ 박스 바닥 전 레벨 밀착(공중 부양 0)
+   · 모서리 클램프·레일·받침판은 박스 모서리 '바깥' 에서 잡는다(관통 0 · 클램프 내측 x = 0.308k > 박스 디테일 외곽 0.3057k)
+   · 지지 스트럿 하단 앵커는 차체 고정(스케일 안 함) · 상단은 레일과 함께 이동
+   · 강판 두께(y) 는 그대로 두고 길이(z)만 k 로 늘린다
+   ============================================================ */
+const BOX_BASE_SIZE = 0.58;
+function boxCarrierSpec(kind, boxLv){
+  const D = SR.DATA;
+  const lv = U.clamp(boxLv || 1, 1, 4);
+  const bl = D.boxLevels[lv - 1];
+  const s = bl.size, k = s / BOX_BASE_SIZE, h = s * BOX_H;
+  const R = (v)=>+v.toFixed(4);
+  if(kind === 'bike'){
+    const z0 = -0.80 - (s - BOX_BASE_SIZE) * 0.5;
+    return {
+      kind:'bike', lv:lv, size:s, k:k, boxH:h, top:0.930, boxZ:R(z0), centerZ:R(z0 + 0.005*k),
+      boxFront:R(z0 + s * 0.5), boxRear:R(z0 - s * 0.5),
+      railX:R(0.132*k), railLen:R(0.49*k), plateW:R(0.295*k), plateLen:R(0.45*k),
+      crossY:0.922, crossW:R(0.285*k), crossLen:R(0.030*k),
+      crossZ:[R(-0.205*k), R(0.005*k), R(0.225*k)],
+      struts:[
+        {a:[0.095, 0.838, -0.615], b:[R(0.132*k), 0.910, R(z0 + 0.180*k)], r:0.014},
+        {a:[0.060, 0.858, -0.900], b:[R(0.132*k), 0.910, R(z0 - 0.185*k)], r:0.014}
+      ]
+    };
+  }
+  const z0 = -1.00 - (s - BOX_BASE_SIZE) * 0.5;
+  return {
+    kind:'scooter', lv:lv, size:s, k:k, boxH:h, top:0.848, boxZ:R(z0),
+    boxFront:R(z0 + s * 0.5), boxRear:R(z0 - s * 0.5),
+    plateW:R(0.52*k), plateLen:R(0.54*k),
+    railX:R(0.272*k), railLen:R(0.58*k),
+    crossY:0.830, crossW:R(0.54*k), crossZ:[R(-0.265*k), 0, R(0.265*k)],
+    barZ:R(z0 - 0.302*k), barY:0.836, barW:R(0.56*k),
+    clampX:R(0.314*k), clampInnerX:R(0.308*k), clampOff:R(0.288*k), clampLen:R(0.052*k),
+    footX:R(0.292*k), footLen:R(0.052*k), boltX:R(0.324*k),
+    struts:[
+      {a:[0.135, 0.70, -0.80], b:[R(0.262*k), 0.826, R(z0 + 0.14*k)], r:0.013},
+      {a:[0.155, 0.70, -0.895], b:[R(0.262*k), 0.826, R(z0 - 0.22*k)], r:0.012}
+    ]
+  };
+}
+const CARRIER_GEO = { scooter:{}, bike:{} };
+function carrierMerge(list){
+  const pos = [], nor = [], uv = [];
+  for(let i=0;i<list.length;i++){
+    const it = list[i], src = it.geo;
+    const gg = src.index ? src.toNonIndexed() : src.clone();
+    gg.applyMatrix4(it.m);
+    const p = gg.attributes.position.array; for(let k=0;k<p.length;k++) pos.push(p[k]);
+    const n = gg.attributes.normal ? gg.attributes.normal.array : null;
+    if(n) for(let k=0;k<n.length;k++) nor.push(n[k]); else for(let k=0;k<p.length;k++) nor.push(0);
+    const u = gg.attributes.uv ? gg.attributes.uv.array : null;
+    const vc = p.length / 3;
+    if(u) for(let k=0;k<u.length;k++) uv.push(u[k]); else for(let k=0;k<vc*2;k++) uv.push(0);
+    gg.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+const _cv1 = new THREE.Vector3(), _cv2 = new THREE.Vector3(), _cup = new THREE.Vector3(0, 1, 0);
+function carrierPush(list, geo, px, py, pz, sx, sy, sz, rx, ry, rz){
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx||0, ry||0, rz||0, 'XYZ'));
+  list.push({geo:geo, m:new THREE.Matrix4().compose(new THREE.Vector3(px||0, py||0, pz||0), q, new THREE.Vector3(sx==null?1:sx, sy==null?1:sy, sz==null?1:sz))});
+}
+function carrierStrut(list, a, b, r){
+  _cv1.set(a[0], a[1], a[2]); _cv2.set(b[0], b[1], b[2]);
+  const len = _cv1.distanceTo(_cv2);
+  const q = new THREE.Quaternion().setFromUnitVectors(_cup, _cv2.clone().sub(_cv1).normalize());
+  list.push({geo:G.cyl8, m:new THREE.Matrix4().compose(_cv1.clone().add(_cv2).multiplyScalar(0.5), q, new THREE.Vector3(r, len, r))});
+}
+function carrierGeo(kind, boxLv){
+  const lv = U.clamp(boxLv || 1, 1, 4);
+  if(CARRIER_GEO[kind][lv]) return CARRIER_GEO[kind][lv];
+  const sp = boxCarrierSpec(kind, lv), k = sp.k, UBOX = G.box, UCYL = G.cyl;
+  const dark = [], alloy = [];
+  if(kind === 'bike'){
+    for(const sx of [-1,1]) carrierPush(dark, UBOX, sx*sp.railX, 0.918, sp.centerZ, 0.022, 0.022, sp.railLen);        // 좌우 스틸 레일
+    carrierPush(dark, UBOX, 0, 0.918, sp.centerZ, sp.plateW, 0.014, sp.plateLen);                                    // 받침 플레이트 (상단 0.925)
+    for(const dz of sp.crossZ) carrierPush(dark, UBOX, 0, sp.crossY, sp.boxZ + dz, sp.crossW, 0.016, sp.crossLen);  // 크로스바 3열 (상단 0.930 = 배달통 바닥)
+    for(const st of sp.struts) for(const sx of [-1,1]) carrierStrut(dark, [sx*st.a[0], st.a[1], st.a[2]], [sx*st.b[0], st.b[1], st.b[2]], st.r);
+    CARRIER_GEO.bike[lv] = {dark:carrierMerge(dark), alloy:null};
+    return CARRIER_GEO.bike[lv];
+  }
+  carrierPush(dark, UBOX, 0, 0.842, sp.boxZ, sp.plateW, 0.012, sp.plateLen);                                       // 받침 플레이트 (상단 0.848)
+  for(const sx of [-1,1]) carrierPush(alloy, UBOX, sx*sp.railX, 0.837, sp.boxZ, 0.024, 0.022, sp.railLen);         // 좌우 스틸 레일 (y 0.826~0.848)
+  for(const dz of sp.crossZ) carrierPush(alloy, UBOX, 0, sp.crossY, sp.boxZ + dz, sp.crossW, 0.016, 0.022);        // 하부 크로스바 3열
+  carrierPush(alloy, UBOX, 0, sp.barY, sp.barZ, sp.barW, 0.022, 0.022);                                            // 리어 범퍼 크로스바
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    const cz = sp.boxZ + sz*sp.clampOff;
+    carrierPush(alloy, UBOX, sx*sp.clampX, 0.872, cz, 0.012, 0.052, sp.clampLen);                                  // 클램프 수직 플레이트 (x 0.308k~0.320k · y 0.846~0.898)
+    carrierPush(alloy, UBOX, sx*sp.footX, 0.842, cz, 0.040, 0.010, sp.footLen);                                    // 클램프 풋 (y 0.837~0.847)
+    carrierPush(alloy, UCYL, sx*sp.boltX, 0.878, cz, 0.007, 0.008, 0.007, 0, 0, Math.PI/2);                        // 볼트 헤드 (x 0.320k~0.328k)
+  }
+  for(const st of sp.struts) for(const sx of [-1,1]) carrierStrut(alloy, [sx*st.a[0], st.a[1], st.a[2]], [sx*st.b[0], st.b[1], st.b[2]], st.r);
+  CARRIER_GEO.scooter[lv] = {dark:carrierMerge(dark), alloy:carrierMerge(alloy)};
+  return CARRIER_GEO.scooter[lv];
+}
+
 let SC_GEO = null;
 function scGeo(){
   if(SC_GEO) return SC_GEO;
@@ -251,6 +359,8 @@ function mkHelmet(helmetMat, visorTex){
 
 /* ---------- 오토바이 (정면 +z) ---------- */
 SR.Actors = {};
+SR.Actors.boxCarrierSpec = boxCarrierSpec;   // v77 — 레벨별 리어 캐리어 스펙(스쿠터·바이크 공용)
+SR.Actors.carrierGeo = carrierGeo;           // v77 — 레벨별 리어 캐리어 지오메트리(캐시)
 
 /* ============================================================
    캐릭터 성별 (기본 남자 · 남/여 1탭 전환)
@@ -535,26 +645,9 @@ SR.Actors.buildScooter = function(){
   // 리어 허거 (뒷바퀴 위 아치) · 머드플랩
   push(darks, GEO.hugger, 0, 0.27, -0.66, 1.70, 1, 1);
   push(darks, UBOX, 0, 0.215, -0.945, 0.115, 0.085, 0.02, 0.25, 0, 0);
-  // ---------- v60 — 리어 스틸 캐리어 받침 · 고정 브래킷 (배달통 바닥 y 0.848 · Lv1 x ±0.29 · z −1.29~−0.71) ----------
-  // 받침 플레이트 (상단 0.848 = 배달통 바닥 밀착 · x ±0.26 · z −1.27~−0.73)
-  push(darks, UBOX, 0, 0.842, -1.00, 0.52, 0.012, 0.54);
-  // 좌우 스틸 레일 (x ±0.272 · y 0.826~0.848 · z −1.29~−0.71) + 하부 크로스바 3열
-  for(const sx of [-1,1]) push(alloys, UBOX, sx*0.272, 0.837, -1.00, 0.024, 0.022, 0.58);
-  for(const zz of [-1.265, -1.00, -0.735]) push(alloys, UBOX, 0, 0.830, zz, 0.54, 0.016, 0.022);
-  // 리어 범퍼 크로스바 (배달통 뒤 하단 · z −1.313~−1.291 · y 0.825~0.847 · x ±0.28)
-  push(alloys, UBOX, 0, 0.836, -1.302, 0.56, 0.022, 0.022);
-  // 모서리 고정 브래킷 4개 — 배달통 모서리 보호대(±0.270~0.306) 바깥 클램프 + 풋 + 볼트
-  for(const sx of [-1,1]) for(const sz of [-1,1]){
-    const cz = -1.00 + sz*0.288;
-    push(alloys, UBOX, sx*0.314, 0.872, cz, 0.012, 0.052, 0.052);                       // 클램프 수직 플레이트 (x 0.308~0.320 · y 0.846~0.898)
-    push(alloys, UBOX, sx*0.292, 0.842, cz, 0.040, 0.010, 0.052);                       // 클램프 풋 (레일↔브래킷 · y 0.837~0.847)
-    push(alloys, UCYL, sx*0.324, 0.878, cz, 0.007, 0.008, 0.007, 0, 0, Math.PI/2);      // 볼트 헤드 (x 0.320~0.328)
-  }
-  // 지지 스트럿 2쌍 — 앞(시트 하부→캐리어) · 뒤(테일 프레임→캐리어 후방)
-  for(const sx of [-1,1]){
-    strut(alloys, [sx*0.135, 0.70, -0.80], [sx*0.262, 0.826, -0.86], 0.013);
-    strut(alloys, [sx*0.155, 0.70, -0.895], [sx*0.262, 0.826, -1.22], 0.012);
-  }
+  // ---------- v77 — 리어 스틸 캐리어 (v60 Lv1 실측 → 레벨별 지오메트리 rackDark/rackAlloy 로 분리) ----------
+  //   받침 플레이트·스틸 레일·크로스바 3열·리어 범퍼바·모서리 클램프 4·볼트·지지 스트럿 2쌍은
+  //   아래 buildScooter 끝에서 carrierGeo('scooter', boxLv) 메시로 생성하고 applyScooterLook 이 레벨마다 교체한다.
   // 테일램프 하우징 · 번호판 브래킷/프레임
   push(darks, UBOX, 0, 0.665, -0.895, 0.30, 0.065, 0.045);
   push(darks, UBOX, 0, 0.555, -0.905, 0.055, 0.10, 0.035);
@@ -734,9 +827,13 @@ SR.Actors.buildScooter = function(){
 
   const shadow = contactShadow(1.15, 2.05, 0.95); g.add(shadow);
   const rMirrorParts = [mirrorMesh];
+  // ---------- v77 — 리어 스틸 캐리어 메시 (레벨별 지오메트리 교체 · Lv1 = v60 좌표 그대로) ----------
+  const rackDark = new THREE.Mesh(carrierGeo('scooter', 1).dark, darkMat); rackDark.frustumCulled = false; g.add(rackDark);
+  const rackAlloy = new THREE.Mesh(carrierGeo('scooter', 1).alloy, alloyMat); rackAlloy.frustumCulled = false; g.add(rackAlloy);
 
   const refs = {
     g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, boxAccentMat:boxAccentMat, boxLogoClear:BOX_LOGO_CLEAR, wheels:wheels, frontWheel:frontWheel,
+    rackDark:rackDark, rackAlloy:rackAlloy, rackSpec:boxCarrierSpec('scooter', 1), v77Rack:true,
     neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailHalo:tailHalo, tailMat:tailMat, tailStreak:tailStreak, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts, reflMat:reflMat, muffler:muffler,
     steerG:steerG, steerAxis:steerAxis, steerAmp:0.26, gripL:gripL, gripR:gripR,
@@ -756,13 +853,18 @@ SR.Actors.buildScooter = function(){
 SR.Actors.applyScooterLook = function(g, scooterLv, boxLv){
   const r = g.userData.refs, D = SR.DATA;
   const sl = D.scooterLevels[U.clamp(scooterLv,1,4)-1];
-  const bl = D.boxLevels[U.clamp(boxLv,1,4)-1];
+  const lv = U.clamp(boxLv,1,4);
+  const bl = D.boxLevels[lv-1];
   r.bodyMat.color.set(sl.body).convertSRGBToLinear();
   r.accentMat.color.set(sl.accent).convertSRGBToLinear();
   if(r.boxMats) for(const m of r.boxMats){ if(m && m.color) m.color.set(bl.color).convertSRGBToLinear(); }
   else r.boxMat.color.set(bl.color).convertSRGBToLinear();
+  // v77 — 레벨별 리어 캐리어 스케일·오프셋 정합 (Lv1 은 v60 좌표 그대로 · Lv2~4 는 k=size/0.58 로 x·z 확장 + 박스 뒤로 이동)
+  const sp = boxCarrierSpec('scooter', lv);
+  if(r.rackDark && r.rackAlloy){ const cg = carrierGeo('scooter', lv); r.rackDark.geometry = cg.dark; r.rackAlloy.geometry = cg.alloy; }
+  r.rackSpec = sp;
   r.boxMesh.scale.set(bl.size, bl.size*BOX_H, bl.size);   // v44 — 높이 비율 0.72 (상체·허리 시인성 · 텍스처 비율 동일)
-  r.boxG.position.y = 0.848 + bl.size*BOX_H*0.5;
+  r.boxG.position.set(0, sp.top + bl.size*BOX_H*0.5, sp.boxZ);   // v77 — 앞면 고정(z) · 뒤로 확장 · 캐리어 상단 y 밀착(공중 부양 0)
   if(r.boxAccentMat){ const ac = bl.accent || bl.color; r.boxAccentMat.color.set(ac).convertSRGBToLinear(); if(r.boxAccentMat.emissive) r.boxAccentMat.emissive.set(ac).convertSRGBToLinear(); }
   r.neonL.forEach(n=>{ n.material = r.accentMat; n.visible = scooterLv>=3; });
   r.under.visible = scooterLv>=4;
@@ -1584,15 +1686,9 @@ SR.Actors.buildBike = function(color, accent){
     push(darks, UBOX, sx*0.262, 0.324, 0.238, 0.19, 0.020, 0.046);
     strut(alloys, [sx*0.118, 0.375, 0.225], [sx*0.235, 0.327, 0.238], 0.016);
   }
-  // ② 리어 스틸 캐리어 (테일 위 y 0.930) + 배달통 받침
+  // ② v77 — 리어 스틸 캐리어 (v54 Lv1 실측: 테일 위 y 0.930 · 아래 buildBike 끝 rackMesh 로 생성 · applyBikeLook 이 레벨별 교체)
   const RACK_Y = 0.930, BOX_Z = -0.80;
-  for(const sx of [-1,1]) push(darks, UBOX, sx*0.132, RACK_Y - 0.012, -0.795, 0.022, 0.022, 0.49);
-  push(darks, UBOX, 0, RACK_Y - 0.012, -0.795, 0.295, 0.014, 0.45);
-  for(const zz of [-0.575, -0.795, -1.005]) push(darks, UBOX, 0, RACK_Y - 0.008, zz, 0.285, 0.016, 0.030);
-  for(const sx of [-1,1]){
-    strut(darks, [sx*0.095, 0.838, -0.615], [sx*0.132, RACK_Y - 0.020, -0.620], 0.014);
-    strut(darks, [sx*0.060, 0.858, -0.900], [sx*0.132, RACK_Y - 0.020, -0.985], 0.014);
-  }
+  const rackDark = new THREE.Mesh(carrierGeo('bike', 1).dark, blackMat); rackDark.frustumCulled = false; g.add(rackDark);
   // 번호판 브래킷 · 번호판 램프 하우징
   push(darks, UBOX, 0, 0.775, -0.965, 0.22, 0.028, 0.03);
   strut(darks, [0.07, 0.775, -0.965], [0.07, 0.705, -0.975], 0.012);
@@ -1771,6 +1867,7 @@ SR.Actors.buildBike = function(color, accent){
     tailMat:tailMat, tailGlow:tailGlow, tailHalo:tailHalo, tailStreak:tailStreak, under:under, beamPool:beamPool, spot:spot, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rk.rider, rider:rk.refs, rMirrorParts:rMirrorParts,
     boxMesh:boxMesh, boxG:boxG, boxMats:bm, boxMat:boxMat, boxAccentMat:boxAccentMat, boxLogoClear:BOX_LOGO_CLEAR, rackTopY:RACK_Y, boxZ:BOX_Z,
+    rackMesh:rackDark, rackSpec:boxCarrierSpec('bike', 1), v77Rack:true,
     pegs:[{x:0.262, y:0.334, z:0.238}, {x:-0.262, y:0.334, z:0.238}], solids:SOL };
   g.userData.refs = refs;
   SR.Actors.applyBikeLook(g, 1);
@@ -1781,15 +1878,20 @@ SR.Actors.buildBike = function(color, accent){
 /* v54 — 바이크 배달통 레벨 외형 (applyScooterLook 호환 · main.js applyActiveVehLook 이 호출) */
 SR.Actors.applyBikeLook = function(g, boxLv){
   const r = g && g.userData && g.userData.refs; if(!r || !r.boxMesh) return;
-  const D = SR.DATA; const bl = D.boxLevels[U.clamp(boxLv || 1, 1, 4) - 1];
+  const D = SR.DATA; const lv = U.clamp(boxLv || 1, 1, 4); const bl = D.boxLevels[lv - 1];
   if(r.boxMats) for(const m of r.boxMats){ if(m && m.color) m.color.set(bl.color).convertSRGBToLinear(); }
   if(r.boxAccentMat){ const ac = bl.accent || bl.color; r.boxAccentMat.color.set(ac).convertSRGBToLinear(); if(r.boxAccentMat.emissive) r.boxAccentMat.emissive.set(ac).convertSRGBToLinear(); }
+  // v77 — 레벨별 리어 캐리어 스케일·오프셋 정합 (Lv1 은 v54 좌표 그대로 · Lv2~4 는 k=size/0.58 로 x·z 확장 + 박스 뒤로 이동)
+  const sp = boxCarrierSpec('bike', lv);
+  if(r.rackMesh) r.rackMesh.geometry = carrierGeo('bike', lv).dark;
+  r.rackSpec = sp; r.boxZ = sp.boxZ;
   const sz = bl.size, h = sz * BOX_H;
   r.boxMesh.scale.set(sz, h, sz);
-  r.boxG.position.set(0, r.rackTopY + h * 0.5, r.boxZ);
+  r.boxG.position.set(0, r.rackTopY + h * 0.5, sp.boxZ);   // v77 — 앞면 고정(z) · 뒤로 확장 · 캐리어 상단 y 밀착(공중 부양 0)
   if(r.solids) for(let i=0;i<r.solids.length;i++){
     const s = r.solids[i];
-    if(s.n === 'box'){ s.min[0] = -sz/2; s.max[0] = sz/2; s.min[1] = r.rackTopY; s.max[1] = r.rackTopY + h; s.min[2] = r.boxZ - sz/2; s.max[2] = r.boxZ + sz/2; }
+    if(s.n === 'box'){ s.min[0] = -sz/2; s.max[0] = sz/2; s.min[1] = r.rackTopY; s.max[1] = r.rackTopY + h; s.min[2] = sp.boxZ - sz/2; s.max[2] = sp.boxZ + sz/2; }
+    if(s.n === 'rack'){ const k = sp.k; s.min[0] = -0.16*k; s.max[0] = 0.16*k; s.min[2] = sp.centerZ - 0.245*k; s.max[2] = sp.centerZ + 0.245*k; }
   }
 };
 
