@@ -184,13 +184,17 @@ const D = SR.DATA = {
     {id:'hanbit', name:'한빛은행', icon:'🏦', color:'#ffd8a8', price:18400, vol:0.009, drift:0.0005, sector:'bank', desc:'시중은행·금리 민감주'}
   ],
 
-  /* ---- v17 한국형 뉴스 연동 주식 2.0 ---- */
+  /* ---- v17 한국형 뉴스 연동 주식 2.0 · v82 밸런스 개편 ---- */
   stocks2: {
-    v: 1,
-    feeRate: 0.0025,          // 매수·매도 수수료 0.25%
-    taxRate: 0.0018,          // 매도 시 증권거래세 0.18%
-    newsEveryTicks: [7, 13],  // 14~26초마다 속보 1건(2초 틱 기준)
-    newsMaxTicks: 14,         // 속보 지속 28초
+    v: 2,
+    tickSec: 10,              // v82 — 시세 틱 10초(≈ 게임시간 3.4분) · 구버전 2초 → 초단위 급등락 제거
+    maxTickMove: 0.02,        // v82 — 1틱 최대 등락폭 ±2% 하드 캡
+    newsFrontLoad: 0.8,       // v82 — 속보 발표 순간 80% 선반영(즉시) · 나머지 20%만 여러 틱에 걸쳐 완만히 반영 → 뉴스 보고 사자마자 단타 폭리 불가
+    minHoldSec: 20,           // v82 — 매수 후 20초 단타 잠금(매도 불가)
+    feeRate: 0.003,           // 매수·매도 수수료 0.3%
+    taxRate: 0.003,           // 매도 시 증권거래세 0.3%
+    newsEveryTicks: [7, 13],  // 70~130초마다 속보 1건(10초 틱 기준)
+    newsMaxTicks: 14,         // 속보 지속 최대 140초
     maxActive: 2,
     ment: { up1: 10, up2: 20, dn1: -10, dn2: -20 },   // 수익률 % 구간
     news: [
@@ -428,6 +432,11 @@ const D = SR.DATA = {
     longMin:75, longPerM:180, superMin:150, superBonus:15000, longMax:200,
     violationFine:30000
   },
+  /* ---- v82 신호위반 판정 완화 (신호등 밀도 49% 축소는 world.js W.hasSignal) ----
+     redGrace: 빨간불로 바뀐 직후 관대 유예(초) — 유예 안에 교차로 진입하면 단속 0
+     minViolationSpeed: 이 속도(m/s) 이하로 정지선을 살짝 밟으면 오탐 0
+     cool: 위반 1회 뒤 재단속 쿨다운(초) — 연쇄 벌금 방지 */
+  traffic:{ redGrace:1.8, minViolationSpeed:3.6, cool:3.0 },
 
   /* ---- v16 현실 가계부 · 고정비/날씨 할증 ---- */
   ledger:{

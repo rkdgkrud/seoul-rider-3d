@@ -113,7 +113,7 @@ function loadState(){
   for(const d of D.stocks){
     const sv = S.get('stock.'+d.id, null);
     if(sv && isFinite(sv.p) && Array.isArray(sv.hist) && sv.hist.length > 3){
-      G.stocks[d.id] = {p:sv.p, open:sv.open||d.price, hist:sv.hist.slice(-60), q:sv.q||0, avg:sv.avg||0, realized:(typeof sv.realized === 'number' && isFinite(sv.realized)) ? sv.realized : 0};
+      G.stocks[d.id] = {p:sv.p, open:sv.open||d.price, hist:sv.hist.slice(-60), q:sv.q||0, avg:sv.avg||0, realized:(typeof sv.realized === 'number' && isFinite(sv.realized)) ? sv.realized : 0, buyAt:(typeof sv.buyAt === 'number' && isFinite(sv.buyAt)) ? sv.buyAt : 0};
     } else {
       // 초기 히스토리 생성 (저장 안 함)
       let seed = 0; for(let i=0;i<d.id.length;i++) seed += d.id.charCodeAt(i);
@@ -121,7 +121,7 @@ function loadState(){
       const hist = []; let p = d.price * (0.94 + rnd()*0.1);
       for(let i=0;i<40;i++){ p = Math.max(100, p * Math.exp(d.drift + d.vol*0.55*(rnd()*2-1))); hist.push(Math.round(p)); }
       hist[hist.length-1] = d.price;
-      G.stocks[d.id] = {p:d.price, open:d.price, hist:hist, q:0, avg:0, realized:0};
+      G.stocks[d.id] = {p:d.price, open:d.price, hist:hist, q:0, avg:0, realized:0, buyAt:0};
     }
   }
   // 📰 v17 속보 시장 상태 (sr3d.market v1) — 새로고침 후에도 활성 속보 유지
@@ -778,7 +778,7 @@ function saveProfile(){
 }
 function saveStock(id){
   const s = G.stocks[id]; if(!s) return;
-  S.set('stock.'+id, {p:Math.round(s.p*10)/10, open:s.open, hist:s.hist.map(v=>Math.round(v*10)/10), q:s.q, avg:s.avg, realized:s.realized||0});
+  S.set('stock.'+id, {p:Math.round(s.p*10)/10, open:s.open, hist:s.hist.map(v=>Math.round(v*10)/10), q:s.q, avg:s.avg, realized:s.realized||0, buyAt:s.buyAt||0});   // v82 — buyAt(단타 잠금 시각)
 }
 function saveAllStocks(){ for(const d of D.stocks) saveStock(d.id); }
 function saveAll(){ saveProfile(); saveAllStocks(); }
@@ -6125,12 +6125,28 @@ function newsFx(){                                   // 활성 속보의 월드 
   }
   return {fareMul: Math.round(fareMul*1000)/1000, fuelMul: Math.round(fuelMul*1000)/1000, loanRateAdd};
 }
-function newsBias(stockId){                          // 틱당 bias (소수)
+function newsTailMul(){ return clamp(1 - (Number(D.stocks2.newsFrontLoad) || 0), 0, 1); }   // v82 — 속보 잔여 반영 비율(1 − 선반영 0.8 = 0.2)
+function newsBias(stockId){                          // 틱당 bias (소수) · v82 — 선반영 후 남은 20%만 여러 틱에 걸쳐 완만히 반영
   const M = G.market; if(!M || !M.active.length) return 0;
-  let b = 0;
+  let b = 0; const tm = newsTailMul();
   for(const a of M.active){ const n = newsById(a.id); if(!n || !n.impact) continue;
-    const v = n.impact[stockId]; if(v) b += v / n.dur; }
+    const v = n.impact[stockId]; if(v) b += v * tm / n.dur; }
   return b;
+}
+/* v82 — 속보 선반영: 발표 순간 impact 의 newsFrontLoad(80%)를 즉시 가격에 반영(단타 폭리 차단) */
+function applyNewsFrontLoad(n){
+  const out = {}; if(!n || !n.impact || !G.stocks) return out;
+  const fl = clamp(Number(D.stocks2.newsFrontLoad) || 0, 0, 1);
+  if(fl <= 0) return out;
+  for(const id in n.impact){
+    const s = G.stocks[id]; const v = n.impact[id]; if(!s || !v) continue;
+    const before = s.p;
+    s.p = Math.max(500, Math.round(s.p * Math.exp(v * fl)));
+    s.hist.push(s.p); if(s.hist.length > 60) s.hist.shift();
+    out[id] = {before:before, after:s.p};
+    saveStock(id);
+  }
+  return out;
 }
 function spawnNews(forceId){
   const M = G.market; if(!M) return null;
@@ -6139,6 +6155,7 @@ function spawnNews(forceId){
   if(!n || M.active.some(a => a.id === n.id)) return null;   // 중복 속보 금지
   M.seq = (Math.floor(M.seq) || 0) + 1;
   M.active.push({id:n.id, left:n.dur, uid:M.seq}); M.unseen = true; M.nextTick = U.randi(D.stocks2.newsEveryTicks[0], D.stocks2.newsEveryTicks[1]);
+  applyNewsFrontLoad(n);   // v82 — 발표 순간 80% 선반영(뉴스 보고 사자마자 단타 불가)
   const md = $('stockDot'); if(md) md.classList.remove('hidden');
   try { jeonseLoanRateAlert(n, M.seq); } catch(e){}   // v37 rate-shock alert — holders only, once per news uid
   saveProfile();
@@ -6191,6 +6208,12 @@ function renderStocks(){
   let h = '<div class="mkt-ticker' + (cur ? ' on tone-' + cur.tone : '') + '"><span class="mt-lbl">📰 속보</span>'
     + '<span class="mt-txt">' + (cur ? cur.head : '장중 속보 없음 — 차분한 장세') + '</span>'
     + (M.active.length > 1 ? '<span class="mt-cnt">+' + (M.active.length - 1) + '</span>' : '') + '</div>';
+  // v82 — 주식 완화 규칙 1줄 안내(시세 주기·수수료·세금·단타 잠금·속보 선반영)
+  const S2 = D.stocks2;
+  const feePct = +(S2.feeRate * 100).toFixed(2), taxPct = +(S2.taxRate * 100).toFixed(2);
+  const tickSecTxt = S2.tickSec || 10, holdSecTxt = S2.minHoldSec != null ? S2.minHoldSec : 20;
+  const frontPct = Math.round((S2.newsFrontLoad || 0) * 100);
+  h += '<div class="mkt-rule" data-mkt-rule="1">⏱ ' + tickSecTxt + '초 시세 · 수수료 ' + feePct + '%+세금 ' + taxPct + '% · 매수 후 ' + holdSecTxt + '초 매도 잠금 · 속보 즉시 반영</div>';
   h += '<div class="sec-title">실시간 허구 종목 ' + D.stocks.length + '선 · 내 현금 <b style="color:var(--gold)">' + U.won(G.cash) + '</b></div>';
   let totalVal = 0;
   for(const d of D.stocks){
@@ -6208,6 +6231,7 @@ function renderStocks(){
   const pnl = ss.q>0 ? (ss.p - ss.avg) * ss.q : 0;
   const rate = ss.q > 0 && ss.avg > 0 ? (ss.p - ss.avg) / ss.avg * 100 : 0;
   const ment = ss.q > 0 ? stockMent(rate) : null;
+  const lockLeft = stockLockLeft(ss);
   const rl = ss.realized || 0;
   const pnlTxt = (pnl >= 0 ? '+' : '−') + U.won(Math.abs(pnl));
   const rlTxt = (rl >= 0 ? '+' : '−') + U.won(Math.abs(rl));
@@ -6218,12 +6242,13 @@ function renderStocks(){
     + '<div class="sd-hold"><span>보유 <b>' + ss.q + '주</b> · 평단(수수료 포함) <b>' + (ss.q>0?U.fmt(ss.avg)+'원':'-') + '</b></span><span>평가손익 <b class="' + (pnl>=0?'up':'down') + '">' + pnlTxt + '</b></span></div>'
     + '<div class="sd-hold2"><span>수익률 <b class="' + (rate >= 0 ? 'up' : 'down') + '">' + (rate >= 0 ? '+' : '') + rate.toFixed(2) + '%</b></span>'
     + '<span>실현손익 <b class="' + (rl >= 0 ? 'up' : 'down') + '">' + rlTxt + '</b></span></div>'
+    + (lockLeft > 0 ? '<div class="sd-hold2" data-sd-lock="1"><span>⏳ 단타 잠금 <b class="down">' + lockLeft + '초</b> 남음 · 매도 불가</span></div>' : '')
     + (ment ? '<div class="sd-ment tone-' + ment.tone + '">' + ment.text + '</div>' : '')
     + '<div class="qty-row">'
     + [1,5,10,'max'].map(q=>'<button class="qty-chip' + (G.tradeQty===q?' on':'') + '" data-qty="' + q + '">' + (q==='max'?'최대':q+'주') + '</button>').join('')
     + '</div>'
     + '<div class="trade-row"><button class="btn buy" id="btnBuy">매수</button><button class="btn gold" id="btnSell">매도</button></div>'
-    + '<div class="note" style="padding:8px 2px 0">총 보유 주식 평가액 <b style="color:var(--txt)">' + U.won(totalVal) + '</b> · 수수료 0.25%(매수·매도) · 매도 시 증권거래세 0.18% · 평단은 수수료를 포함해 계산돼요.<br>속보는 14~26초마다 1건, 약 28초간 시세에 영향을 줘요.</div>'
+    + '<div class="note" style="padding:8px 2px 0">총 보유 주식 평가액 <b style="color:var(--txt)">' + U.won(totalVal) + '</b> · 수수료 ' + feePct + '%(매수·매도) · 매도 시 증권거래세 ' + taxPct + '% · 매수 후 ' + holdSecTxt + '초 매도 잠금 · 평단은 수수료를 포함해 계산돼요.<br>시세는 ' + tickSecTxt + '초마다 갱신 · 속보는 ' + ((S2.newsEveryTicks[0]) * tickSecTxt) + '~' + ((S2.newsEveryTicks[1]) * tickSecTxt) + '초마다 1건, 발표 순간 ' + frontPct + '%가 즉시 반영되고 나머지는 약 ' + (Math.min.apply(null, S2.news.map(n=>n.dur)) * tickSecTxt) + '~' + (Math.max.apply(null, S2.news.map(n=>n.dur)) * tickSecTxt) + '초에 걸쳐 완만히 반영돼요. 1틱 최대 등락폭 ±' + +(S2.maxTickMove * 100).toFixed(1) + '%.</div>'
     + '</div>';
   pane.innerHTML = h;
   // sparklines + big chart
@@ -6236,11 +6261,25 @@ function getQty(id, mode){
   if(G.tradeQty === 'max') return mode === 'buy' ? Math.max(0, maxBuy) : s.q;
   return Math.max(0, Math.min(G.tradeQty, mode === 'buy' ? maxBuy : s.q));
 }
+/* v82 — 매수 후 minHoldSec(20초) 단타 잠금: 남은 잠금 시간(초) */
+function stockLockLeft(s){
+  const holdMs = Math.max(0, Number(D.stocks2.minHoldSec) || 0) * 1000;
+  if(!s || !s.buyAt || holdMs <= 0) return 0;
+  const left = s.buyAt + holdMs - Date.now();
+  return left > 0 ? Math.ceil(left / 1000) : 0;
+}
 function tradeStock(id, mode){
   const s = G.stocks[id], d = D.stocks.find(x => x.id === id);
   const qty = getQty(id, mode);
   if(qty <= 0){ toast(mode === 'buy' ? '현금이 부족해 1주도 못 사요' : '보유한 주식이 없어요', 'warn'); SR.Audio.sfx('err'); return; }
   const amount = Math.round(qty * s.p);
+  if(mode === 'sell'){
+    const lockLeft = stockLockLeft(s);
+    if(lockLeft > 0){
+      toast('⏳ 단타 방지 — 매수 후 ' + Math.round(Number(D.stocks2.minHoldSec) || 0) + '초 동안은 매도할 수 없어요 <small>(' + lockLeft + '초 남음)</small>', 'warn', 1900);
+      SR.Audio.sfx('err'); return;
+    }
+  }
   if(mode === 'buy'){
     const fee = stockFee(amount), total = amount + fee;
     if(total > G.cash){ toast('💸 수수료까지 합치면 현금이 부족해요', 'warn'); SR.Audio.sfx('err'); return; }
@@ -6248,6 +6287,7 @@ function tradeStock(id, mode){
     const newQ = s.q + qty;
     s.avg = (s.avg * s.q + total) / newQ;      // 평단에 수수료 포함 → 실질 손익분기
     s.q = newQ;
+    s.buyAt = Date.now();                      // v82 — 매수 시각(20초 단타 잠금 시작)
     if(G.ledger) G.ledger.today.investFee += fee;
     toast('📈 ' + d.name + ' ' + qty + '주 매수 · ' + U.won(total) + ' <small>수수료 ' + U.won(fee) + '</small>', 'good');
     SR.Audio.sfx('buy');
@@ -6257,7 +6297,7 @@ function tradeStock(id, mode){
     G.cash += net; s.realized = (s.realized || 0) + Math.round(realized);
     G.stats.stockRealized = (G.stats.stockRealized || 0) + Math.round(realized);
     if(G.ledger){ G.ledger.today.investFee += fee; G.ledger.today.tax += tax; }
-    s.q -= qty; if(s.q <= 0){ s.q = 0; s.avg = 0; }
+    s.q -= qty; if(s.q <= 0){ s.q = 0; s.avg = 0; s.buyAt = 0; }
     toast('💰 ' + d.name + ' ' + qty + '주 매도 · +' + U.won(net) + ' <small>수수료 ' + U.won(fee) + ' · 세금 ' + U.won(tax) + '</small>', 'gold');
     SR.Audio.sfx('cash');
   }
@@ -6266,10 +6306,12 @@ function tradeStock(id, mode){
 }
 function tickStocks(){
   updateMarketTicks();                              // v17 속보 틱
+  const maxMove = clamp(Number(D.stocks2.maxTickMove) || 0.02, 0.002, 0.1);   // v82 — 1틱 최대 등락폭 캡
   for(const d of D.stocks){
     const s = G.stocks[d.id];
     let ret = d.drift + newsBias(d.id) + d.vol * 0.55 * U.gauss();
-    if(Math.random() < 0.018) ret += (Math.random() < 0.5 ? -1 : 1) * d.vol * 2.4;
+    if(Math.random() < 0.009) ret += (Math.random() < 0.5 ? -1 : 1) * d.vol * 1.6;
+    ret = clamp(ret, -maxMove, maxMove);             // v82 — 초단위 급등락 방지(±2% 캡)
     s.p = Math.max(500, Math.round(s.p * Math.exp(ret)));
     s.hist.push(s.p); if(s.hist.length > 60) s.hist.shift();
     if(s.q > 0 && s.avg > 0){                        // 손절/익절 멘탈 크로싱 토스트
@@ -9039,6 +9081,7 @@ function groundY(x, z){
 function nearestSigAhead(x, z, fx, fz, t){
   let best = null, bd = 1e9;
   for(const ix of D.roads) for(const iz of D.roads){
+    if(!W.hasSignal(ix, iz)) continue;   // v82 — 신호 없는 교차로는 정지선 안내·판정 제외
     const dx = x - ix, dz = z - iz;
     if(Math.abs(dx) < 5.6 && Math.abs(dz) >= 5.6 && Math.abs(dz) < 14){
       const approaching = (dz > 0 && fz < -0.3) || (dz < 0 && fz > 0.3);
@@ -9056,11 +9099,24 @@ function redLightViolation(){
   G.stats.violations++;
   G.cash = Math.max(0, G.cash - DL.violationFine);
   if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
-  G.sigCool = 1.6;
+  G.sigCool = Math.max(0, Number(D.traffic && D.traffic.cool) || 0);   // v82 — 연쇄 벌금 방지 쿨다운(3.0초)
   flash(); SR.Audio.sfx('buzz');
   if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - 1, 0, 100); G.life.cond = clamp(G.life.cond - D.vehicleUpkeep.violationCond, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
   toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감 · ⭐ 평판 −1 · 🔧 정비 −' + D.vehicleUpkeep.violationCond, 'warn', 2800);
   saveProfile();
+}
+/* v82 — 신호위반 판정 단일 규칙(3D 신호등 상태·유예·저속 오탐·쿨다운)
+   · 빨간불이 아니면 0 (초록·황색·신호 없음)
+   · 빨간불 전환 후 redGrace(1.8초) 안에는 단속 0 — 초록→노랑→빨강 직후 진입 관대
+   · |속도| ≤ minViolationSpeed(3.6m/s) 정지선 살짝 밟음·저속 밀고 나가기 오탐 0
+   · 쿨다운(3.0초) 중 재진입은 0 — 한 교차로 연쇄 벌금 방지 */
+function sigViolation(sig, speed, cool){
+  const T = D.traffic || {};
+  if(!sig || sig.state !== 'red') return false;
+  if((Number(sig.redAge) || 0) < (T.redGrace != null ? T.redGrace : 1.8)) return false;
+  if(Math.abs(Number(speed) || 0) <= (T.minViolationSpeed != null ? T.minViolationSpeed : 3.6)) return false;
+  if(cool > 0) return false;
+  return true;
 }
 let scooterSteerVisual = 0, scooterPrevSpeed = 0;
 /* 헬리콥터가 착륙할 수 있는 지면/옥상 높이 (신명백화점 옥상 · 탈것 전시장 지붕) */
@@ -9150,7 +9206,7 @@ function updateDrive(dt, t){
   if(sig){
     if(G.sigKey !== sig.key){
       G.sigKey = sig.key;
-      if(sig.state === 'red' && G.speed > 3.2 && G.sigCool <= 0) redLightViolation();
+      if(sigViolation(sig, G.speed, G.sigCool)) redLightViolation();
     }
   } else {
     G.sigKey = null;
@@ -10836,9 +10892,10 @@ function frame(ms){
     if(G.buffs.meal > 0) G.buffs.meal = Math.max(0, G.buffs.meal - dt);
     if(G.buffs.date > 0) G.buffs.date = Math.max(0, G.buffs.date - dt);
   }
-  // 주식 틱
+  // 주식 틱 — v82: 2초 → 10초 주기(초단위 급등락 제거 · data.js stocks2.tickSec)
+  const stockTickSec = Math.max(2, Number(D.stocks2.tickSec) || 10);
   G.stockTick += dt;
-  if(G.stockTick >= 2){ G.stockTick -= 2; tickStocks(); }
+  if(G.stockTick >= stockTickSec){ G.stockTick -= stockTickSec; tickStocks(); }
 
   // 🎭 v19 현실 세태 랜덤 이벤트 — 시간이 되면 선택 카드 (배달·콜·시트·실내·힐링 뷰 중엔 멈춤)
   updateEvents(dt);
@@ -10977,6 +11034,8 @@ function boot(){
     netWorthParts:netWorthParts, netWorth:netWorth, checkMilestones:checkMilestones, housingDailyFor:housingDailyFor, housingBreakdownText:housingBreakdownText, homeCard:homeCard,
     restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
     stockFee:stockFee, stockTax:stockTax, stockMent:stockMent, newsById:newsById, newsFx:newsFx, newsBias:newsBias, spawnNews:spawnNews, updateMarketTicks:updateMarketTicks, tickStocks:tickStocks, getQty:getQty,
+    // v82 — QA 훅: 주식 단타 잠금·속보 선반영 · 신호위반 규칙 · 정지선 판정
+    applyNewsFrontLoad:applyNewsFrontLoad, stockLockLeft:stockLockLeft, sigViolation:sigViolation, nearestSigAhead:nearestSigAhead, redLightViolation:redLightViolation,
     quickArcade:quickArcade, quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,
     // v79 — QA 훅: 현재 실내의 NPC 분리·가구 충돌체 조회
     npcSep:(x,z,r,prev)=>I.active ? I.npcSep(I.active, x, z, r, prev) : null, furnCols:()=>I.active ? (I.active.furCols || []) : [],

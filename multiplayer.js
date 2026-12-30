@@ -347,6 +347,9 @@ function reconcilePresence(){
 
 /* ---------- 3D 아바타 · 닉네임 네온 라벨 ---------- */
 const LABEL_Y = {foot:2.05, scooter:2.35, bike:2.2, super:2.05, heli:3.25};
+/* v82 — 상대 닉네임 라벨 컴팩트화: 1024×256(4:1 POT · 밉맵) 고해상도 캔버스 + 1.36×0.34m 스프라이트
+   (구 v81: 512×160 · 3.0×0.94m — 화면 상단 잘림·배경 가림·픽셀 거침 해소) */
+const LABEL_W = 1.36, LABEL_H = 0.34, LABEL_CW = 1024, LABEL_CH = 256;
 function vehKindOf(vehicleId){
   const D = SR.DATA; const v = D && vehicleId ? D.vehicles.find(vv=>vv.id === vehicleId) : null;
   return v ? v.kind : 'scooter';
@@ -363,25 +366,34 @@ function roundRect(x, rx, ry, rw, rh, r){
   x.lineTo(rx, ry + r); x.quadraticCurveTo(rx, ry, rx + r, ry); x.closePath();
 }
 function makeLabel(text, accent){
-  const c = document.createElement('canvas'); c.width = 512; c.height = 160;
+  const c = document.createElement('canvas'); c.width = LABEL_CW; c.height = LABEL_CH;   // v82 — 1024×256 고해상도(구 512×160)
   const x = c.getContext('2d');
   const name = String(text || '라이더').slice(0, 12);
   const col = accent || '#5ce1e6';
-  const font = name.length > 8 ? 42 : 54;
-  x.font = '800 ' + font + 'px Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+  const FONT = '800 %dpx Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+  let font = name.length > 8 ? 86 : 100;
+  x.font = FONT.replace('%d', font);
+  const maxTw = 960, padX = 128;
+  const mw0 = x.measureText(name).width;
+  if(mw0 > maxTw - padX){ font = Math.max(54, Math.floor(font * (maxTw - padX) / mw0)); x.font = FONT.replace('%d', font); }
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  const tw = Math.min(488, Math.max(150, x.measureText(name).width + 76));
-  const x0 = 256 - tw/2, y0 = 20, w = tw, h = 104;
-  roundRect(x, x0, y0, w, h, 32);
-  x.fillStyle = 'rgba(6,10,26,0.84)'; x.fill();
-  x.lineWidth = 5; x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = 16; x.stroke();
+  const tw = Math.min(maxTw, Math.max(240, x.measureText(name).width + padX));
+  const x0 = 512 - tw/2, y0 = 16, w = tw, h = 168;
+  roundRect(x, x0, y0, w, h, 56);
+  x.fillStyle = 'rgba(6,10,26,0.86)'; x.fill();
+  x.lineWidth = 10; x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = 26; x.stroke();
   x.shadowBlur = 0;
-  x.fillStyle = '#ffffff'; x.fillText(name, 256, y0 + h/2 + 2);
-  x.beginPath(); x.moveTo(238, y0 + h - 1); x.lineTo(256, y0 + h + 20); x.lineTo(274, y0 + h - 1); x.closePath(); x.fillStyle = col; x.fill();
+  // 꼬리(아래 중앙)
+  x.beginPath(); x.moveTo(486, y0 + h - 2); x.lineTo(512, y0 + h + 44); x.lineTo(538, y0 + h - 2); x.closePath(); x.fillStyle = col; x.fill();
+  x.fillStyle = '#ffffff'; x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = 8; x.shadowOffsetY = 3;
+  x.fillText(name, 512, y0 + h/2 + 4);
+  x.shadowBlur = 0; x.shadowOffsetY = 0;
   const tex = new THREE.CanvasTexture(c);
-  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true;   // POT 1024×256 · 밉맵으로 원거리 선명
+  tex.anisotropy = 4;
   const mat = new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false, fog:false, toneMapped:false});
-  const sp = new THREE.Sprite(mat); sp.scale.set(3.0, 0.94, 1); sp.center.set(0.5, 0);
+  const sp = new THREE.Sprite(mat); sp.scale.set(LABEL_W, LABEL_H, 1); sp.center.set(0.5, 0);
+  sp.userData.v82Label = {w:LABEL_W, h:LABEL_H, cw:LABEL_CW, ch:LABEL_CH, font:font};
   return sp;
 }
 function makeBubble(){
@@ -510,7 +522,7 @@ function ensurePeerAvatar(peer){
     const anchor = LABEL_Y[kind] || 2.2;
     const lbl = makeLabel(peer.nick, kind === 'foot' ? '#5ce1e6' : '#ffd166');
     lbl.position.set(0, anchor, 0); root.add(lbl); peer.label = lbl; peer.labelKey = peer.nick;
-    const bub = makeBubble(); bub.position.set(0, anchor + 1.05, 0); root.add(bub); peer.bubble = bub;
+    const bub = makeBubble(); bub.position.set(0, anchor + 0.50, 0); root.add(bub); peer.bubble = bub;   // v82 — 컴팩트 라벨(0.34m) 위로 말풍선 간격 조정
     root.visible = false;
     root.position.set(peer.x, peer.vk === 'heli' ? peer.y : groundY(peer.x, peer.z), peer.z);
     root.rotation.y = peer.ry;
@@ -801,7 +813,7 @@ function update(dt, t){
       if(p.greetT > 0){
         p.greetT -= dt;
         p.bubble.visible = true;
-        p.bubble.position.y = anchor + 0.92 + Math.sin(t*9)*0.06 + Math.max(0, 0.4 - (2.6 - p.greetT)) * 0.3;
+        p.bubble.position.y = anchor + 0.50 + Math.sin(t*9)*0.05 + Math.max(0, 0.4 - (2.6 - p.greetT)) * 0.3;
         p.bubble.material.opacity = clamp(p.greetT / 0.4, 0, 1);
       } else if(p.bubble.visible){ p.bubble.visible = false; }
     }
@@ -841,7 +853,8 @@ SR.MP = {
   getStatus: ()=>S.status, TTL_MS: TTL_MS, SEND_MS: SEND_MS, channel: CHANNEL,
   /* v81 — QA/디버그 훅 */
   onPresence: presApply, presence: ()=>S.presNow, trackPresence: trackPresence, roomKey: currentRoomKey,
-  AV3_VEH: AV3_VEH, AV3_CHAR_H: AV3_CHAR_H, TRACK_MS: TRACK_MS, STALE_POS_MS: STALE_POS_MS
+  AV3_VEH: AV3_VEH, AV3_CHAR_H: AV3_CHAR_H, TRACK_MS: TRACK_MS, STALE_POS_MS: STALE_POS_MS,
+  LABEL: {w:LABEL_W, h:LABEL_H, cw:LABEL_CW, ch:LABEL_CH, y:LABEL_Y}   // v82 — QA/디버그 훅
 };
 
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
