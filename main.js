@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v103';
+const APP_VER = 'v104';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8274,6 +8274,7 @@ function settleLedgerDay(newDay){
   saveProfile(); updateHUD();
   if(G.started) toast(ledgerSettleToast(rec), rec.net >= 0 ? 'gold' : 'warn', 4200);
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
+  try { refreshLedgerKpi(); } catch(e){}   // 🔄 v104 — 가계부 시트가 열려 있으면 정산 전환(비교 기준일·증감·오늘 0건) 즉시 갱신(닫혀 있으면 무부하)
   return rec;
 }
 function ledgerSettleToast(rec){
@@ -8455,6 +8456,105 @@ function weeklySummary(){
   return {days:arr.length, fromDay:arr[0].day, toDay:G.day, gross:gross, cost:cost, net:net, deliveries:deliveries, rainDeliveries:rainDeliveries,
     starN:starN, stars: starN > 0 ? +(starNum / starN).toFixed(1) : null, jr:jrWeeklySummary()};
 }
+/* 🧾 v104 — 가계부 상단 KPI·비교 서브 힌트·안전운전 요약 단일 계산 헬퍼(openLedger · refreshLedgerKpi 공용 · DOM 무관 순수 계산 · 중복 0) */
+function ledgerKpiInfo(t, tot){
+  // 📈 v101 — 가계부 상단 1줄 3칸 KPI(배달 · 순수익 · 신호위반 · 실제 오늘 값만)
+  const kDel = Math.max(0, Math.floor(Number(t.deliveries) || 0));
+  const kNet = Math.round(Number(tot.net) || 0);
+  const kVio = Math.max(0, Math.floor(Number(t.violations) || 0));
+  const kAria = '오늘 요약 · 배달 ' + kDel + '건 · 순수익 ' + wonS(kNet) + ' · 신호위반 ' + kVio + '회';
+  return {kDel:kDel, kNet:kNet, kVio:kVio, kAria:kAria,
+    cells:[{key:'del', label:'배달', txt:kDel + '건', tone:(kDel > 0 ? '' : 'zero')},
+      {key:'net', label:'순수익', txt:wonS(kNet), tone:(kNet < 0 ? 'warn' : (kNet === 0 ? 'zero' : ''))},
+      {key:'vio', label:'신호위반', txt:kVio + '회', tone:(kVio > 0 ? 'warn' : 'zero')}]};
+}
+function ledgerKpiStripHtml(k){
+  let h = '<div class="lg-kpi-strip" data-lg-kpi-strip="1" role="region" aria-label="' + wrEsc(k.kAria) + '" title="' + wrEsc(k.kAria) + '">';
+  for(const c of k.cells){
+    h += '<span class="lg-kpi" data-lg-kpi="' + c.key + '"' + (c.tone === 'warn' ? ' data-kpi-warn="1"' : (c.tone === 'zero' ? ' data-kpi-zero="1"' : '')) + '><span class="lg-kpi-l">' + c.label + '</span> <b data-lg-kpi-txt="' + c.key + '">' + c.txt + '</b></span>';
+  }
+  return h + '</div>';
+}
+/* 📉 v102 — 어제 정산 대비 순수익 증감 1줄 서브 힌트 계산(비버튼 · history 마지막 스냅샷 net vs 오늘 kNet)
+   📅 v103 — 비교 기준일 정확도: prev.day === day-1 이면 '어제', 건너뛴 스냅샷이면 'Day N', day 없으면 '지난 정산' 폴백 */
+function ledgerDeltaInfo(kNet, hist, day){
+  const dHist = Array.isArray(hist) ? hist : [];
+  const dPrev = dHist.length ? dHist[dHist.length - 1] : null;
+  let dDir = 'none', dDelta = 0, dTxt = '첫날 기록 · 배달 완료 시 실시간 반영', dAria = '첫날 기록 · 어제 정산 기록 없음';
+  let dRefDay = '', dRefMode = 'none';
+  if(dPrev){
+    const dPrevNet = Math.round(Number(dPrev.net) || 0);
+    const dPrevDay = Number(dPrev.day);
+    const dHasDay = isFinite(dPrevDay) && dPrevDay > 0 && Math.floor(dPrevDay) === dPrevDay;
+    const dIsYday = dHasDay && dPrevDay === day - 1;
+    dRefMode = dIsYday ? 'yesterday' : (dHasDay ? 'day' : 'prev');
+    if(dHasDay) dRefDay = String(dPrevDay);
+    const dRef = dIsYday ? '어제' : (dHasDay ? 'Day ' + dPrevDay : '지난 정산');
+    const dRefAria = dIsYday ? '어제(Day ' + dPrevDay + ') 정산 ' : (dHasDay ? 'Day ' + dPrevDay + ' 정산 ' : '지난 정산 ');
+    dDelta = kNet - dPrevNet;
+    if(dDelta > 0){ dDir = 'up'; dTxt = dRef + ' 대비 ▲ +' + U.won(dDelta); }
+    else if(dDelta < 0){ dDir = 'down'; dTxt = dRef + ' 대비 ▼ −' + U.won(-dDelta); }
+    else { dDir = 'flat'; dTxt = dRef + (dIsYday ? '와 동일 · ₩0' : '과 동일 · ₩0'); }
+    dAria = '비교 기준: ' + dRefAria + wonS(dPrevNet) + ' → 오늘 순수익 ' + wonS(kNet) + ' · ' + (dDelta > 0 ? '+' + U.won(dDelta) : (dDelta < 0 ? '−' + U.won(-dDelta) : '₩0'));
+  }
+  return {delta:dDelta, dir:dDir, txt:dTxt, aria:dAria, refDay:dRefDay, refMode:dRefMode};
+}
+function ledgerSubHtml(d){
+  return '<div class="lg-kpi-sub" data-lg-kpi-sub="1" data-lg-delta="' + d.delta + '" data-lg-delta-dir="' + d.dir + '" data-lg-ref-day="' + d.refDay + '" data-lg-ref-mode="' + d.refMode + '" role="note" aria-label="' + wrEsc(d.aria) + '" title="' + wrEsc(d.aria) + '">' + d.txt + '</div>';
+}
+/* 🛡️ v99 — 📊 오늘의 장부 안전운전 요약: 연속 보너스 합계 행(0원도 표시) + 연속·최고·오늘 신호위반 1줄 메타 계산·마크업(기존 safePay 행 흡수 · 중복 0) */
+function ledgerSafeInfo(t){
+  const spPay = Math.max(0, Math.round(Number(t.safePay) || 0));
+  const spCur = safeStreakNow(), spBest = safeBestNow(), spVio = Math.max(0, Math.floor(Number(t.violations) || 0));
+  const spAria = '안전운전 ' + spCur + '연속 · 최고 ' + spBest + '연속 · 오늘 신호위반 ' + spVio + '회 · 오늘 보너스 ' + U.won(spPay);
+  return {pay:spPay, cur:spCur, best:spBest, vio:spVio, aria:spAria, payTxt:(spPay > 0 ? '+' : '') + U.won(spPay)};
+}
+function ledgerSafeRowHtml(s){
+  return '<div class="lg-row sub lg-safe-row' + (s.pay > 0 ? '' : ' zero') + '" data-safe-sum="1" data-safe-pay="' + s.pay + '" data-safe-streak="' + s.cur + '" data-safe-best="' + s.best + '" data-safe-vio="' + s.vio + '"><span>🛡️ 안전운전 연속 보너스</span><b data-safe-pay-txt="1">' + s.payTxt + '</b></div>';
+}
+function ledgerSafeMetaHtml(s){
+  return '<div class="lg-safe-meta" data-safe-meta="1"' + (s.cur > 0 ? '' : ' data-safe-zero="1"') + ' role="status" aria-label="' + wrEsc(s.aria) + '" title="' + wrEsc(s.aria) + '">'
+    + '<span class="lg-safe-seg" data-safe-seg="cur"' + (s.cur > 0 ? '' : ' data-zero="1"') + '><span aria-hidden="true">🛡️</span> <b data-safe-cur-txt="1">' + s.cur + '</b>연속<span class="lg-safe-dot" aria-hidden="true"> · </span></span>'
+    + '<span class="lg-safe-seg" data-safe-seg="best"' + (s.best > 0 ? '' : ' data-zero="1"') + '><span aria-hidden="true">🏆</span> 최고 <b data-safe-best-txt="1">' + s.best + '</b>연속<span class="lg-safe-dot" aria-hidden="true"> · </span></span>'
+    + '<span class="lg-safe-seg" data-safe-seg="vio"' + (s.vio > 0 ? ' data-vio-warn="1"' : ' data-zero="1"') + '><span aria-hidden="true">🚨</span> 오늘 신호위반 <b data-safe-vio-txt="1">' + s.vio + '</b>회</span>'
+    + '</div>';
+}
+/* 🔄 v104 — 가계부 시트가 열려 있을 때만 KPI 3칸 · 서브 힌트 · 안전운전 요약을 in-place 갱신(전체 재렌더 0 · 스크롤 보존 · 닫혀 있으면 첫 줄 return) */
+function refreshLedgerKpi(){
+  if(!G.ledger || G.sheetId !== 'ledger' || !baseSheetOpen()) return false;
+  const body = $('sheetBody'); if(!body) return false;
+  const strip = body.querySelector('.lg-kpi-strip[data-lg-kpi-strip="1"]'); if(!strip) return false;
+  const t = G.ledger.today, k = ledgerKpiInfo(t, ledgerTotals(t)), d = ledgerDeltaInfo(k.kNet, G.ledger.history, G.day), s = ledgerSafeInfo(t);
+  const setAttr = (el, name, val) => { if(!el) return; const v = String(val); if(el.getAttribute(name) !== v) el.setAttribute(name, v); };
+  const setFlag = (el, name, on) => { if(!el) return; if(on){ if(el.getAttribute(name) !== '1') el.setAttribute(name, '1'); } else if(el.hasAttribute(name)) el.removeAttribute(name); };
+  const setTxt = (el, val) => { if(el && el.textContent !== val) el.textContent = val; };
+  setAttr(strip, 'aria-label', k.kAria); setAttr(strip, 'title', k.kAria);
+  for(const c of k.cells){
+    const cell = strip.querySelector('[data-lg-kpi="' + c.key + '"]'); if(!cell) continue;
+    setFlag(cell, 'data-kpi-warn', c.tone === 'warn'); setFlag(cell, 'data-kpi-zero', c.tone === 'zero');
+    setTxt(cell.querySelector('[data-lg-kpi-txt]'), c.txt);
+  }
+  const sub = body.querySelector('[data-lg-kpi-sub="1"]');
+  if(sub){
+    setAttr(sub, 'data-lg-delta', d.delta); setAttr(sub, 'data-lg-delta-dir', d.dir); setAttr(sub, 'data-lg-ref-day', d.refDay); setAttr(sub, 'data-lg-ref-mode', d.refMode);
+    setAttr(sub, 'aria-label', d.aria); setAttr(sub, 'title', d.aria); setTxt(sub, d.txt);
+  }
+  const row = body.querySelector('.lg-safe-row[data-safe-sum="1"]');
+  if(row){
+    const cls = 'lg-row sub lg-safe-row' + (s.pay > 0 ? '' : ' zero'); if(row.className !== cls) row.className = cls;
+    setAttr(row, 'data-safe-pay', s.pay); setAttr(row, 'data-safe-streak', s.cur); setAttr(row, 'data-safe-best', s.best); setAttr(row, 'data-safe-vio', s.vio);
+    setTxt(row.querySelector('[data-safe-pay-txt="1"]'), s.payTxt);
+  }
+  const meta = body.querySelector('.lg-safe-meta[data-safe-meta="1"]');
+  if(meta){
+    setFlag(meta, 'data-safe-zero', s.cur <= 0); setAttr(meta, 'aria-label', s.aria); setAttr(meta, 'title', s.aria);
+    const segCur = meta.querySelector('[data-safe-seg="cur"]'), segBest = meta.querySelector('[data-safe-seg="best"]'), segVio = meta.querySelector('[data-safe-seg="vio"]');
+    setFlag(segCur, 'data-zero', s.cur <= 0); setTxt(segCur && segCur.querySelector('[data-safe-cur-txt="1"]'), String(s.cur));
+    setFlag(segBest, 'data-zero', s.best <= 0); setTxt(segBest && segBest.querySelector('[data-safe-best-txt="1"]'), String(s.best));
+    setFlag(segVio, 'data-vio-warn', s.vio > 0); setFlag(segVio, 'data-zero', s.vio <= 0); setTxt(segVio && segVio.querySelector('[data-safe-vio-txt="1"]'), String(s.vio));
+  }
+  return true;
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function openLedger(){
   if(!G.ledger) return;
@@ -8467,39 +8567,12 @@ function openLedger(){
   const LV = G.life || lifeDefaults();
   const kind = vehKind(activeVehId());
   let h = '';
-  // 📈 v101 — 가계부 상단 1줄 3칸 KPI 스트립(배달 · 순수익 · 신호위반 · 실제 오늘 값만 · 비버튼)
+  // 📈 v101 — 가계부 상단 1줄 3칸 KPI 스트립(배달 · 순수익 · 신호위반 · 실제 오늘 값만 · 비버튼) · v104 단일 헬퍼
   {
-    const kDel = Math.max(0, Math.floor(Number(t.deliveries) || 0));
-    const kNet = Math.round(Number(tot.net) || 0);
-    const kVio = Math.max(0, Math.floor(Number(t.violations) || 0));
-    const kAria = '오늘 요약 · 배달 ' + kDel + '건 · 순수익 ' + wonS(kNet) + ' · 신호위반 ' + kVio + '회';
-    h += '<div class="lg-kpi-strip" data-lg-kpi-strip="1" role="region" aria-label="' + wrEsc(kAria) + '" title="' + wrEsc(kAria) + '">'
-      + '<span class="lg-kpi" data-lg-kpi="del"' + (kDel > 0 ? '' : ' data-kpi-zero="1"') + '><span class="lg-kpi-l">배달</span> <b data-lg-kpi-txt="del">' + kDel + '건</b></span>'
-      + '<span class="lg-kpi" data-lg-kpi="net"' + (kNet < 0 ? ' data-kpi-warn="1"' : (kNet === 0 ? ' data-kpi-zero="1"' : '')) + '><span class="lg-kpi-l">순수익</span> <b data-lg-kpi-txt="net">' + wonS(kNet) + '</b></span>'
-      + '<span class="lg-kpi" data-lg-kpi="vio"' + (kVio > 0 ? ' data-kpi-warn="1"' : ' data-kpi-zero="1"') + '><span class="lg-kpi-l">신호위반</span> <b data-lg-kpi-txt="vio">' + kVio + '회</b></span>'
-      + '</div>';
-    // 📉 v102 — 어제 정산 대비 순수익 증감 1줄 서브 힌트(비버튼 · history 마지막 스냅샷 net vs 오늘 kNet)
-    // 📅 v103 — 비교 기준일 정확도: prev.day === G.day-1 이면 '어제', 건너뛴 스냅샷이면 'Day N', day 없으면 '지난 정산' 폴백
-    const dHist = Array.isArray(L.history) ? L.history : [];
-    const dPrev = dHist.length ? dHist[dHist.length - 1] : null;
-    let dDir = 'none', dDelta = 0, dTxt = '첫날 기록 · 배달 완료 시 실시간 반영', dAria = '첫날 기록 · 어제 정산 기록 없음';
-    let dRefDay = '', dRefMode = 'none';
-    if(dPrev){
-      const dPrevNet = Math.round(Number(dPrev.net) || 0);
-      const dPrevDay = Number(dPrev.day);
-      const dHasDay = isFinite(dPrevDay) && dPrevDay > 0 && Math.floor(dPrevDay) === dPrevDay;
-      const dIsYday = dHasDay && dPrevDay === G.day - 1;
-      dRefMode = dIsYday ? 'yesterday' : (dHasDay ? 'day' : 'prev');
-      if(dHasDay) dRefDay = String(dPrevDay);
-      const dRef = dIsYday ? '어제' : (dHasDay ? 'Day ' + dPrevDay : '지난 정산');
-      const dRefAria = dIsYday ? '어제(Day ' + dPrevDay + ') 정산 ' : (dHasDay ? 'Day ' + dPrevDay + ' 정산 ' : '지난 정산 ');
-      dDelta = kNet - dPrevNet;
-      if(dDelta > 0){ dDir = 'up'; dTxt = dRef + ' 대비 ▲ +' + U.won(dDelta); }
-      else if(dDelta < 0){ dDir = 'down'; dTxt = dRef + ' 대비 ▼ −' + U.won(-dDelta); }
-      else { dDir = 'flat'; dTxt = dRef + (dIsYday ? '와 동일 · ₩0' : '과 동일 · ₩0'); }
-      dAria = '비교 기준: ' + dRefAria + wonS(dPrevNet) + ' → 오늘 순수익 ' + wonS(kNet) + ' · ' + (dDelta > 0 ? '+' + U.won(dDelta) : (dDelta < 0 ? '−' + U.won(-dDelta) : '₩0'));
-    }
-    h += '<div class="lg-kpi-sub" data-lg-kpi-sub="1" data-lg-delta="' + dDelta + '" data-lg-delta-dir="' + dDir + '" data-lg-ref-day="' + dRefDay + '" data-lg-ref-mode="' + dRefMode + '" role="note" aria-label="' + wrEsc(dAria) + '" title="' + wrEsc(dAria) + '">' + dTxt + '</div>';
+    const kInfo = ledgerKpiInfo(t, tot);
+    h += ledgerKpiStripHtml(kInfo);
+    // 📉 v102 · 📅 v103 — 어제(비교 기준일) 정산 대비 순수익 증감 1줄 서브 힌트 · v104 ledgerDeltaInfo() 단일 헬퍼(실시간 갱신 공용)
+    h += ledgerSubHtml(ledgerDeltaInfo(kInfo.kNet, L.history, G.day));
   }
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
     + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div>'
@@ -8531,17 +8604,11 @@ function openLedger(){
   if(t.peakPay > 0) h += row('⏰ 피크타임 할증 (+15%)', '+' + U.won(t.peakPay), 'sub');
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
-  // 🛡️ v99 — 📊 오늘의 장부 안전운전 요약: 연속 보너스 합계 행(0원도 표시) + 연속·최고·오늘 신호위반 1줄 메타(기존 safePay 행 흡수 · 중복 0)
+  // 🛡️ v99 — 📊 오늘의 장부 안전운전 요약: 연속 보너스 합계 행(0원도 표시) + 연속·최고·오늘 신호위반 1줄 메타(기존 safePay 행 흡수 · 중복 0) · v104 단일 헬퍼
   {
-    const spPay = Math.max(0, Math.round(Number(t.safePay) || 0));
-    const spCur = safeStreakNow(), spBest = safeBestNow(), spVio = Math.max(0, Math.floor(Number(t.violations) || 0));
-    const spAria = '안전운전 ' + spCur + '연속 · 최고 ' + spBest + '연속 · 오늘 신호위반 ' + spVio + '회 · 오늘 보너스 ' + U.won(spPay);
-    h += '<div class="lg-row sub lg-safe-row' + (spPay > 0 ? '' : ' zero') + '" data-safe-sum="1" data-safe-pay="' + spPay + '" data-safe-streak="' + spCur + '" data-safe-best="' + spBest + '" data-safe-vio="' + spVio + '"><span>🛡️ 안전운전 연속 보너스</span><b data-safe-pay-txt="1">' + (spPay > 0 ? '+' : '') + U.won(spPay) + '</b></div>';
-    h += '<div class="lg-safe-meta" data-safe-meta="1"' + (spCur > 0 ? '' : ' data-safe-zero="1"') + ' role="status" aria-label="' + wrEsc(spAria) + '" title="' + wrEsc(spAria) + '">'
-      + '<span class="lg-safe-seg" data-safe-seg="cur"' + (spCur > 0 ? '' : ' data-zero="1"') + '><span aria-hidden="true">🛡️</span> <b data-safe-cur-txt="1">' + spCur + '</b>연속<span class="lg-safe-dot" aria-hidden="true"> · </span></span>'
-      + '<span class="lg-safe-seg" data-safe-seg="best"' + (spBest > 0 ? '' : ' data-zero="1"') + '><span aria-hidden="true">🏆</span> 최고 <b data-safe-best-txt="1">' + spBest + '</b>연속<span class="lg-safe-dot" aria-hidden="true"> · </span></span>'
-      + '<span class="lg-safe-seg" data-safe-seg="vio"' + (spVio > 0 ? ' data-vio-warn="1"' : ' data-zero="1"') + '><span aria-hidden="true">🚨</span> 오늘 신호위반 <b data-safe-vio-txt="1">' + spVio + '</b>회</span>'
-      + '</div>';
+    const sInfo = ledgerSafeInfo(t);
+    h += ledgerSafeRowHtml(sInfo);
+    h += ledgerSafeMetaHtml(sInfo);
   }
   if(tot.eventGain > 0) h += row('🎭 현실 이벤트 수입', '+' + U.won(tot.eventGain), 'sub');
   if(tot.interest > 0) h += row('🏦 예적금 이자 (파킹·적금)', '+' + U.won(tot.interest), 'sub');
@@ -9542,6 +9609,7 @@ function completeDelivery(){
   if(safeNewRecord && safeBestPrev >= 3) playSafeChime('record');
   else if(sigOk && safeBonus) playSafeChime('milestone');
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
+  try { refreshLedgerKpi(); } catch(e){}   // 🔄 v104 — 가계부 시트가 열려 있으면 배달·순수익·서브 힌트·안전운전 즉시 갱신(닫혀 있으면 무부하)
 }
 function updateDelivery(dt, t){
   const d = G.delivery;
@@ -9781,6 +9849,7 @@ function redLightViolation(){
     }
   }
   saveProfile();
+  try { refreshLedgerKpi(); } catch(e){}   // 🔄 v104 — 가계부 시트가 열려 있으면 신호위반·안전운전 요약 즉시 갱신(닫혀 있으면 무부하)
 }
 /* v85 — 신호위반 판정 단일 규칙(3D 신호등 상태·유예·저속 오탐·쿨다운 · v82 기반 대폭 완화)
    · 빨간불이 아니면 0 (초록·황색·신호 없음)
@@ -11951,6 +12020,7 @@ function boot(){
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
+    refreshLedgerKpi:refreshLedgerKpi, ledgerKpiInfo:ledgerKpiInfo, ledgerDeltaInfo:ledgerDeltaInfo, ledgerSafeInfo:ledgerSafeInfo,   // 🔄 v104 — 실시간 KPI 갱신·단일 계산 헬퍼 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
