@@ -137,6 +137,7 @@ function boxAccentMaterial(){
    · 강판 두께(y) 는 그대로 두고 길이(z)만 k 로 늘린다
    ============================================================ */
 const BOX_BASE_SIZE = 0.58;
+const PLATE_TILT = 0.26;   // v78 — 캐리어 리어 바 마운트 번호판 상향 틸트(rad ≈ 14.9° · 추격 카메라 시선에 정면)
 function boxCarrierSpec(kind, boxLv){
   const D = SR.DATA;
   const lv = U.clamp(boxLv || 1, 1, 4);
@@ -151,6 +152,12 @@ function boxCarrierSpec(kind, boxLv){
       railX:R(0.132*k), railLen:R(0.49*k), plateW:R(0.295*k), plateLen:R(0.45*k),
       crossY:0.922, crossW:R(0.285*k), crossLen:R(0.030*k),
       crossZ:[R(-0.205*k), R(0.005*k), R(0.225*k)],
+      // v78 — 4코너 박스 클램프 + 아웃리거 프레임 (스쿠터 v60/v77 규칙: y 두께·소형 하드웨어 그대로 · x·z 위치만 레벨별 k 이동)
+      clampX:R(0.314*k), clampInnerX:R(0.308*k), clampOff:R(0.288*k), clampLen:R(0.052*k),
+      footX:R(0.292*k), footLen:R(0.052*k), boltX:R(0.324*k),
+      clampY:0.954, clampH:0.052, footY:0.924, boltY:0.960,
+      sideX:R(0.314*k), sideY:0.922, sideLen:R(0.628*k), sideW:0.022, sideH:0.016,
+      armX:R(0.223*k), armW:R(0.182*k), armY:0.922, armH:0.016,
       struts:[
         {a:[0.095, 0.838, -0.615], b:[R(0.132*k), 0.910, R(z0 + 0.180*k)], r:0.014},
         {a:[0.060, 0.858, -0.900], b:[R(0.132*k), 0.910, R(z0 - 0.185*k)], r:0.014}
@@ -158,15 +165,21 @@ function boxCarrierSpec(kind, boxLv){
     };
   }
   const z0 = -1.00 - (s - BOX_BASE_SIZE) * 0.5;
+  const barZ = z0 - 0.302*k;
+  // v78 — 번호판 후면 가시성: Lv1 은 v60 테일 브래킷 그대로 · Lv2~4 는 캐리어 리어 범퍼바 아래 마운트(배달통 하단·범퍼바에 가리지 않음)
+  const plate = lv === 1
+    ? { mode:'tail', y:0.495, z:-0.942, rx:0, frameY:0.495, frameZ:-0.928, frameRx:0, lampY:0.578, lampZ:-0.924 }
+    : { mode:'rack', y:0.7286, z:R(barZ - 0.0475), rx:PLATE_TILT, frameY:0.725, frameZ:R(barZ - 0.034), frameRx:PLATE_TILT, lampY:0.805, lampZ:R(barZ - 0.038) };
   return {
     kind:'scooter', lv:lv, size:s, k:k, boxH:h, top:0.848, boxZ:R(z0),
     boxFront:R(z0 + s * 0.5), boxRear:R(z0 - s * 0.5),
     plateW:R(0.52*k), plateLen:R(0.54*k),
     railX:R(0.272*k), railLen:R(0.58*k),
     crossY:0.830, crossW:R(0.54*k), crossZ:[R(-0.265*k), 0, R(0.265*k)],
-    barZ:R(z0 - 0.302*k), barY:0.836, barW:R(0.56*k),
+    barZ:R(barZ), barY:0.836, barW:R(0.56*k),
     clampX:R(0.314*k), clampInnerX:R(0.308*k), clampOff:R(0.288*k), clampLen:R(0.052*k),
     footX:R(0.292*k), footLen:R(0.052*k), boltX:R(0.324*k),
+    plate:plate,
     struts:[
       {a:[0.135, 0.70, -0.80], b:[R(0.262*k), 0.826, R(z0 + 0.14*k)], r:0.013},
       {a:[0.155, 0.70, -0.895], b:[R(0.262*k), 0.826, R(z0 - 0.22*k)], r:0.012}
@@ -215,6 +228,15 @@ function carrierGeo(kind, boxLv){
     for(const sx of [-1,1]) carrierPush(dark, UBOX, sx*sp.railX, 0.918, sp.centerZ, 0.022, 0.022, sp.railLen);        // 좌우 스틸 레일
     carrierPush(dark, UBOX, 0, 0.918, sp.centerZ, sp.plateW, 0.014, sp.plateLen);                                    // 받침 플레이트 (상단 0.925)
     for(const dz of sp.crossZ) carrierPush(dark, UBOX, 0, sp.crossY, sp.boxZ + dz, sp.crossW, 0.016, sp.crossLen);  // 크로스바 3열 (상단 0.930 = 배달통 바닥)
+    // v78 — 아웃리거 프레임(좌우 사이드 바 + 크로스바 3열 연장 암) + 4코너 박스 클램프(수직 플레이트·풋·볼트)
+    for(const sx of [-1,1]) carrierPush(dark, UBOX, sx*sp.sideX, sp.sideY, sp.boxZ, sp.sideW, sp.sideH, sp.sideLen);  // 좌우 아웃리거 사이드 바 (x ±0.314k · y 0.914~0.930 · z boxZ±0.314k)
+    for(const dz of sp.crossZ) for(const sx of [-1,1]) carrierPush(dark, UBOX, sx*sp.armX, sp.armY, sp.boxZ + dz, sp.armW, sp.armH, sp.crossLen);  // 크로스바 → 사이드 바 연장 암 3×2
+    for(const sx of [-1,1]) for(const sz of [-1,1]){
+      const cz = sp.boxZ + sz*sp.clampOff;
+      carrierPush(dark, UBOX, sx*sp.clampX, sp.clampY, cz, 0.012, sp.clampH, sp.clampLen);                          // 클램프 수직 플레이트 (x 0.308k~0.320k · y 0.928~0.980)
+      carrierPush(dark, UBOX, sx*sp.footX, sp.footY, cz, 0.040, 0.010, sp.footLen);                                  // 클램프 풋 (y 0.919~0.929)
+      carrierPush(dark, UCYL, sx*sp.boltX, sp.boltY, cz, 0.007, 0.008, 0.007, 0, 0, Math.PI/2);                       // 볼트 헤드 (x 0.320k~0.328k)
+    }
     for(const st of sp.struts) for(const sx of [-1,1]) carrierStrut(dark, [sx*st.a[0], st.a[1], st.a[2]], [sx*st.b[0], st.b[1], st.b[2]], st.r);
     CARRIER_GEO.bike[lv] = {dark:carrierMerge(dark), alloy:null};
     return CARRIER_GEO.bike[lv];
@@ -230,6 +252,15 @@ function carrierGeo(kind, boxLv){
     carrierPush(alloy, UCYL, sx*sp.boltX, 0.878, cz, 0.007, 0.008, 0.007, 0, 0, Math.PI/2);                        // 볼트 헤드 (x 0.320k~0.328k)
   }
   for(const st of sp.struts) for(const sx of [-1,1]) carrierStrut(alloy, [sx*st.a[0], st.a[1], st.a[2]], [sx*st.b[0], st.b[1], st.b[2]], st.r);
+  // v78 — 번호판 브래킷/프레임을 레벨별 캐리어 다크 지오메트리로 편입 (Lv1 = v60 테일 좌표 그대로 · Lv2~4 = 리어 범퍼바 아래 마운트)
+  const pl = sp.plate;
+  if(pl.mode === 'rack'){
+    carrierPush(dark, UBOX, 0, 0.812, +(sp.barZ - 0.022).toFixed(4), 0.050, 0.045, 0.022);                         // 행거 (리어 범퍼바 하단 → 프레임 상단)
+    carrierPush(dark, UBOX, 0, pl.frameY, pl.frameZ, 0.29, 0.145, 0.022, pl.frameRx, 0, 0);                        // 번호판 프레임 (틸트)
+  } else {
+    carrierPush(dark, UBOX, 0, 0.555, -0.905, 0.055, 0.10, 0.035);                                                  // 번호판 스템 (v60 좌표)
+    carrierPush(dark, UBOX, 0, 0.495, -0.928, 0.29, 0.145, 0.022);                                                  // 번호판 프레임 (v60 좌표)
+  }
   CARRIER_GEO.scooter[lv] = {dark:carrierMerge(dark), alloy:carrierMerge(alloy)};
   return CARRIER_GEO.scooter[lv];
 }
@@ -648,10 +679,9 @@ SR.Actors.buildScooter = function(){
   // ---------- v77 — 리어 스틸 캐리어 (v60 Lv1 실측 → 레벨별 지오메트리 rackDark/rackAlloy 로 분리) ----------
   //   받침 플레이트·스틸 레일·크로스바 3열·리어 범퍼바·모서리 클램프 4·볼트·지지 스트럿 2쌍은
   //   아래 buildScooter 끝에서 carrierGeo('scooter', boxLv) 메시로 생성하고 applyScooterLook 이 레벨마다 교체한다.
-  // 테일램프 하우징 · 번호판 브래킷/프레임
+  // 테일램프 하우징 (정적) · 번호판 브래킷/프레임은 v78 — carrierGeo('scooter', lv).dark 로 편입(레벨별 테일 ↔ 리어 범퍼바 마운트)
   push(darks, UBOX, 0, 0.665, -0.895, 0.30, 0.065, 0.045);
-  push(darks, UBOX, 0, 0.555, -0.905, 0.055, 0.10, 0.035);
-  push(darks, UBOX, 0, 0.495, -0.928, 0.29, 0.145, 0.022);
+  // v78 — 이전의 고정 번호판 스템/프레임 push(darks, 0.555/-0.905 · 0.495/-0.928)는 carrierGeo 의 dark 로 이동
   // 머플러 + 팁 + 방열 가드 (라이더 오른쪽 = -x)
   push(alloys, GEO.muffler, -0.195, 0.345, -0.55, 1, 1, 1);
   push(alloys, UCYL, -0.195, 0.345, -0.79, 0.042, 0.07, 0.042, Math.PI/2, 0, 0);
@@ -833,7 +863,7 @@ SR.Actors.buildScooter = function(){
 
   const refs = {
     g:g, bodyMat:bodyMat, accentMat:accentMat, boxMat:boxMat, boxMats:bm, boxMesh:boxMesh, boxG:boxG, boxAccentMat:boxAccentMat, boxLogoClear:BOX_LOGO_CLEAR, wheels:wheels, frontWheel:frontWheel,
-    rackDark:rackDark, rackAlloy:rackAlloy, rackSpec:boxCarrierSpec('scooter', 1), v77Rack:true,
+    rackDark:rackDark, rackAlloy:rackAlloy, rackSpec:boxCarrierSpec('scooter', 1), v77Rack:true, plate:plate, plateLamp:plateLamp, v78Plate:true,
     neonL:neonL, under:under, beamPool:beamPool, spot:spot, headGlow:headGlow, tailGlow:tailGlow, tailHalo:tailHalo, tailMat:tailMat, tailStreak:tailStreak, shadow:shadow,
     phoneMount:phoneMount, riderGroup:rider, shoulders:scShoulders, rMirrorParts:rMirrorParts, reflMat:reflMat, muffler:muffler,
     steerG:steerG, steerAxis:steerAxis, steerAmp:0.26, gripL:gripL, gripR:gripR,
@@ -863,6 +893,9 @@ SR.Actors.applyScooterLook = function(g, scooterLv, boxLv){
   const sp = boxCarrierSpec('scooter', lv);
   if(r.rackDark && r.rackAlloy){ const cg = carrierGeo('scooter', lv); r.rackDark.geometry = cg.dark; r.rackAlloy.geometry = cg.alloy; }
   r.rackSpec = sp;
+  // v78 — 번호판 후면 가시성: 위치·각도를 레벨별 스펙(sp.plate)으로 갱신 (Lv1 = 테일 v60 그대로 · Lv2~4 = 리어 범퍼바 아래 틸트 마운트)
+  if(r.plate && sp.plate){ r.plate.position.set(0, sp.plate.y, sp.plate.z); r.plate.rotation.set(sp.plate.rx || 0, Math.PI, 0); }
+  if(r.plateLamp && sp.plate){ r.plateLamp.position.set(0, sp.plate.lampY, sp.plate.lampZ); }
   r.boxMesh.scale.set(bl.size, bl.size*BOX_H, bl.size);   // v44 — 높이 비율 0.72 (상체·허리 시인성 · 텍스처 비율 동일)
   r.boxG.position.set(0, sp.top + bl.size*BOX_H*0.5, sp.boxZ);   // v77 — 앞면 고정(z) · 뒤로 확장 · 캐리어 상단 y 밀착(공중 부양 0)
   if(r.boxAccentMat){ const ac = bl.accent || bl.color; r.boxAccentMat.color.set(ac).convertSRGBToLinear(); if(r.boxAccentMat.emissive) r.boxAccentMat.emissive.set(ac).convertSRGBToLinear(); }
