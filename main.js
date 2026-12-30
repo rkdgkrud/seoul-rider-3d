@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v106';
+const APP_VER = 'v107';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8559,6 +8559,82 @@ function refreshLedgerKpi(){
   }
   return true;
 }
+/* ⛽🔧 v107 — '이미 결제한 선불' 파츠 계산·마크업 단일 헬퍼(openLedger · refreshLedgerUpkeep 공용 · 중복 0 · 출력 v106 과 byte-identical) */
+function ledgerPrepaidInfo(tot){
+  const pp = [];
+  if(tot.foodPaid > 0) pp.push('🍚 식사 ' + U.won(tot.foodPaid));
+  if(tot.fuelPaid > 0) pp.push('⛽ 주유 ' + U.won(tot.fuelPaid));
+  if(tot.repairPaid > 0) pp.push('🔧 정비 ' + U.won(tot.repairPaid));
+  if(tot.eventPay > 0) pp.push('🎭 이벤트 ' + U.won(tot.eventPay));
+  if(tot.withheld > 0) pp.push('💰 원천징수 ' + U.won(tot.withheld));
+  if(tot.capTax > 0) pp.push('🏠 양도소득세 ' + U.won(tot.capTax));
+  if(tot.refiFee > 0) pp.push('🏦 대환 수수료 ' + U.won(tot.refiFee));
+  if(tot.moveCost > 0) pp.push('🏠 이사 ' + U.won(tot.moveCost));
+  if(tot.checklistCost > 0) pp.push('📋 확정일자 ' + U.won(tot.checklistCost));
+  if(tot.jlDelinqPay > 0) pp.push('🏦 연체이자 ' + U.won(tot.jlDelinqPay));
+  if(tot.fines > 0) pp.push('🚨 신호위반 벌금 ' + U.won(tot.fines));
+  if(tot.accidentFines > 0) pp.push('💥 접촉사고 처리비 ' + U.won(tot.accidentFines));
+  return {on: tot.prepaid > 0, prepaid: tot.prepaid, parts: pp.join(' · ')};
+}
+function ledgerPrepaidHtml(tot){
+  const pi = ledgerPrepaidInfo(tot); if(!pi.on) return '';
+  return '<div class="lg-prepaid"><div class="lg-pp-top"><span>이미 결제한 선불 (정산 때 다시 차감 안 함)</span><b>−' + U.won(pi.prepaid) + '</b></div>'
+    + '<div class="lg-pp-parts">' + pi.parts + '</div></div>';
+}
+/* ⛽🔧 v107 — 가계부 시트가 열려 있을 때 주유·정비 성공 직후 실제로 바뀌는 부분만 in-place 갱신(전체 재렌더 0 · innerHTML 0 · 노드 동일 · 스크롤 보존 · 닫혀 있으면 첫 줄 return)
+   → 히어로 '현금 잔액' · 유지비 상태 줄 '⛽ 연료 % · 🔧 정비 %' · '이미 결제한 선불' 박스(나타남/갱신) · '정산 때 현금으로 나갈 돈'(cashDue). 순수익·증감은 선불 회계라 불변(refreshLedgerKpi 가 정합 유지). */
+function refreshLedgerUpkeep(){
+  if(!G.ledger || G.sheetId !== 'ledger' || !baseSheetOpen()) return false;
+  const body = $('sheetBody'); if(!body) return false;
+  if(!body.querySelector('.lg-kpi-strip[data-lg-kpi-strip="1"]')) return false;
+  const t = G.ledger.today, tot = ledgerTotals(t);
+  const setTxt = (el, val) => { if(el && el.textContent !== val) el.textContent = val; };
+  setTxt(body.querySelector('.lg-hero .lh-sub b'), U.won(G.cash));               // 현금 잔액(첫 b) — 오늘 순수익 b 는 불변
+  const kind = vehKind(activeVehId()), LV = G.life || lifeDefaults();
+  const st = body.querySelector('.lg-st-line');
+  if(st){
+    const bs = st.querySelectorAll('b');
+    if(bs[0] && kind !== 'heli') setTxt(bs[0], Math.round(fuelPct(kind)) + '%');
+    if(bs[1]) setTxt(bs[1], Math.round(LV.cond) + '%');
+  }
+  const ppEl = body.querySelector('.lg-prepaid');
+  if(tot.prepaid > 0){
+    const pi = ledgerPrepaidInfo(tot);
+    if(ppEl){
+      setTxt(ppEl.querySelector('.lg-pp-top b'), '−' + U.won(pi.prepaid));
+      setTxt(ppEl.querySelector('.lg-pp-parts'), pi.parts);
+    } else {
+      const hn = Array.from(body.querySelectorAll('.lg-hnote')).find(x => (x.textContent || '').indexOf('주유·🔧 정비는 결제할 때') >= 0);
+      if(hn) hn.insertAdjacentHTML('beforebegin', ledgerPrepaidHtml(tot));
+    }
+  } else if(ppEl){ ppEl.remove(); }
+  setTxt(body.querySelector('.lg-cashdue b'), U.won(tot.cashDue));
+  // 🏆 인생 목표 — 순자산(현금 감소분 반영) · v107 단일 헬퍼
+  const nw = body.querySelector('.lg-receipt.lg-nw');
+  if(nw){
+    const nwp = netWorthParts(), HM = G.housingMeta || {peak:0, reached:{}};
+    setTxt(nw.querySelector('.lg-net.lg-nw-top b'), wonS(nwp.total));
+    setTxt(nw.querySelector('.lg-nw-parts'), ledgerNwPartsText(nwp));
+    const rows = nw.querySelectorAll('.lg-ms:not(.lg-mgoal)');
+    for(let i = 0; i < rows.length && i < D.housing2.milestones.length; i++){
+      const m = D.housing2.milestones[i], mi = ledgerMsInfo(m, nwp, HM), row = rows[i];
+      const head = row.querySelector('span'); if(head && head.firstChild && head.firstChild.nodeType === 3) head.firstChild.nodeValue = mi.head;
+      const bar = row.querySelector('.lg-ms-bar i'); if(bar && bar.getAttribute('style') !== 'width:' + mi.width) bar.setAttribute('style', 'width:' + mi.width);
+      const cls = 'lg-ms' + (mi.done ? ' done' : ''); if(row.className !== cls) row.className = cls;
+    }
+  }
+  return true;
+}
+/* 🏆 v107 — 인생 목표 순자산 파츠 1줄 · 마일스톤 행 계산 단일 헬퍼(openLedger · refreshLedgerUpkeep 공용 · 출력 v106 과 byte-identical) */
+function ledgerNwPartsText(nwp){
+  return '현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
+    + (nwp.pendingDeposit ? ' · ⏳ 반환 대기 보증금 +' + U.won(nwp.pendingDeposit) : '')
+    + ' · 자가 시세 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.jeonseLoan ? ' · 🏦 전세자금대출 −' + U.won(nwp.jeonseLoan) : '') + (nwp.jeonseUnpaid ? ' · 🏦 전세대출 연체이자 −' + U.won(nwp.jeonseUnpaid) : '') + (nwp.jeonseResidual ? ' · 🆘 구상권 분할 상환 −' + U.won(nwp.jeonseResidual) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점';
+}
+function ledgerMsInfo(m, nwp, HM){
+  const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
+  return {done:done, pct:pct, head:m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' ', width:(done ? 100 : Math.max(0, pct)) + '%'};
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function openLedger(){
   if(!G.ledger) return;
@@ -8641,24 +8717,8 @@ function openLedger(){
   if(tot.jlDelinqPay > 0) h += row('🏦 전세자금대출 연체 이자 완납 (이미 결제)', U.won(tot.jlDelinqPay), 'sub');
   if(tot.fines > 0) h += row('🚨 신호위반 벌금 (이미 차감)', U.won(tot.fines), 'sub');   // 🚨 v105 — 0원이면 숨김(기존 변동 비용 행 패턴)
   if(tot.accidentFines > 0) h += row('💥 접촉사고 처리비 (이미 차감)', U.won(tot.accidentFines), 'sub');   // 💥 v106 — 0원이면 숨김(신호위반 벌금 행과 별도 · 명확히 구분)
-  // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0)
-  if(tot.prepaid > 0){
-    const pp = [];
-    if(tot.foodPaid > 0) pp.push('🍚 식사 ' + U.won(tot.foodPaid));
-    if(tot.fuelPaid > 0) pp.push('⛽ 주유 ' + U.won(tot.fuelPaid));
-    if(tot.repairPaid > 0) pp.push('🔧 정비 ' + U.won(tot.repairPaid));
-    if(tot.eventPay > 0) pp.push('🎭 이벤트 ' + U.won(tot.eventPay));
-    if(tot.withheld > 0) pp.push('💰 원천징수 ' + U.won(tot.withheld));
-    if(tot.capTax > 0) pp.push('🏠 양도소득세 ' + U.won(tot.capTax));
-    if(tot.refiFee > 0) pp.push('🏦 대환 수수료 ' + U.won(tot.refiFee));
-    if(tot.moveCost > 0) pp.push('🏠 이사 ' + U.won(tot.moveCost));
-    if(tot.checklistCost > 0) pp.push('📋 확정일자 ' + U.won(tot.checklistCost));
-    if(tot.jlDelinqPay > 0) pp.push('🏦 연체이자 ' + U.won(tot.jlDelinqPay));
-    if(tot.fines > 0) pp.push('🚨 신호위반 벌금 ' + U.won(tot.fines));
-    if(tot.accidentFines > 0) pp.push('💥 접촉사고 처리비 ' + U.won(tot.accidentFines));
-    h += '<div class="lg-prepaid"><div class="lg-pp-top"><span>이미 결제한 선불 (정산 때 다시 차감 안 함)</span><b>−' + U.won(tot.prepaid) + '</b></div>'
-      + '<div class="lg-pp-parts">' + pp.join(' · ') + '</div></div>';
-  }
+  // v20 — 선불 합산 표시: 주유·정비·식사·이벤트는 결제할 때 이미 현금에서 빠졌다 (정산 때 이중 차감 0) · ⛽🔧 v107 단일 헬퍼
+  h += ledgerPrepaidHtml(tot);
   h += '<div class="lg-hnote">🎭 이벤트·🍚 식사·⛽ 주유·🔧 정비는 결제할 때 현금에서 바로 빠졌어요 — 정산 때는 현실 비용에서 선불을 뺀 금액만 차감해요.</div>';
   // 💳 v25 카드 청구서 — 다음 결제일 예상 청구액 · 진행 중 할부 · 무연체 회복 진행률 (비용 아님: 이미 쓴 날 eventPay로 비용 처리됨)
   {
@@ -8963,14 +9023,12 @@ function openLedger(){
     const nwp = netWorthParts(), HM = G.housingMeta || {peak:0, reached:{}};
     h += '<div class="lg-sec">🏆 인생 목표 — 순자산</div><div class="lg-receipt lg-nw">';
     h += '<div class="lg-net lg-nw-top"><span>현재 순자산</span><b>' + wonS(nwp.total) + '</b></div>';
-    h += '<div class="lg-nw-parts">현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
-      + (nwp.pendingDeposit ? ' · ⏳ 반환 대기 보증금 +' + U.won(nwp.pendingDeposit) : '')
-      + ' · 자가 시세 ' + U.won(nwp.homeEquity) + (nwp.vehicleValue ? ' · 차량 시세 +' + U.won(nwp.vehicleValue) : '') + (nwp.loan ? ' · 대출 −' + U.won(nwp.loan) : '') + (nwp.jeonseLoan ? ' · 🏦 전세자금대출 −' + U.won(nwp.jeonseLoan) : '') + (nwp.jeonseUnpaid ? ' · 🏦 전세대출 연체이자 −' + U.won(nwp.jeonseUnpaid) : '') + (nwp.jeonseResidual ? ' · 🆘 구상권 분할 상환 −' + U.won(nwp.jeonseResidual) : '') + (nwp.overdraft ? ' · 마통 −' + U.won(nwp.overdraft) : '') + (nwp.cardDebt ? ' · 카드 −' + U.won(nwp.cardDebt) : '') + (nwp.autoLoan ? ' · 차 할부 −' + U.won(nwp.autoLoan) : '') + (nwp.unpaidTaxDebt ? ' · 미납 세금/건보 −' + U.won(nwp.unpaidTaxDebt) : '') + ' · 💳 신용 ' + creditScore() + '점</div>';
+    h += '<div class="lg-nw-parts">' + ledgerNwPartsText(nwp) + '</div>';
     if(HM.peak) h += '<div class="lg-nw-peak">최고 순자산 ' + U.won(HM.peak) + '</div>';
     for(const m of D.housing2.milestones){
-      const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
-      h += '<div class="lg-ms' + (done ? ' done' : '') + '"><span>' + m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' <small>' + m.sub + '</small></span>'
-        + '<div class="lg-ms-bar"><i style="width:' + (done ? 100 : Math.max(0, pct)) + '%"></i></div></div>';
+      const mi = ledgerMsInfo(m, nwp, HM);
+      h += '<div class="lg-ms' + (mi.done ? ' done' : '') + '"><span>' + mi.head + '<small>' + m.sub + '</small></span>'
+        + '<div class="lg-ms-bar"><i style="width:' + mi.width + '"></i></div></div>';
     }
     // 🏦 v23 비상금 30만 원 마이크로 목표 (파킹통장 잔고)
     {
@@ -9321,6 +9379,8 @@ function refuel(call){                               // call=true → 호출 주
   saveProfile(); updateHUD(); SR.Audio.sfx('cash');
   // ⛽ v97 — 주유 금액·호출 수수료 금액/부호 nowrap 보호 · v98 호출 수수료도 U.won() 천 단위 콤마(호출 +₩2,000)
   toast('⛽ 주유 완료 · ' + liters.toFixed(1) + 'L · <span style="white-space:nowrap">' + U.won(price) + '</span>' + (call ? ' <small><span style="white-space:nowrap">호출 +' + U.won(F.callFee) + '</span></small>' : ''), 'gold', 2600);
+  try { refreshLedgerKpi(); } catch(e){}   // 🔄 v107 — 가계부 시트가 열려 있으면 KPI 정합 유지(선불 회계라 순수익 불변 · 닫혀 있으면 무부하)
+  try { refreshLedgerUpkeep(); } catch(e){}   // ⛽🔧 v107 — 시트 연 채 주유 즉시 현금 잔액·연료 %·선불 박스·정산 때 나갈 돈 in-place 갱신
 }
 function repairVehicle(){
   const L = lifeOf(), c = L.cond, cost = r100((100 - c) * D.vehicleUpkeep.repairPerPt);
@@ -9331,6 +9391,8 @@ function repairVehicle(){
   L.cond = 100; L.condWarned = false;
   saveProfile(); updateHUD(); SR.Audio.sfx('buy');
   toast('🔧 정비 완료 · ' + U.won(cost) + ' <small>정비 상태 100%</small>', 'gold', 2400);
+  try { refreshLedgerKpi(); } catch(e){}   // 🔄 v107 — 가계부 시트가 열려 있으면 KPI 정합 유지(선불 회계라 순수익 불변 · 닫혀 있으면 무부하)
+  try { refreshLedgerUpkeep(); } catch(e){}   // ⛽🔧 v107 — 시트 연 채 정비 즉시 현금 잔액·정비 %·선불 박스·정산 때 나갈 돈 in-place 갱신
 }
 function policyDaily(){ const I = D.insurance, L = (G.life && G.life.ins) ? G.life.ins : {level:0};
   return r100(I.monthly * (1 - I.discountPerLvl * L.level) * (1 - creditInsDiscount()) / 30) + vehicleInsDaily(); }   // 💳 v24 신용 700↑ 보험료 5% 추가 할인 · 🚗 v27 차량 등급별 보험 일할 가산(최고 등급 1대만)
@@ -10867,8 +10929,8 @@ function setupUI(){
     const evf = t.closest('[data-evt-fund]'); if(evf){ applyEventChoice(parseInt(evf.dataset.evtIdx, 10), evf.dataset.evtFund); return; }
     const evb = t.closest('[data-evt-choice]'); if(evb){ applyEventChoice(parseInt(evb.dataset.evtChoice, 10)); return; }
     // ⛽🔧 v20 가계부 유지비 버튼 (주유 · 호출 주유 · 정비)
-    const rf = t.closest('[data-refuel]'); if(rf){ refuel(rf.dataset.refuel === 'call'); openLedger(); return; }
-    const rp = t.closest('[data-repair]'); if(rp){ repairVehicle(); openLedger(); return; }
+    const rf = t.closest('[data-refuel]'); if(rf){ refuel(rf.dataset.refuel === 'call'); return; }   // ⛽ v107 — 전체 재렌더(openLedger) 대신 성공 시 in-place 갱신(스크롤 보존 · 실패 시 무변화)
+    const rp = t.closest('[data-repair]'); if(rp){ repairVehicle(); return; }   // 🔧 v107 — 정비도 in-place 갱신
     // 🎒 내 보관함 · 💎 다이아/캐시 전용 · 전시장 탭
     const dtab = t.closest('[data-dealer-tab]'); if(dtab){ openDealer(dtab.dataset.dealerTab); return; }
     const itab = t.closest('[data-inv-tab]'); if(itab){ openInventory(itab.dataset.invTab); return; }
@@ -12033,6 +12095,7 @@ function boot(){
     setMood:setMood, cycleMood:cycleMood, toggleHealView:toggleHealView,
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
     refreshLedgerKpi:refreshLedgerKpi, ledgerKpiInfo:ledgerKpiInfo, ledgerDeltaInfo:ledgerDeltaInfo, ledgerSafeInfo:ledgerSafeInfo,   // 🔄 v104 — 실시간 KPI 갱신·단일 계산 헬퍼 QA 훅
+    refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
