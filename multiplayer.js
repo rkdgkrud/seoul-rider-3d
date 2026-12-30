@@ -1,9 +1,17 @@
-/* ===== multiplayer.js — 서울 배달 라이더 3D · 🌐 실시간 멀티플레이 (동시접속 · 같은 위치 만남) =====
+/* ===== multiplayer.js — 서울 배달 라이더 3D · 🌐 실시간 멀티플레이 (동시접속 · 같은 위치·같은 실내 만남) =====
  *  - chat-config.js 의 Supabase 프로젝트를 그대로 사용 (별도 테이블/SQL 불필요)
  *  - chat.js 와 "같은 Realtime 채널(realtime:<channel>)" · "같은 id(uid)·닉네임" 공유
- *  - 6~7Hz Broadcast 로 { id, nick, x, z, ry, y, zone, zoneName, vehicle, indoor, gender, coat, pants, helmet, cosmetic, ts } 전송
- *  - 받은 위치에 다른 라이더(3D 캐릭터/탈것) + 머리 위 네온 닉네임 라벨을 보간(lerp) 표시
- *  - 10초 이상 패킷이 없는 유저는 자동 제거(메모리 누수 방지)
+ *  - 6~7Hz Broadcast 로 { id, nick, x, z, ry, y, zone, zoneName, vehicle, indoor, roomKey, outfitId, sit, sp, gender, coat, pants, helmet, cosmetic, ts } 전송
+ *  - 받은 위치에 다른 라이더(3D 리깅 GLB 아바타 SR.Avatar3D + 탈것) + 머리 위 네온 닉네임 라벨을 보간(lerp) 표시
+ *  - v81 — 🌐 멀티플레이 대개편
+ *      ① 상대 라이더 3D 리깅 GLB 아바타(SR.Avatar3D) — 도보(foot)·탈것(scooter/bike/super/heli) 전부 구버전 네모 캐릭터 대신 리깅 모델
+ *      ② 착용 3D 의상(outfitId) — female_outfit_black / female_outfit_red_dress / male_outfit_navy_suit 지연 로드 후 자동 스왑 · 실패/미지원 시 기본 성별 모델 폴백
+ *      ③ 4모션 실시간 동기화 — Idle / Walking / Running / Sitting (payload sp + 위치 델타 실측 · 매 프레임 AnimationMixer)
+ *      ④ 실내 같은 층/매장 동시 걷기 — roomKey(야외 '' · dept:1 · restaurant · realty · home:<id>) 일치 시 그 실내 scene 에 상대를 표시
+ *      ⑤ presence_state / presence_diff + pos 이중 동기화 — 5초 주기 self-heal track · 접속자 목록·배지 안정 유지
+ *      ⑥ 상대 퇴장·아웃핏 변경·씬 이동 시 안전 dispose (스켈레톤 boneTexture · 피어 전용 지오메트리/머티리얼/캔버스 텍스처 반환)
+ *  - 구버전(안드로이드 1.0.0(2) · outfitId/roomKey/sp 없음) 패킷도 3D 리깅 모델 + 4모션으로 하위호환 표시
+ *  - 10초 이상 패킷이 없는 유저는 자동 제거(메모리 누수 방지) · presence 가 살아있으면 접속자로 유지
  *  - 상단 배지(🟢 동시접속 N명) → 접속자 목록 시트(📍 다가가기 · 👋 인사하기)
  */
 (function(){
@@ -19,9 +27,22 @@ const CHANNEL = String(CFG.channel || 'seoul-rider-global').trim() || 'seoul-rid
 const LIVE = /^https?:\/\//i.test(CFG_URL) && CFG_KEY.length > 0;
 const TOPIC = 'realtime:' + CHANNEL;
 
-const SEND_MS = 150;      // ≈ 6.7Hz 브로드캐스트
-const TTL_MS = 10000;     // 10초 이상 패킷 없는 유저 자동 제거
-const NEAR_M = 80;        // '근처' 기준 거리
+const SEND_MS = 150;         // ≈ 6.7Hz 브로드캐스트
+const TTL_MS = 10000;        // 10초 이상 패킷 없는 유저 자동 제거
+const STALE_POS_MS = 20000;  // presence 는 살아있는데 pos 만 20초 끊기면 스텁으로 강등(아바타 반환)
+const TRACK_MS = 5000;       // presence self-heal 재-track 주기
+const NEAR_M = 80;           // '근처' 기준 거리
+
+/* v81 — 상대 3D 리깅 아바타 배치 (main.js AV3_CHAR / AV3_VEH 와 동일 실측값) */
+const AV3_CHAR_H = 1.76;
+const AV3_FOOT_DY = 0.025;   // 식당 의자 착석(Sitting) 엉덩이 정합 오프셋
+const AV3_RUN_SPEED = 4.2;   // 도보 ≥ 4.2m/s → Running · 미만 Walking
+const AV3_VEH = {
+  scooter: { h:1.74, x:0,     y:0.34,  z:-0.30, tilt:0.04 },
+  bike:    { h:1.72, x:0,     y:0.372, z:-0.127, tilt:0.06 },
+  super:   { h:1.13, x:-0.36, y:0.21,  z:0.02,  tilt:0.05 },
+  heli:    { h:1.45, x:0,     y:0.72,  z:0.15,  tilt:0.02 }
+};
 
 /* ---------- 상태 ---------- */
 const S = {
@@ -30,7 +51,9 @@ const S = {
   retry: 0, retryTimer: null,
   peers: {}, acc: 0, listT: 0, lastGreet: 0,
   followId: null, followUntil: 0,
-  started: false
+  started: false,
+  pres: {}, presNow: {}, lastTrack: 0,   // v81 — presence_state/diff 원본 + 정규화 캐시 + self-heal 시각
+  loc: null                               // v81 — 내 이동 속도 샘플(위치 델타)
 };
 
 /* ---------- 유틸 ---------- */
@@ -64,16 +87,52 @@ function groundY(x, z){
   return 0;
 }
 function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+function worldSceneOf(){ return (SR.debug && SR.debug.worldScene) || null; }
+
+/* ---------- v81 — 내 공간 식별자 · 3D 의상 · 착석 · 이동 속도 ---------- */
+function currentRoomKey(){
+  const G = SR.G; if(!G || G.mode !== 'interior') return '';
+  const a = SR.I && SR.I.active;
+  return (a && a.key) ? String(a.key) : '';
+}
+function localOutfitId(g){
+  try{
+    const A3 = SR.Avatar3D, AVA = SR.Avatar;
+    if(!A3 || !AVA || !AVA.equippedId) return '';
+    const id = AVA.equippedId(g);
+    if(!id || !(A3.outfitFile && A3.outfitFile(id))) return '';
+    const eg = (A3.OUTFIT_GENDER && A3.OUTFIT_GENDER[id]) || 'f';
+    return (eg === g) ? id : '';
+  }catch(e){ return ''; }
+}
+function localSit(){
+  const G = SR.G || {};
+  return !!(G.mode === 'interior' && G.dining);
+}
+function localSpeed(st){
+  const now = performance.now();
+  const L = S.loc;
+  let sp = 0;
+  if(L && L.room === st.roomKey && now > L.t){
+    const dt = (now - L.t) / 1000;
+    const d = dist2(st.x, st.z, L.x, L.z);
+    if(dt > 0.03 && d > 0){ sp = d / dt; if(sp > 9) sp = 0; }   // 순간이동·다가가기 워프 스파이크 제거
+  }
+  S.loc = { x: st.x, z: st.z, t: now, room: st.roomKey };
+  return sp;
+}
 
 /* ---------- 내 현재 상태 → 패킷 ---------- */
 function localState(){
   const G = SR.G, D = SR.DATA;
-  let x = 0, z = 0, ry = 0, y = 0, indoor = false, vehicle = null, zoneId = '', zoneName = '';
-  if(!G) return {x:0, z:0, ry:0, y:0, indoor:true, vehicle:null, zoneId:'', zoneName:''};
+  let x = 0, z = 0, ry = 0, y = 0, indoor = false, vehicle = null, zoneId = '', zoneName = '', roomKey = '';
+  if(!G) return {x:0, z:0, ry:0, y:0, indoor:true, vehicle:null, zoneId:'', zoneName:'', roomKey:''};
   if(G.mode === 'interior'){
     indoor = true;
-    const lp = G.lastPortal; x = lp ? lp.x : G.pos.x; z = lp ? lp.z : G.pos.z; ry = 0;
     const a = SR.I && SR.I.active;
+    roomKey = (a && a.key) ? String(a.key) : '';
+    // v81 — 같은 실내(roomKey) 동시 걷기: 실내 씬 좌표를 그대로 송신 (야외 좌표 아님)
+    x = Number(G.char && G.char.x) || 0; z = Number(G.char && G.char.z) || 0; ry = Number(G.char && G.char.yaw) || 0;
     zoneId = G.zone || 'myeongdong';
     if(a && a.type === 'dept') zoneName = '신명백화점' + (a.floor ? ' ' + (D.floors[a.floor] ? D.floors[a.floor].label : a.floor + 'F') : '');
     else if(a && a.type === 'home') zoneName = '내 집';
@@ -91,17 +150,22 @@ function localState(){
     y = (v && v.kind === 'heli') ? G.alt : groundY(x, z);
     zoneId = D.zoneAt(x, z); zoneName = (D.zoneById[zoneId] || {}).name || '';
   }
-  return {x:x, z:z, ry:ry, y:y, indoor:indoor, vehicle:vehicle, zoneId:zoneId, zoneName:zoneName};
+  return {x:x, z:z, ry:ry, y:y, indoor:indoor, vehicle:vehicle, zoneId:zoneId, zoneName:zoneName, roomKey:roomKey};
 }
 function buildPayload(){
   const G = SR.G; if(!G) return null;
   const st = localState();
+  const g = (G.gender === 'female') ? 'f' : 'm';
   return {
     id: uid(), nick: nick(),
     x: Math.round(st.x*100)/100, z: Math.round(st.z*100)/100, ry: Math.round(st.ry*1000)/1000,
     y: Math.round(st.y*100)/100,
     zone: st.zoneId, zoneName: st.zoneName,
     vehicle: st.indoor ? null : st.vehicle, indoor: st.indoor,
+    roomKey: st.roomKey,                        // v81 — 실내 룸 식별자 (야외 '')
+    outfitId: localOutfitId(g),                 // v81 — 3D 의상 GLB 스왑
+    sit: localSit(),                            // v81 — 착석(Sitting 클립)
+    sp: Math.round(localSpeed(st) * 10) / 10,   // v81 — 이동 속도(m/s) → Idle/Walking/Running
     gender: G.gender || 'male',
     coat: (G.outfit.jacket && G.outfit.jacket.color) || '#20232e', coatStyle: (G.outfit.jacket && G.outfit.jacket.style) || 'jacket',
     pants: (G.outfit.pants && G.outfit.pants.color) || '#2d4166',
@@ -137,11 +201,19 @@ function setStatus(st){
   S.status = st; S.started = true;
   renderBadge();
 }
+/* v81 — presence track (5초 주기 self-heal · join 직후 1회) */
+function trackPresence(){
+  if(!S.live || !S.wsReady || !S.ws || S.ws.readyState !== 1) return false;
+  wsSend({topic:TOPIC, event:'presence', payload:{type:'presence', event:'track', payload:{id:uid(), nick:nick(), ts:Date.now()}}, ref:String(++S.wsRef)});
+  S.lastTrack = performance.now();
+  return true;
+}
 function connect(){
   if(!LIVE){ setStatus('demo'); return; }
   clearTimeout(S.retryTimer);
   if(S.ws){ try{ S.ws.onclose = null; S.ws.close(); }catch(e){} S.ws = null; }
   S.wsReady = false; setStatus(S.retry > 0 ? 'reconnecting' : 'connecting');
+  S.pres = {}; S.presNow = {}; S.lastTrack = 0;   // 새 세션의 presence_state 로 재정렬
 
   const wsUrl = CFG_URL.replace(/^http/i, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(CFG_KEY) + '&vsn=1.0.0';
   let ws; try{ ws = new WebSocket(wsUrl); }catch(e){ setStatus('error'); scheduleReconnect(); return; }
@@ -158,8 +230,6 @@ function connect(){
       },
       ref:S.joinRef
     });
-    // Presence track — 같은 채널에 접속 중임을 알림 (Broadcast 하트비트와 함께 이중으로 동시접속 상태 유지)
-    wsSend({topic:TOPIC, event:'presence', payload:{type:'presence', event:'track', payload:{id:uid(), nick:nick()}}, ref:String(++S.wsRef)});
     clearInterval(S.hbTimer);
     S.hbTimer = setInterval(()=>{
       if(S.ws !== ws) return;
@@ -171,7 +241,7 @@ function connect(){
     let m; try{ m = JSON.parse(ev.data); }catch(e){ return; }
     if(!m || !m.event) return;
     if(m.topic === TOPIC && m.event === 'phx_reply' && m.ref === S.joinRef && m.payload){
-      if(m.payload.status === 'ok'){ S.wsReady = true; S.retry = 0; setStatus('live'); sendPos(); }
+      if(m.payload.status === 'ok'){ S.wsReady = true; S.retry = 0; setStatus('live'); sendPos(); trackPresence(); }   // join 완료 후 presence track
       else setStatus('error');
       return;
     }
@@ -180,6 +250,11 @@ function connect(){
       if(p.event === 'pos' && p.payload) onPos(p.payload);
       else if(p.event === 'greet' && p.payload) onGreet(p.payload);
       else if(p.event === 'bye' && p.payload) onBye(p.payload);
+      return;
+    }
+    // v81 — presence_state / presence_diff (접속자 목록·배지 이중 동기화)
+    if(m.topic === TOPIC && (m.event === 'presence_state' || m.event === 'presence_diff') && m.payload){
+      try{ presApply(m.event, m.payload); }catch(e){}
       return;
     }
     if(m.event === 'phx_error' || m.event === 'phx_close'){ S.wsReady = false; setStatus('reconnecting'); }
@@ -200,47 +275,86 @@ function disconnect(){
   for(const id in S.peers) removePeer(id);
 }
 
+/* ---------- v81 — presence 정규화 (같은 key 의 metas 중 ts 최신 1개) ---------- */
+function presNorm(){
+  const out = {};
+  for(const k in S.pres){
+    const arr = S.pres[k]; if(!arr || !arr.length) continue;
+    let best = arr[0], bt = Number(arr[0] && arr[0].ts) || 0;
+    for(let i = 1; i < arr.length; i++){
+      const ts = Number(arr[i] && arr[i].ts) || 0;
+      if(ts >= bt){ best = arr[i]; bt = ts; }
+    }
+    out[k] = best || {};
+  }
+  return out;
+}
+function presApply(evt, payload){
+  const raw = S.pres;
+  if(evt === 'presence_state'){
+    for(const k in raw) delete raw[k];
+    if(payload && typeof payload === 'object'){
+      for(const k in payload){
+        const ms = payload[k] && payload[k].metas;
+        if(Array.isArray(ms) && ms.length) raw[k] = ms.slice();
+      }
+    }
+  } else if(evt === 'presence_diff' && payload){
+    const apply = (group, add)=>{
+      if(!group || typeof group !== 'object') return;
+      for(const k in group){
+        const ms = (group[k] && group[k].metas) || [];
+        const arr = raw[k] || (raw[k] = []);
+        for(const meta of ms){
+          const i = meta && meta.phx_ref ? arr.findIndex(x=>x && x.phx_ref === meta.phx_ref) : -1;
+          if(add){ if(i >= 0) arr[i] = meta; else arr.push(meta); }
+          else {
+            if(i >= 0) arr.splice(i, 1);
+            else { const j = arr.indexOf(meta); if(j >= 0) arr.splice(j, 1); }
+          }
+        }
+        if(!arr.length) delete raw[k];
+      }
+    };
+    apply(payload.joins, true);
+    apply(payload.leaves, false);
+  } else return;
+  reconcilePresence();
+}
+function reconcilePresence(){
+  const now = performance.now();
+  const P = presNorm(); S.presNow = P;
+  const me = uid();
+  for(const id in P){
+    if(id === me) continue;
+    const meta = P[id] || {};
+    let p = S.peers[id];
+    if(!p){ p = S.peers[id] = stubPeer(id, meta.nick); p.pres = true; }
+    else { p.pres = true; if(!p.hasPos && meta.nick) p.nick = sanitizeNick(meta.nick); }
+  }
+  for(const id in S.peers){
+    const p = S.peers[id];
+    if(P[id]) continue;
+    if(p.pres){
+      p.pres = false;
+      if(!p.hasPos){ removePeer(id); continue; }   // 위치 패킷 없이 presence 만 있던 스텁은 즉시 정리
+    }
+    if(!p.pres && now - p.seen > TTL_MS) removePeer(id);
+  }
+  renderBadge();
+  if(G_sheetMp()) refreshListSheet();
+}
+
 /* ---------- 3D 아바타 · 닉네임 네온 라벨 ---------- */
 const LABEL_Y = {foot:2.05, scooter:2.35, bike:2.2, super:2.05, heli:3.25};
-function outfitFrom(p){
-  return {
-    jacket:{color:p.coat || '#20232e', style:p.coatStyle || 'jacket'},
-    pants:{color:p.pants || '#2d4166', style:'pants'},
-    helmet:{color:p.helmet || '#f0f2f7', style:p.helmetStyle || 'open'}
-  };
-}
 function vehKindOf(vehicleId){
   const D = SR.DATA; const v = D && vehicleId ? D.vehicles.find(vv=>vv.id === vehicleId) : null;
   return v ? v.kind : 'scooter';
 }
-function buildAvatar(peer){
-  const A = SR.Actors, D = SR.DATA;
-  const kind = peer.vk;
-  let root;
-  const of = outfitFrom(peer);
-  if(kind === 'foot'){
-    root = A.buildChar();
-    A.applyCharOutfit(root, of);
-    A.applyGender(root, peer.gender || 'male');
-    A.applyCosmeticHead(root.userData.refs.headG, peer.cosmetic || null);
-  } else {
-    if(kind === 'bike') root = A.buildBike();
-    else if(kind === 'super') root = A.buildSupercar();
-    else if(kind === 'heli') root = A.buildHeli();
-    else root = A.buildScooter();
-    if(kind === 'scooter') A.applyScooterLook(root, 1, 1);
-    const veh = peer.vehicle ? D.vehicles.find(v=>v.id === peer.vehicle) : null;
-    if(kind !== 'scooter' && veh && A.applyVehicleVariant) A.applyVehicleVariant(root, veh);
-    if(A.applyRiderOutfit) A.applyRiderOutfit(root, of);
-    if(A.applyGender) A.applyGender(root, peer.gender || 'male');
-    const rg = root.userData.refs.riderGroup || (root.userData.refs.rider && root.userData.refs.rider.g) || null;
-    if(rg) rg.visible = true;
-    const rr = root.userData.refs.rider; const hg = rr && rr.headG;
-    if(hg) A.applyCosmeticHead(hg, peer.cosmetic || null);
-  }
-  root.userData._mpKind = kind;
-  return root;
-}
+/* v81 — 상대 아바타는 SR.Avatar3D 리깅 GLB (도보·탈것 공통). 구버전 박스 캐릭터는 더 이상 만들지 않는다 */
+function metaKey(p){ return [p.vk, p.vehicle || '', p.g, p.outfitId || ''].join('|'); }
+function baseKey(p){ return [p.vk, p.vehicle || ''].join('|'); }
+
 function roundRect(x, rx, ry, rw, rh, r){
   x.beginPath();
   x.moveTo(rx + r, ry); x.lineTo(rx + rw - r, ry); x.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
@@ -286,40 +400,143 @@ function makeBubble(){
   const sp = new THREE.Sprite(mat); sp.scale.set(1.55, 0.78, 1); sp.center.set(0.5, 0); sp.visible = false;
   return sp;
 }
+function disposeSprite(sp){
+  if(!sp) return;
+  try{ if(sp.parent) sp.parent.remove(sp); }catch(e){}
+  try{ if(sp.material){ if(sp.material.map) sp.material.map.dispose(); sp.material.dispose(); } }catch(e){}
+}
 function disposeSprites(peer){
   for(const k of ['label', 'bubble']){
-    const sp = peer[k]; if(!sp) continue;
-    try{ if(sp.material){ if(sp.material.map) sp.material.map.dispose(); sp.material.dispose(); } }catch(e){}
-    peer[k] = null;
+    if(peer[k]){ disposeSprite(peer[k]); peer[k] = null; }
   }
 }
-function metaKey(p){
-  return [p.vk, p.vehicle || '', p.gender, p.coat, p.pants, p.helmet, p.coatStyle, p.helmetStyle, p.cosmetic || ''].join('|');
-}
-function ensurePeerAvatar(peer){
-  const scene = SR.debug && SR.debug.worldScene;
-  if(!scene) return;
-  if(peer.root){ scene.remove(peer.root); disposeSprites(peer); }
+
+/* v81 — 공용 리소스 스냅샷(월드·플레이어 탈것·본인 아바타가 쓰는 지오메트리/머티리얼/텍스처)은 절대 dispose 하지 않는다 */
+let _sharedRes = null;
+function sharedResourceSet(){
+  if(_sharedRes) return _sharedRes;
+  const S0 = {geo:new Set(), mat:new Set(), tex:new Set()};
+  const roots = [];
   try{
-    const root = buildAvatar(peer);
-    const anchor = LABEL_Y[peer.vk] || 2.2;
-    const lbl = makeLabel(peer.nick, peer.vk === 'foot' ? '#5ce1e6' : '#ffd166');
-    lbl.position.set(0, anchor, 0); root.add(lbl); peer.label = lbl;
+    if(SR.debug && SR.debug.worldScene) roots.push(SR.debug.worldScene);
+    if(SR.debug && SR.debug.VROOT){ for(const k in SR.debug.VROOT) if(SR.debug.VROOT[k]) roots.push(SR.debug.VROOT[k]); }
+  }catch(e){}
+  for(const r of roots){
+    try{
+      r.traverse(o=>{
+        if(!(o.isMesh || o.isSprite)) return;
+        if(o.geometry) S0.geo.add(o.geometry);
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for(const m of ms){
+          if(!m) continue;
+          S0.mat.add(m);
+          for(const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','alphaMap','envMap']) if(m[k]) S0.tex.add(m[k]);
+        }
+      });
+    }catch(e){}
+  }
+  _sharedRes = S0; return S0;
+}
+/* v81 — 상대 아바타 안전 dispose: AV3 인스턴스(스켈레톤 boneTexture 반환·instances 제거) + 라벨/말풍선 + 피어 전용 차량 리소스 */
+function disposePeerAvatar(peer){
+  const root = peer.root; if(!root) { disposeSprites(peer); peer.inst = null; return; }
+  const inst = peer.inst;
+  if(inst && SR.Avatar3D && SR.Avatar3D.dispose){ try{ SR.Avatar3D.dispose(inst); }catch(e){} }
+  disposeSprites(peer);
+  try{
+    const S0 = sharedResourceSet();
+    const skip = inst ? inst.group : null;   // GLB 클론의 지오메트리·머티리얼은 모델 원본과 공유 → 건드리지 않음
+    const stack = [root];
+    while(stack.length){
+      const o = stack.pop();
+      if(o === skip) continue;
+      if(o.isMesh){
+        const g = o.geometry;
+        if(g && !S0.geo.has(g)){ S0.geo.add(g); try{ g.dispose(); }catch(e){} }
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for(const m of ms){
+          if(!m || S0.mat.has(m)) continue;
+          S0.mat.add(m);
+          for(const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','alphaMap']){
+            const tx = m[k];
+            if(tx && !S0.tex.has(tx)){ S0.tex.add(tx); try{ tx.dispose(); }catch(e){} }
+          }
+          try{ m.dispose(); }catch(e){}
+        }
+      }
+      for(let i = 0; i < o.children.length; i++) stack.push(o.children[i]);
+    }
+  }catch(e){}
+  try{ if(root.parent) root.parent.remove(root); }catch(e){}
+  peer.root = null; peer.inst = null; peer.baseKey = ''; peer.metaKey = '';
+}
+
+/* v81 — 상대 3D 리깅 GLB 아바타 생성 (도보 root=Group · 탈것 root=A.build*) */
+function ensurePeerAvatar(peer){
+  const wScene = worldSceneOf();
+  const A = SR.Actors, A3 = SR.Avatar3D, D = SR.DATA;
+  if(!wScene || !A3 || !THREE) return;
+  if(peer.root) disposePeerAvatar(peer);
+  sharedResourceSet();
+  try{
+    const kind = peer.vk;
+    const g = (peer.g === 'f') ? 'f' : 'm';
+    const outfitId = peer.outfitId || '';
+    let root, inst;
+    if(kind === 'foot'){
+      root = new THREE.Group(); root.name = 'mpPeerFoot';
+      inst = A3.make(root, { g:g, h:AV3_CHAR_H, x:0, y:0, z:0, outfitId:outfitId });
+    } else {
+      if(kind === 'bike') root = A.buildBike();
+      else if(kind === 'super') root = A.buildSupercar();
+      else if(kind === 'heli') root = A.buildHeli();
+      else root = A.buildScooter();
+      if(kind === 'scooter') A.applyScooterLook(root, 1, 1);
+      const vehId = peer.vehicle;
+      const veh = vehId ? D.vehicles.find(v=>v.id === vehId) : null;
+      if(kind !== 'scooter' && veh && A.applyVehicleVariant) A.applyVehicleVariant(root, veh);
+      const refs = root.userData.refs || {};
+      const rg = refs.riderGroup || (refs.rider && refs.rider.g) || null;
+      if(rg) rg.visible = false;                 // 구버전 네모 라이더 숨김
+      if(refs.avatarSprite) refs.avatarSprite.visible = false;
+      const an = AV3_VEH[kind] || AV3_VEH.scooter;
+      inst = A3.make(root, { g:g, h:an.h, x:an.x, y:an.y, z:an.z, outfitId:outfitId });
+      A3.pose(inst, { rotX: an.tilt || 0 });
+      if((kind === 'scooter' || kind === 'bike') && refs.gripL && refs.gripR && A3.setRideIK){
+        const isBike = (kind === 'bike');
+        A3.setRideIK(inst, { root:root, gripL:refs.gripL, gripR:refs.gripR, lean:(isBike ? 0.72 : 0.40), wristPadF:(isBike ? 0.040 : 0.038), wristPadM:0.040, legSpread:(isBike ? 0.28 : 0) });
+      }
+    }
+    const anchor = LABEL_Y[kind] || 2.2;
+    const lbl = makeLabel(peer.nick, kind === 'foot' ? '#5ce1e6' : '#ffd166');
+    lbl.position.set(0, anchor, 0); root.add(lbl); peer.label = lbl; peer.labelKey = peer.nick;
     const bub = makeBubble(); bub.position.set(0, anchor + 1.05, 0); root.add(bub); peer.bubble = bub;
+    root.visible = false;
     root.position.set(peer.x, peer.vk === 'heli' ? peer.y : groundY(peer.x, peer.z), peer.z);
     root.rotation.y = peer.ry;
-    root.visible = !!(SR.G && SR.G.started && SR.G.mode !== 'title' && !peer.indoor);
-    scene.add(root); peer.root = root;
-    peer.metaKey = metaKey(peer);
-    peer.labelKey = peer.nick;
-  }catch(e){ peer.root = null; }
+    wScene.add(root);
+    peer.root = root; peer.inst = inst;
+    peer.metaKey = metaKey(peer); peer.baseKey = baseKey(peer);
+  }catch(e){ peer.root = null; peer.inst = null; }
+}
+
+function stubPeer(id, nickRaw){
+  const now = performance.now();
+  return {
+    id:id, nick:sanitizeNick(nickRaw),
+    x:0, z:0, y:0, ry:0, tx:0, tz:0, ty:0, tryy:0,
+    seen:now, sampleT:now, moved:0, meas:0, spd:0, sp:null, hasSp:false, hasPos:false, pres:false,
+    zoneId:'', zoneName:'', indoor:false, vk:'foot', vehicle:null,
+    gender:'male', g:'m', outfitId:'', roomKey:'', sit:false,
+    coat:'', pants:'', helmet:'', coatStyle:'jacket', helmetStyle:'open', cosmetic:null,
+    root:null, inst:null, label:null, bubble:null, greetT:0, metaKey:'', baseKey:'', labelKey:''
+  };
 }
 function removePeer(id){
   const p = S.peers[id]; if(!p) return;
-  const scene = SR.debug && SR.debug.worldScene;
-  if(p.root && scene){ try{ scene.remove(p.root); }catch(e){} }
-  disposeSprites(p);
+  disposePeerAvatar(p);
   delete S.peers[id];
+  if(S.pres[id]) delete S.pres[id];
   if(G_sheetMp()) refreshListSheet();
   renderBadge();
 }
@@ -332,32 +549,50 @@ function onPos(p){
   if(typeof p.x !== 'number' || typeof p.z !== 'number' || !isFinite(p.x) || !isFinite(p.z)) return;
   const now = performance.now();
   const vk = p.vehicle ? vehKindOf(p.vehicle) : 'foot';
+  const g = (p.gender === 'female' || p.gender === 'f') ? 'f' : 'm';
+  const A3 = SR.Avatar3D;
+  const oid = (typeof p.outfitId === 'string' && A3 && A3.OUTFIT_FILES && A3.OUTFIT_FILES[p.outfitId]) ? p.outfitId : '';
+  // v81 — 구버전(안드로이드 1.0.0(2))은 roomKey 필드 자체가 없다 → indoor:true 는 알 수 없는 실내('#legacy' · 숨김) 로 처리
+  const legacy = !Object.prototype.hasOwnProperty.call(p, 'roomKey');
+  const roomKey = legacy ? (p.indoor ? '#legacy' : '') : String(p.roomKey || '').slice(0, 48);
+  const sp = (typeof p.sp === 'number' && isFinite(p.sp)) ? Math.max(0, Math.min(12, p.sp)) : null;
+
   let peer = S.peers[id];
-  if(!peer){
-    peer = S.peers[id] = {
-      id:id, nick:sanitizeNick(p.nick),
-      x:p.x, z:p.z, y:(+p.y)||0, ry:(+p.ry)||0,
-      tx:p.x, tz:p.z, ty:(+p.y)||0, tryy:(+p.ry)||0,
-      seen:now, sampleT:now, moved:0, speed:0,
-      zoneId:p.zone||'', zoneName:String(p.zoneName||''), indoor:!!p.indoor,
-      vk:vk, vehicle:p.vehicle||null, gender:p.gender||'male',
-      coat:p.coat||'', pants:p.pants||'', helmet:p.helmet||'',
-      coatStyle:p.coatStyle||'jacket', helmetStyle:p.helmetStyle||'open', cosmetic:p.cosmetic||null,
-      root:null, label:null, bubble:null, greetT:0, metaKey:'', labelKey:''
-    };
+  const wasPos = !!(peer && peer.hasPos);
+  if(!peer){ peer = S.peers[id] = stubPeer(id, p.nick); }
+  else if(wasPos){ peer.moved += dist2(p.x, p.z, peer.tx, peer.tz); }
+  if(!wasPos){   // 첫 위치 패킷(스텁 승격 포함) — (0,0) 에서 슬라이드하지 않고 목표 지점에 바로 배치
+    peer.x = p.x; peer.z = p.z; peer.y = (+p.y) || 0; peer.ry = (+p.ry) || 0;
+    peer.sampleT = now; peer.moved = 0; peer.meas = 0; peer.spd = 0;
+  }
+  peer.nick = sanitizeNick(p.nick);
+  peer.seen = now; peer.hasPos = true;
+  peer.tx = p.x; peer.tz = p.z; peer.ty = (+p.y) || 0; peer.tryy = (+p.ry) || 0;
+  peer.zoneId = p.zone || ''; peer.zoneName = String(p.zoneName || ''); peer.indoor = !!p.indoor;
+  peer.vk = vk; peer.vehicle = p.vehicle || null;
+  peer.gender = (g === 'f') ? 'female' : 'male'; peer.g = g;
+  peer.outfitId = oid; peer.roomKey = roomKey; peer.sit = !!p.sit;
+  peer.sp = sp; peer.hasSp = (sp != null);
+  peer.coat = p.coat || ''; peer.pants = p.pants || ''; peer.helmet = p.helmet || '';
+  peer.coatStyle = p.coatStyle || 'jacket'; peer.helmetStyle = p.helmetStyle || 'open'; peer.cosmetic = p.cosmetic || null;
+
+  if(!peer.root && !peer.inst){
     ensurePeerAvatar(peer);
-    if(!S.started){ S.started = true; }
   } else {
-    peer.moved += dist2(p.x, p.z, peer.tx, peer.tz);
-    peer.seen = now;
-    peer.tx = p.x; peer.tz = p.z; peer.ty = (+p.y)||0; peer.tryy = (+p.ry)||0;
-    peer.zoneId = p.zone||''; peer.zoneName = String(p.zoneName||''); peer.indoor = !!p.indoor;
-    peer.vk = vk; peer.vehicle = p.vehicle||null; peer.gender = p.gender||'male';
-    peer.coat = p.coat||''; peer.pants = p.pants||''; peer.helmet = p.helmet||'';
-    peer.coatStyle = p.coatStyle||'jacket'; peer.helmetStyle = p.helmetStyle||'open'; peer.cosmetic = p.cosmetic||null;
-    const nn = sanitizeNick(p.nick);
     const mk = metaKey(peer);
-    if(nn !== peer.nick || mk !== peer.metaKey){ peer.nick = nn; ensurePeerAvatar(peer); }
+    if(mk !== peer.metaKey){
+      if(peer.inst && baseKey(peer) === peer.baseKey){
+        // 탈것 외형은 그대로 · 성별/3D 의상만 교체 (AV3 가 지연 로드 후 같은 인스턴스에서 자동 스왑)
+        try{ A3.setParams(peer.inst, { g: peer.g, outfitId: peer.outfitId }); }catch(e){}
+        peer.metaKey = mk;
+      } else ensurePeerAvatar(peer);
+    }
+    if(peer.label && peer.labelKey !== peer.nick){
+      disposeSprite(peer.label); peer.label = null;
+      const anchor = LABEL_Y[peer.vk] || 2.2;
+      const nl = makeLabel(peer.nick, peer.vk === 'foot' ? '#5ce1e6' : '#ffd166');
+      nl.position.set(0, anchor, 0); peer.root.add(nl); peer.label = nl; peer.labelKey = peer.nick;
+    }
   }
   renderBadge();
 }
@@ -394,6 +629,7 @@ function greet(id){
 function approach(id){
   const p = S.peers[id]; if(!p) return false;
   const G = SR.G; if(!G) return false;
+  if(!p.hasPos){ toast('📍 아직 위치 정보를 받지 못했어요. 잠시 후 다시 시도해 주세요', null, 1700); return false; }
   if(G.mode === 'interior'){ toast('🚪 건물 밖으로 나온 뒤에 다가갈 수 있어요', null, 1900); return false; }
   const cx = G.mode === 'foot' ? G.char.x : G.pos.x, cz = G.mode === 'foot' ? G.char.z : G.pos.z;
   const d = dist2(p.tx, p.tz, cx, cz);
@@ -427,13 +663,16 @@ function listHtml(){
     for(const p of list){
       const d = Math.round(dist2(p.tx, p.tz, cx, cz));
       const v = p.vehicle ? SR.DATA.vehicles.find(vv=>vv.id === p.vehicle) : null;
-      const icon = p.indoor ? '🏠' : (v ? v.icon : '🚶');
-      h += '<div class="order-row mp-row"><span class="ic-big">' + icon + '</span><span class="ib"><span class="nm">' + esc(p.nick) + (v && v.gemOnly ? ' <span class="cash-badge">💎</span>' : '') + '</span><span class="sub">📍 ' + esc(p.zoneName || '서울') + ' · ' + (p.indoor ? '실내' : d + 'm 거리') + '</span></span>'
-        + '<button class="btn cyan sm" data-mp-approach="' + esc(p.id) + '">📍 다가가기</button>'
+      const sameRoom = !!(st.roomKey && p.roomKey === st.roomKey);
+      const icon = !p.hasPos ? '🟢' : (p.indoor ? '🏠' : (v ? v.icon : '🚶'));
+      const sub = !p.hasPos ? '접속 중 · 위치 확인 중'
+        : ('📍 ' + esc(p.zoneName || '서울') + ' · ' + (p.indoor ? (sameRoom ? '같은 공간' : '실내') : d + 'm 거리'));
+      h += '<div class="order-row mp-row"><span class="ic-big">' + icon + '</span><span class="ib"><span class="nm">' + esc(p.nick) + (v && v.gemOnly ? ' <span class="cash-badge">💎</span>' : '') + '</span><span class="sub">' + sub + '</span></span>'
+        + (p.hasPos ? '<button class="btn cyan sm" data-mp-approach="' + esc(p.id) + '">📍 다가가기</button>' : '')
         + '<button class="btn gold sm" data-mp-greet="' + esc(p.id) + '">👋 인사</button></div>';
     }
   }
-  h += '<div class="note">💡 <b>다가가기</b>는 그 라이더 옆으로 빠르게 이동해요. <b>👋 인사</b>를 누르면 상대 화면에 인사 알림이 떠요.<br>같은 구역이나 근처에 라이더가 있으면 화면 오른쪽 위에 <b>🟢 동시접속 N명</b> 배지가 표시돼요.</div>';
+  h += '<div class="note">💡 <b>다가가기</b>는 그 라이더 옆으로 빠르게 이동해요. <b>👋 인사</b>를 누르면 상대 화면에 인사 알림이 떠요.<br>같은 구역·같은 매장(같은 층)에 있으면 서로의 3D 캐릭터가 보이고, 화면 오른쪽 위에 <b>🟢 동시접속 N명</b> 배지가 표시돼요.</div>';
   return h;
 }
 function refreshListSheet(){
@@ -457,17 +696,18 @@ function renderBadge(){
   b.classList.toggle('hidden', !show);
   if(!show){ _badgeKey = ''; return; }
   const st = localState();
-  let near = 0, sameZone = 0;
+  let near = 0, sameZone = 0, sameRoom = 0;
   for(const p of list){
-    if(!p.indoor && dist2(p.tx, p.tz, st.x, st.z) <= NEAR_M) near++;
+    if(p.hasPos && !p.indoor && dist2(p.tx, p.tz, st.x, st.z) <= NEAR_M) near++;
     if(p.zoneName && p.zoneName === st.zoneName) sameZone++;
+    if(st.roomKey && p.roomKey === st.roomKey) sameRoom++;
   }
-  const key = (1 + list.length) + '|' + near + '|' + sameZone;
+  const key = (1 + list.length) + '|' + near + '|' + sameZone + '|' + sameRoom;
   if(key !== _badgeKey){
     _badgeKey = key;
     const cnt = $('mpCount'); if(cnt) cnt.textContent = 1 + list.length;
-    b.classList.toggle('near', near > 0 || sameZone > 0);
-    b.title = '같은 구역 ' + sameZone + '명 · ' + NEAR_M + 'm 이내 ' + near + '명';
+    b.classList.toggle('near', near > 0 || sameZone > 0 || sameRoom > 0);
+    b.title = '같은 구역 ' + sameZone + '명 · ' + NEAR_M + 'm 이내 ' + near + '명' + (st.roomKey ? ' · 같은 공간 ' + sameRoom + '명' : '');
     b.setAttribute('aria-label', '동시접속 ' + (1 + list.length) + '명 · 탭해서 라이더 목록 보기');
   }
 }
@@ -481,34 +721,80 @@ function update(dt, t){
     S.acc += dt;
     if(S.acc >= SEND_MS/1000){ S.acc = 0; sendPos(); }
   }
+  // presence self-heal — 5초마다 내 존재를 다시 track (놓친 join 재전달)
+  if(S.live && S.wsReady && now - S.lastTrack >= TRACK_MS) trackPresence();
+
   const localActive = G.started && G.mode !== 'title';
+  const myRoom = localActive ? currentRoomKey() : '';
+  const intMeta = (myRoom && SR.I && SR.I.active) ? SR.I.active : null;
+  const intScene = intMeta ? intMeta.scene : null;
+  const wScene = worldSceneOf();
+  const A3 = SR.Avatar3D;
+
   for(const id in S.peers){
     const p = S.peers[id];
-    if(now - p.seen > TTL_MS){ removePeer(id); continue; }   // 10초 무응답 → 자동 제거
-    if(!p.root) continue;
-    // 보간(lerp)
+    // ① 이중 유지: presence 가 살아있는데 pos 만 20초 끊기면 스텁으로 강등(아바타 반환) · presence 없이 10초 무응답 → 제거
+    if(p.hasPos && now - p.seen > STALE_POS_MS){ p.hasPos = false; disposePeerAvatar(p); }
+    if(!p.pres && now - p.seen > TTL_MS){ removePeer(id); continue; }
+    if(!p.hasPos || !p.root || !p.inst) continue;
+
+    // ② 보간(lerp)
     const k = 1 - Math.exp(-9*dt);
     p.x += (p.tx - p.x)*k; p.z += (p.tz - p.z)*k; p.y += (p.ty - p.y)*k;
     p.ry += angDiff(p.ry, p.tryy) * (1 - Math.exp(-10*dt));
-    const gy = p.vk === 'heli' ? p.y : groundY(p.x, p.z);
+
+    // ③ 이동 속도 — payload sp 우선 · 없으면(구버전) 위치 델타 실측
+    const dp = (now - p.sampleT)/1000;
+    if(dp > 0.12){ const mm = p.moved / dp; p.meas = (mm > 9) ? 0 : mm; p.moved = 0; p.sampleT = now; }   // 순간이동 스파이크 제거
+    const rawSpd = p.hasSp ? p.sp : p.meas;
+    p.spd += (rawSpd - p.spd) * (1 - Math.exp(-12*dt));
+    if(p.spd < 0.05) p.spd = 0;
+
+    // ④ 같은 공간일 때만 표시 — 야외('' ↔ '') · 같은 실내 roomKey(예: dept:1) 만. 다른 층/다른 실내/실내↔야외는 숨김
+    const sameRoom = (p.roomKey === myRoom);
+    let vis = localActive && sameRoom;
+    let sc = null;
+    if(vis){ sc = myRoom ? intScene : wScene; if(!sc) vis = false; }
+    if(!vis){
+      if(p.root.visible) p.root.visible = false;
+      A3.setVisible(p.inst, false);
+      continue;
+    }
+    if(p.root.parent !== sc) sc.add(p.root);   // 같은 실내로 들어오면 그 실내 scene 으로 이동
+    p.root.visible = true;
+
+    const gy = (p.vk === 'heli') ? p.y : (myRoom ? 0 : groundY(p.x, p.z));
     p.root.position.set(p.x, gy, p.z);
     p.root.rotation.y = p.ry;
-    p.root.visible = localActive && !p.indoor;
-    // 이동 속도 샘플 (걷기 애니메이션 · 바퀴 회전용)
-    const dp = (now - p.sampleT)/1000;
-    if(dp > 0.12){ p.speed = p.moved / dp; p.moved = 0; p.sampleT = now; }
-    const refs = p.root.userData.refs;
-    if(p.vk === 'foot'){
-      if(SR.Actors.animateChar) SR.Actors.animateChar(p.root, dt, p.speed > 0.4 ? Math.min(p.speed, 7) : 0, t);
+
+    // ⑤ 4모션 실시간 동기화 — Sitting(탈것·식사) / Running(≥4.2m/s) / Walking / Idle
+    A3.setVisible(p.inst, true);
+    if(p.vk !== 'foot'){
+      A3.setMotion(p.inst, 'Sitting', { fade:0.18 });
+    } else if(p.sit){
+      A3.setMotion(p.inst, 'Sitting', { fade:0.18 });
+      A3.pose(p.inst, { bobY:AV3_FOOT_DY });
+    } else if(p.spd > 0.4){
+      const run = p.spd >= AV3_RUN_SPEED;
+      A3.setMotion(p.inst, run ? 'Running' : 'Walking', { fade:0.18, timeScale: run ? 1.35 : clamp(p.spd / 2.3, 1.15, 1.55) });
+      A3.pose(p.inst, { bobY:0 });
     } else {
+      A3.setMotion(p.inst, 'Idle', { fade:0.22 });
+      A3.pose(p.inst, { bobY:0 });
+    }
+
+    // ⑥ 탈것 바퀴·로터 회전
+    if(p.vk !== 'foot'){
+      const refs = p.root.userData.refs;
       if(refs){
-        if(refs.wheels) for(const w of refs.wheels) w.rotation.x += (p.speed / 0.33) * dt;
-        if(refs.mainRotor) refs.mainRotor.rotation.y += dt * (20 + Math.min(20, p.speed*0.3));
+        if(refs.wheels) for(const w of refs.wheels) w.rotation.x += (p.spd / 0.33) * dt;
+        if(refs.mainRotor) refs.mainRotor.rotation.y += dt * (20 + Math.min(20, p.spd*0.3));
         if(refs.tailRotor) refs.tailRotor.rotation.x += dt * 34;
         if(refs.rotorDisc) refs.rotorDisc.material.opacity = 0.08 + 0.06 * (0.5 + 0.5*Math.sin(t*18));
       }
     }
-    // 닉네임 라벨 살짝 둥둥 + 인사 말풍선
+
+    // ⑦ 닉네임 라벨 살짝 둥둥 + 인사 말풍선
     const anchor = LABEL_Y[p.vk] || 2.2;
     if(p.label){ p.label.position.y = anchor + Math.sin(t*2.2 + p.x*0.3)*0.035; }
     if(p.bubble){
@@ -552,7 +838,10 @@ SR.MP = {
   state: S, uid: uid, nick: nick, localState: localState, buildPayload: buildPayload, sendPos: sendPos,
   broadcast: broadcast, greet: greet, approach: approach, openList: openList, renderBadge: renderBadge,
   onPos: onPos, removePeer: removePeer, peers: ()=>Object.values(S.peers),
-  getStatus: ()=>S.status, TTL_MS: TTL_MS, SEND_MS: SEND_MS, channel: CHANNEL
+  getStatus: ()=>S.status, TTL_MS: TTL_MS, SEND_MS: SEND_MS, channel: CHANNEL,
+  /* v81 — QA/디버그 훅 */
+  onPresence: presApply, presence: ()=>S.presNow, trackPresence: trackPresence, roomKey: currentRoomKey,
+  AV3_VEH: AV3_VEH, AV3_CHAR_H: AV3_CHAR_H, TRACK_MS: TRACK_MS, STALE_POS_MS: STALE_POS_MS
 };
 
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
