@@ -37,7 +37,7 @@ const G = SR.G = {
   moveChecklist:null, mcLockUntil:0,   // 📋 v45 입주 체크리스트(전입신고·확정일자·하자 사진·공과금 명의) · 확정일자 ₩600 중복 차감 락
   moveBooking:null, mbArm:'', mbSel:null,   // 🚚 v59 이사 예약(포장이사 견적 3종 · 입주일 D-N → D-0 자동 정산) · 2단계 확인 arm(임시) · 선택 초안(임시)
   savings:null, stocksTab:'stocks', savingsArm:false, credit:null, autoloan:null, carLife:null, resaleArm:null,
-  gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour'}, quests:null, _resetArm:false
+  gender:'male', settings:{bgmVol:70, sfxVol:80, haptics:true, quality:'high', mood:'bluehour', softSteer:true}, quests:null, _resetArm:false, steerSm:0   // v87 — softSteer 주행 보정(소프트 핸들링) 기본 ON · steerSm 조향 스무딩 상태
 };
 
 /* ============ 저장/불러오기 ============ */
@@ -86,6 +86,7 @@ function loadState(){
   G.settings.sfxVol = clamp(Number(S.get('sfxVol', 80)) || 0, 0, 100);
   G.settings.haptics = S.get('haptics', true) !== false;
   G.settings.quality = S.get('quality', 'high') === 'saver' ? 'saver' : 'high';
+  G.settings.softSteer = S.get('softSteer', true) !== false;   // v87 — 주행 보정(소프트 핸들링) 기본 ON · 토글 OFF 영속
   const mdv = S.get('mood', 'bluehour');
   G.settings.mood = (mdv === 'sunset' || mdv === 'rain') ? mdv : 'bluehour';
   G.healView = S.get('healView', false) === true;
@@ -664,6 +665,7 @@ function saveProfile(){
   S.set('gender', G.gender);
   S.set('bgmVol', Math.round(G.settings.bgmVol)); S.set('sfxVol', Math.round(G.settings.sfxVol));
   S.set('haptics', !!G.settings.haptics); S.set('quality', G.settings.quality);
+  S.set('softSteer', G.settings.softSteer !== false);   // v87 — 주행 보정(소프트 핸들링) ON/OFF 영속
   S.set('mood', G.settings.mood || 'bluehour'); S.set('healView', !!G.healView);
   S.set('healPost', G.healPost);
   S.set('quests', G.quests);
@@ -9571,6 +9573,84 @@ function surfY(x, z){
   if(x > -19.6 && x < -5.4 && z > -16.1 && z < -6.9) return 6.46;
   return 0;
 }
+/* ============ v87 🛞 소프트 핸들링 · 약한 방향 보정 (설정 '주행 보정' ON/OFF · 기본 ON) ============
+   · 조향 곡선: sign(x) · ((|x| − dead) / (1 − dead))^exp — 살짝 민 조이스틱(0.3)은 0.141(구 0.30 대비 −53%), 풀 틸트(1.0)는 1.0 그대로(최대 회전력 유지)
+   · 중앙 복귀 댐핑: 미는 동안 attack(18/s) · 놓거나 중앙으로 돌아올 때 release(7/s) — 직진 복귀가 부드럽다
+   · 약한 방향 보정(어시스트): |steer| < 0.12 로 거의 직진 중일 때만 · 경로 안내 중이면 다음 경유지 방향과 각도 차 ≤ 35° 일 때 ·
+     직선 도로 위면 지금 달리는 도로 축과 차 ≤ 35° 일 때 · 도로 가장자리 1.2m 안쪽이면 안쪽 10° 편향 —
+     최대 보정 0.30 rad/s(풀 조향 2.0 rad/s 의 약 15%) · 완전 자동 주행 절대 금지 · 큰 조향(|steer| ≥ 0.5)·유턴은 유저 100% 우선(OFF 시 보정 0) */
+const SOFT_TUNE = { exp:1.50, dead:0.04, attack:18, release:7,
+  assistSteerMax:0.12, assistMaxDeg:35, assistRate:0.75, assistMaxRate:0.30,
+  edgeMargin:1.2, edgeAngle:10 * Math.PI / 180 };
+let softLast = { mode:'', w:0, diff:0, targetYaw:null, rate:0, dyaw:0 };
+function softSteerCurve(x){
+  const c = clamp(Number(x) || 0, -1, 1), a = Math.abs(c);
+  if(a <= SOFT_TUNE.dead) return 0;
+  const u = (a - SOFT_TUNE.dead) / (1 - SOFT_TUNE.dead);
+  return (c < 0 ? -1 : 1) * Math.pow(u, SOFT_TUNE.exp);
+}
+function softRoadInfo(x, z){
+  const R = D.roads, RH = D.roadHalf || 6;
+  let vI = 0, vD = 1e9, hI = 0, hD = 1e9;
+  for(let i=0;i<R.length;i++){
+    const dv = Math.abs(x - R[i]); if(dv < vD){ vD = dv; vI = i; }
+    const dh = Math.abs(z - R[i]); if(dh < hD){ hD = dh; hI = i; }
+  }
+  return { vI:vI, vD:vD, hI:hI, hD:hD, RH:RH };
+}
+function softAssistCalc(x, z, yaw, speed, steerMag, dt){
+  const T = SOFT_TUNE, out = { mode:'', w:0, diff:0, targetYaw:null, rate:0, dyaw:0 };
+  if(!(speed > 0.8)) return out;                                   // 정지·후진 중 보정 0
+  const w = clamp((T.assistSteerMax - Math.abs(steerMag)) / T.assistSteerMax, 0, 1);   // |steer| ≥ 0.12 → 0 (유저 우선)
+  if(w <= 0) return out;
+  out.w = w;
+  const maxRad = T.assistMaxDeg * Math.PI / 180;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  let tY = null, mode = '';
+  // 1) 경로 안내 중: 다음 경유지 방향과 각도 차 ≤ 35° 일 때만 아주 약하게 정렬
+  if(nav.floorOn && nav.path && nav.path.length >= 2){
+    const dx = nav.nextX - x, dz = nav.nextZ - z;
+    if(Math.hypot(dx, dz) > 0.8){
+      const ty = Math.atan2(dx, dz);
+      if(Math.abs(U.angDiff(yaw, ty)) <= maxRad){ tY = ty; mode = 'route'; }
+    }
+  }
+  // 2) 직선 도로: 지금 달리는 도로 축(교차로 밖 한 도로 위)과 차 ≤ 35° → 약하게 정렬 · 가장자리 1.2m 안쪽이면 안쪽 10° 편향
+  if(tY == null){
+    const ri = softRoadInfo(x, z), RH = ri.RH;
+    const onV = ri.vD <= RH, onH = ri.hD <= RH;
+    if(onV !== onH){
+      const edgeStart = RH - T.edgeMargin;
+      if(onV){
+        const ay = fz >= 0 ? 0 : Math.PI;                           // 수직(남북) 도로 축
+        const off = x - D.roads[ri.vI];
+        let ty = ay, m = 'road';
+        if(Math.abs(off) > edgeStart){
+          const lat = off * (-Math.cos(ay));                        // 도로 오른쪽이 +
+          const inAng = clamp((Math.abs(off) - edgeStart) / T.edgeMargin, 0, 1) * T.edgeAngle;
+          ty = ay + Math.sign(lat) * inAng; m = 'road+edge';
+        }
+        if(Math.abs(U.angDiff(yaw, ty)) <= maxRad){ tY = ty; mode = m; }
+      } else {
+        const ay = fx >= 0 ? Math.PI/2 : -Math.PI/2;                // 수평(동서) 도로 축
+        const off = z - D.roads[ri.hI];
+        let ty = ay, m = 'road';
+        if(Math.abs(off) > edgeStart){
+          const lat = off * Math.sin(ay);
+          const inAng = clamp((Math.abs(off) - edgeStart) / T.edgeMargin, 0, 1) * T.edgeAngle;
+          ty = ay + Math.sign(lat) * inAng; m = 'road+edge';
+        }
+        if(Math.abs(U.angDiff(yaw, ty)) <= maxRad){ tY = ty; mode = m; }
+      }
+    }
+  }
+  if(tY == null) return out;
+  const diff = U.angDiff(yaw, tY);
+  const rate = clamp(diff * T.assistRate, -T.assistMaxRate, T.assistMaxRate) * w;   // rad/s
+  out.mode = mode; out.diff = diff; out.targetYaw = tY; out.rate = rate;
+  out.dyaw = (dt != null) ? rate * Math.max(0, Number(dt) || 0) : 0;
+  return out;
+}
 function updateDrive(dt, t){
   const vid = activeVehId();
   const V = vehById(vid) || D.vehicles[0];
@@ -9581,7 +9661,14 @@ function updateDrive(dt, t){
   const k = input.keys;
   const throttle = clamp(Math.max(ax.y, 0) + (input.accel?1:0) + (k.Space?0:0), 0, 1);
   const braking = input.brake || (k.KeyS && !k.KeyW) || k.Space ? 1 : 0;
-  const steer = clamp(ax.x, -1, 1);
+  const steerRaw = clamp(ax.x, -1, 1);
+  const softOn = !!G.settings.softSteer;                          // v87 — 주행 보정(소프트 핸들링) ON/OFF
+  let steer = softOn ? softSteerCurve(steerRaw) : steerRaw;       // v87 — 곡선 조향(살짝은 미세하게 · 풀 틸트 1.0 유지)
+  if(softOn){
+    const prevSm = Number(G.steerSm) || 0;
+    G.steerSm = U.damp(prevSm, steer, Math.abs(steer) >= Math.abs(prevSm) ? SOFT_TUNE.attack : SOFT_TUNE.release, dt);   // v87 — 밀 때 빠르게 / 놓을 때 부드러운 직진 복귀 댐핑
+    steer = G.steerSm;
+  } else { G.steerSm = steerRaw; }
   const accelRate = V.accel || 9.0, brakeRate = V.brake || 19, turnRate = V.turn || 2.0;
   // v16 — 비 오는 밤 빗길 물리 (최고속도 ×0.90 · 가속 ×0.92 · 제동 ×0.80 · 코너 ×0.88) · 좌표 이동은 그대로
   const wet = !!(W.moodCfg && W.moodCfg.rain === 1);
@@ -9613,6 +9700,11 @@ function updateDrive(dt, t){
   const ratio = clamp(Math.abs(G.speed) / (kind === 'super' ? 40 : kind === 'bike' ? 24 : 14), 0, 1.4);
   const turn = turnRate * clamp(Math.abs(G.speed) / (kind === 'super' ? 8.5 : 5.5), 0, 1) * (wet ? WK.turnMul : 1) * Math.sign(G.speed || 1);
   G.pos.yaw -= steer * turn * dt;
+  if(softOn){
+    const sa = softAssistCalc(G.pos.x, G.pos.z, G.pos.yaw, G.speed, Math.abs(steer), dt);   // v87 — 아주 약한 경로·도로 방향 보정
+    if(sa.dyaw) G.pos.yaw += sa.dyaw;
+    softLast = sa;
+  } else softLast = { mode:'', w:0, diff:0, targetYaw:null, rate:0, dyaw:0 };
   scooterSteerVisual = U.damp(scooterSteerVisual, steer, 8, dt);
 
   const fx = Math.sin(G.pos.yaw), fz = Math.cos(G.pos.yaw);
@@ -10519,6 +10611,13 @@ function setupUI(){
     }
     const mdb = t.closest('[data-mood]'); if(mdb){ setMood(mdb.dataset.mood, true); return; }
     const hlb = t.closest('[data-heal]'); if(hlb){ toggleHealView(); openSettings(); return; }
+    const sst = t.closest('[data-softsteer]'); if(sst){
+      G.settings.softSteer = !(G.settings.softSteer !== false);   // v87 — 주행 보정(소프트 핸들링) ON/OFF 토글
+      saveProfile(); SR.Audio.sfx('tap');
+      toast(G.settings.softSteer !== false ? '🛞 <b>주행 보정 ON</b> · 살짝 미는 조이스틱은 미세하게, 직진 중엔 경로 방향을 약하게 보정해요' : '🛞 <b>주행 보정 OFF</b> · 기존 조향 그대로', 'gold', 2200);
+      if(G.sheetId === 'settings') openSettings();
+      return;
+    }
     const qua = t.closest('[data-quality]'); if(qua){ applyQuality(qua.dataset.quality); SR.Audio.sfx('tap'); toast(qua.dataset.quality === 'saver' ? '🔋 절약 그래픽 · 눈·네온 반사 최소화' : '✨ 높음 그래픽', 'gold', 1700); openSettings(); return; }
     const rst = t.closest('[data-reset]'); if(rst){
       if(rst.dataset.reset === 'arm'){ G._resetArm = true; openSettings(); }
@@ -11019,6 +11118,14 @@ function openSettings(){
     + '</div><div class="sr-hint" style="padding:0 4px 6px">노을 · 블루아워 · 비 오는 밤 분위기를 바꿔요. <b>비 오는 밤</b>에는 거리 물결과 빗소리, 그리고 <b>폭우 배달 할증 +35% · 빗길 감속</b>이 함께 켜져요. 상단 작은 칩으로도 바로 전환할 수 있어요.</div>';
   h += '<div class="set-row"><span class="sr-ic">🧘</span><span class="sr-tx"><b>힐링 뷰 (클린 드라이브)</b><i>정보 카드·아이콘 레일을 숨기고 더 넓고 낮은 영화 같은 화각으로 서울 밤거리를 감상해요</i></span>'
     + '<button class="btn sm ' + (G.healView ? 'gold' : 'ghost') + ' set-toggle" data-heal="toggle" type="button">' + (G.healView ? 'ON' : 'OFF') + '</button></div>';
+  // 🛞 v87 주행 보정 (소프트 핸들링) — 기본 ON · localStorage sr3d.softSteer 영속
+  {
+    const softOn = st.softSteer !== false;
+    h += '<div class="set-sec">🛞 주행 보정 · 소프트 핸들링</div>'
+      + '<div class="set-row"><span class="sr-ic">🛞</span><span class="sr-tx"><b>주행 보정 (소프트 핸들링)</b><i>살짝 민 조이스틱은 미세하게 꺾이고 · 직진 중엔 경로·도로 방향을 아주 약하게 보정해요. 큰 조향·유턴은 그대로!</i></span>'
+      + '<button class="btn sm ' + (softOn ? 'gold' : 'ghost') + ' set-toggle" data-softsteer="toggle" type="button" aria-pressed="' + (softOn ? 'true' : 'false') + '">' + (softOn ? 'ON' : 'OFF') + '</button></div>'
+      + '<div class="sr-hint" style="padding:0 4px 6px">ON: 조이스틱 30% → 회전력 약 47%(부드럽게)·100% → 기존 최대 회전력 그대로 · 경로 안내 중 다음 경로와 35° 이내일 때만 초당 최대 0.30rad 보정 · OFF: 기존 조향 그대로</div>';
+  }
   // 📮 v15 오늘의 힐링 엽서 (구역별 힐링 스팟 4곳 — 멈춰 설 때 한 줄 기록)
   {
     const hps = D.healSpots || [];
@@ -11369,14 +11476,14 @@ function updatePhoneNavi(dt){
 initPhoneNavi();
 
 /* ============ 메인 루프 ============ */
-let nowT = 0, lastT = 0, hudAcc = 0, radarAcc = 0;
+let nowT = 0, lastT = 0, hudAcc = 0, radarAcc = 0, simT = 0;   // v87 — simT: 게임 시뮬레이션 시간(dt 상한 0.08 적용 누적 · QA 실측용)
 let titleA = 0.55;
 
 function frame(ms){
   requestAnimationFrame(frame);
   const t = ms / 1000;
   let dt = Math.min(0.08, Math.max(0.001, t - lastT));
-  lastT = t; nowT = t;
+  lastT = t; nowT = t; simT += dt;
 
   // 🎵 BGM: 도시 주행 = 로파이 시티팝 / 오락실 미니게임 = 칩튠 (타이틀은 끔)
   // v43 — SR.Avatar3D 리깅 아바타 AnimationMixer 단일 틱 (보이는 인스턴스만 · dt 0.05 상한)
@@ -11595,6 +11702,10 @@ function boot(){
     navTune:{max:NAV_MAX, lineMax:NAV_LINE_MAX, flow:NAV_FLOW_SPEED, spacing:NAV_SPACING, arriveR:NAV_ARRIVE_R},
     // v86 — QA 훅: 신호등 남은 시간 칩(전방 신호 교차로 탐색 · 남은 시간 · 칩 상태)
     sigAheadInfo:sigAheadInfo, sigRemain:(ix,iz,axis,t)=>W.sigRemain(ix,iz,axis,t), sigChipRange:SIG_CHIP_RANGE, updateSigChip:updateSigChip,
+    // v87 — QA 훅: 소프트 핸들링(조향 곡선·중앙 복귀 감쇠·약한 방향 보정)
+    softSteerCurve:softSteerCurve, softAssist:softAssistCalc, softRoadInfo:softRoadInfo, softTune:SOFT_TUNE,
+    softState:()=>({ on:!!G.settings.softSteer, steerSm:+(Number(G.steerSm)||0).toFixed(4), t:+nowT.toFixed(4), simT:+simT.toFixed(4),
+      mode:softLast.mode, w:+softLast.w.toFixed(3), diff:+(softLast.diff||0).toFixed(4), targetYaw:softLast.targetYaw, rate:+(softLast.rate||0).toFixed(4), dyaw:+(softLast.dyaw||0).toFixed(5) }),
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
