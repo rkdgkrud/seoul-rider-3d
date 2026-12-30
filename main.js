@@ -1107,8 +1107,10 @@ function wrSheetHtml(){
     +   (()=>{ const sn = safeStreakNow(), sb = safeBestNow(); const sa = '안전운전 ' + sn + '연속 · 최고 ' + sb + '연속' + (safeStreakNext(sn) ? ' · ' + safeStreakNextText(sn) : '');
             const bt = sb > 0 ? safeBestTargetText(sb) : '';   // 🏆 v91 — 최고 M연속 배지에 다음 보너스 목표(남은 건수) 툴팁/aria 보강
             const btg = bt ? safeBestNextTarget(sb) : null;
-            const ba = '안전운전 최고 기록 ' + sb + '연속' + (bt ? ' · ' + bt : '');
-            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span><span class="wr-safe-best" data-wr-safe-best="' + sb + '"' + (btg ? ' data-wr-safe-target="' + btg.at + '" data-wr-safe-left="' + btg.left + '"' : '') + ' role="status" aria-label="' + wrEsc(ba) + '"' + (bt ? ' title="' + wrEsc('최고 ' + sb + '연속 · ' + bt) + '"' : '') + '><span aria-hidden="true">🏆</span> 최고 <b data-wr-safe-best-count="1">' + sb + '</b>연속</span></div>'; })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑) · 🏆 v90 최고 기록 · v91 다음 목표 툴팁
+            const recPop = safeRecordPopNow() > 0 && safeRecordPopNow() === sb;   // 🏆 v92 — 신기록 직후 1회성 축하 연출
+            const recHint = recPop ? ' · 🎉 신기록!' : '';
+            const ba = '안전운전 최고 기록 ' + sb + '연속' + recHint + (bt ? ' · ' + bt : '');
+            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span><span class="wr-safe-best' + (recPop ? ' is-record' : '') + '" data-wr-safe-best="' + sb + '"' + (recPop ? ' data-wr-record="1"' : '') + (btg ? ' data-wr-safe-target="' + btg.at + '" data-wr-safe-left="' + btg.left + '"' : '') + ' role="status" aria-label="' + wrEsc(ba) + '"' + (bt || recPop ? ' title="' + wrEsc('최고 ' + sb + '연속' + recHint + (bt ? ' · ' + bt : '')) + '"' : '') + '><span aria-hidden="true">🏆</span> 최고 <b data-wr-safe-best-count="1">' + sb + '</b>연속</span></div>'; })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑) · 🏆 v90 최고 기록 · v91 다음 목표 툴팁 · v92 신기록 축하 연출
     +   '<div class="wr-rewards" role="list" aria-label="주간 보상: 1위 50 다이아, 2위 30 다이아, 3위 10 다이아">'
     +     '<span class="wr-rw gold" role="listitem"><i>🥇</i>1위 <b>50💎</b></span>'
     +     '<span class="wr-rw silver" role="listitem"><i>🥈</i>2위 <b>30💎</b></span>'
@@ -1180,6 +1182,7 @@ function openWeeklyRank(){
   if(!G.started || G.fading) return false;
   wrEnsureWeek();
   openSheet('🏆 주간 배달 랭킹', wrSheetHtml(), 'weeklyRank');
+  if(safeRecordPopNow() > 0) setTimeout(()=>{ safeRecordPopDone = true; }, 1300);   // 🏆 v92 — 신기록 축하 연출은 첫 렌더 1회만
   return true;
 }
 SR.WeekRank = {
@@ -1444,6 +1447,9 @@ function toastDismiss(el){
   el.classList.add('capped');   // .toast.capped — 레이아웃에서 즉시 접히며 opacity 페이드 아웃 → 380ms 뒤 DOM 제거
   setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); }, 380);
 }
+/* 🏆 v92 — 보호 토스트(data-toast-keep="1" · 신기록 등) 우선 보호: 캡·채팅 FAB 정리 때 일반 토스트를 먼저 접고 보호 토스트는 마지막까지 유지 */
+function toastIsKeep(el){ return !!(el && el.getAttribute && el.getAttribute('data-toast-keep') === '1'); }
+function toastCapVictim(arr){ for(let i=0;i<arr.length;i++){ if(!toastIsKeep(arr[i])) return arr[i]; } return arr[0]; }   // 전부 보호 토스트면 가장 오래된 것부터(안전장치)
 function toastCap(box){
   /* v62 — 우측 3버튼(#hudActions) 하단 + 11px 밴드 유지: 동시접속 배지(#mpBadge) 등으로 버튼이 내려오면 토스트 밴드도 같이 내린다 */
   const ha = document.getElementById('hudActions');
@@ -1455,26 +1461,28 @@ function toastCap(box){
     }
   }
   const live = ()=> Array.from(box.children).filter(c=> c.classList && c.classList.contains('toast') && !c.classList.contains('capped'));
-  while(live().length > TOAST_MAX) toastDismiss(live()[0]);
+  while(live().length > TOAST_MAX) toastDismiss(toastCapVictim(live()));   // 🏆 v92 — 일반 토스트 우선 · 보호 토스트 마지막 유지
   const fab = document.getElementById('chatFab');
   if(!fab) return;
   const fr = fab.getBoundingClientRect();
   if(!(fr.width > 4 && fr.height > 4)) return;      // 숨김(display:none) 상태면 무시
   const limit = fr.top - 6;                         // 채팅 FAB 상단 - 6px 안전 간격
+  const boxTop = box.getBoundingClientRect().top;   // 🏆 v92 — toastIn transform(translateY/scale)에 흔들리지 않는 레이아웃 기준 하단
   let arr = live();
   while(arr.length > 1){
     const last = arr[arr.length - 1];
-    if(last.getBoundingClientRect().bottom <= limit) break;
-    toastDismiss(arr[0]);                          // 가장 오래된 토스트부터 정리
+    if(boxTop + last.offsetTop + last.offsetHeight <= limit) break;
+    toastDismiss(toastCapVictim(arr));             // 🏆 v92 — 일반 토스트 우선 정리 · 전부 보호 토스트일 때만 가장 오래된 것부터
     arr = live();
   }
 }
-function toast(msg, kind, ms){
+function toast(msg, kind, ms, opts){
   const box = $('toasts'); if(!box) return;
   const el = document.createElement('div');
   el.className = 'toast' + (kind ? ' '+kind : '');
   el.innerHTML = msg;
   el.setAttribute('data-toast', '1'); el.setAttribute('role', 'status');
+  if(opts && opts.keep) el.setAttribute('data-toast-keep', '1');   // 🏆 v92 — 보호 토스트(TOAST_MAX 캡·채팅 FAB 정리에서 우선 유지)
   el.setAttribute('tabindex', '0');               // ♿ v71 토스트 포커스 가능 — Enter/Space/Escape 로 닫기
   /* ⏳ v70 토스트 개별 탭 닫기 — 토스트 본문을 탭하면 즉시 DOM 제거 (#toasts 밴드는 pointer-events:none 유지 · .toast 본문에만 auto) */
   let gone = false;
@@ -1511,6 +1519,7 @@ function closeSheet(){
   try { closeJrHistSheet(); } catch(e){}   // ⏳ v71 바텀시트가 닫히면 전체 상환 내역 시트도 함께 닫힘
   if(document.body.classList.contains('dt-gemshop')) document.body.classList.remove('dt-gemshop');   // v61 — 소개팅 위에 띄운 메인 다이아 상점 레이어 해제
   if(G.sheetId === 'event') G.event = null;   // 🎭 v19 선택하지 않고 닫은 이벤트는 버린다
+  safeRecordPopN = 0; safeRecordPopDone = false;   // 🏆 v92 — 시트를 닫으면 신기록 축하 연출 상태 정리
   G.sheetId = null;
   G.savingsArm = false;                        // 🏦 v23 적금 중도해지 2단계 확인 리셋
   G.resaleArm = null;                          // 🔁 v27 중고차 매각 2단계 확인 리셋
@@ -9306,6 +9315,9 @@ function acceptCall(){
 const SAFE_TIER = { tipAt:3, tipCash:15000, modelAt:5, modelCash:30000, modelGems:2, masterAt:10, masterCash:60000, masterGems:5 };
 function safeStreakNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeStreak) || 0)); }
 function safeBestNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeBest) || 0)); }   // 🏆 v90 최고 연속 기록(위반 초기화에도 유지)
+/* 🏆 v92 — 신기록 직후 주간 랭킹 시트 '최고 M연속' 배지 1회성 축하 연출 플래그(메모리 전용 · 새 localStorage 키 0) */
+let safeRecordPopN = 0, safeRecordPopDone = false;
+function safeRecordPopNow(){ return (safeRecordPopN > 0 && !safeRecordPopDone) ? safeRecordPopN : 0; }
 function safeStreakBonus(n){
   n = Math.floor(Number(n) || 0);
   if(n <= 0) return null;
@@ -9346,6 +9358,8 @@ function completeDelivery(){
   const safeN = safeStreakNow();
   if(safeN > safeBestNow()) G.stats.safeBest = safeN;   // 🏆 v90 안전운전 최고 기록 갱신(신호위반 초기화에도 유지)
   const safeNewRecord = safeN > safeBestPrev;   // 🏆 v91 — 이전 최고 기록 경신 여부
+  safeRecordPopN = safeNewRecord ? safeN : 0;   // 🏆 v92 — 신기록 직후 1회성 랭킹 축하 연출 플래그(다음 일반 배달 시 해제)
+  safeRecordPopDone = false;
   const safeBonus = sigOk ? safeStreakBonus(safeN) : null;
   const safeCash = safeBonus ? safeBonus.cash : 0;
   const safeGems = safeBonus ? safeBonus.gems : 0;
@@ -9402,7 +9416,7 @@ function completeDelivery(){
   SR.Audio.sfx('complete'); SR.Audio.sfx('cash');
   toast('🧾 배달 완료! <b>' + U.won(netPay) + '</b> 입금' + (withhold > 0 ? ' · 원천징수 3.3% −' + U.won(withhold) : '') + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : '') + (sigOk ? ' · 🛡️ ' + safeN + '연속' : ' · 🛡️ 연속 초기화'), 'gold');
   if(safeBonus) toast('🛡️ ' + safeBonus.title + '! <b>' + safeN + '연속</b> 보너스 <b>+' + U.won(safeCash) + '</b>' + (safeGems ? ' · 💎 +' + safeGems : ''), 'gold', 3200);   // 🛡️ v89 연속 달성 보너스 안내
-  if(safeNewRecord && safeBestPrev >= 3) toast('🏆 안전운전 신기록! <b>' + safeN + '연속</b> 달성', 'gold', 2800);   // 🏆 v91 — 이전 최고 3연속 이상을 경신했을 때만 1줄 신기록 안내
+  if(safeNewRecord && safeBestPrev >= 3) toast('🏆 안전운전 신기록! <b>' + safeN + '연속</b> 달성', 'gold', 2800, {keep:true});   // 🏆 v91 — 이전 최고 3연속 이상을 경신했을 때만 1줄 신기록 안내 · v92 보호 토스트
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
 }
 function updateDelivery(dt, t){
@@ -11790,6 +11804,7 @@ function boot(){
     // 🛡️ v89 — QA 훅: 안전운전 연속 보너스(무위반 연속 배달 · 3/5/10연속 단계 · 신호위반 초기화)
     safeStreakNow:safeStreakNow, safeBestNow:safeBestNow, safeStreakBonus:safeStreakBonus, safeStreakNext:safeStreakNext, safeStreakNextText:safeStreakNextText, safeTier:SAFE_TIER,
     safeBestNextTarget:safeBestNextTarget, safeBestTargetText:safeBestTargetText,   // 🏆 v91 — 최고 기록 다음 보너스 목표 훅
+    safeRecordPopNow:safeRecordPopNow, safeRecordPopReset:()=>{ safeRecordPopN = 0; safeRecordPopDone = false; },   // 🏆 v92 — 신기록 축하 연출 상태 훅(메모리 전용)
     // v87 — QA 훅: 소프트 핸들링(조향 곡선·중앙 복귀 감쇠·약한 방향 보정)
     softSteerCurve:softSteerCurve, softAssist:softAssistCalc, softRoadInfo:softRoadInfo, softTune:SOFT_TUNE,
     softState:()=>({ on:!!G.settings.softSteer, steerSm:+(Number(G.steerSm)||0).toFixed(4), t:+nowT.toFixed(4), simT:+simT.toFixed(4),
