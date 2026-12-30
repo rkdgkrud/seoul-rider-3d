@@ -3951,7 +3951,13 @@ function scCharMeshes(ent){
 function scApplyAvatar(ent, id){
   if(!ent || !ent.root) return;
   const url = avFileUrl(id);
-  if(ent.avatarSprite && ent.avId === id) return;
+  const it = avShopItem(id); const g = it && it.g === 'm' ? 'm' : 'f';
+  /* v86 — 3D 의상 GLB 스왑 대상(avOutfitOf + OUTFIT_GENDER 성별 일치 가드)을 먼저 계산
+     · 진입 전 호출처럼 ent.avId 가 이미 새 id 로 바뀐 뒤 불려도 의상 상태가 어긋나 있으면 건너뛰지 않고 재적용 */
+  const oidTry = avOutfitOf(it ? it.id : '');
+  const ogT = (window.SR && SR.Avatar3D && SR.Avatar3D.OUTFIT_GENDER) || {};
+  const outfitId = (oidTry && (!ogT[oidTry] || ogT[oidTry] === g)) ? oidTry : '';
+  if(ent.avatarSprite && ent.avId === id && (!ent.avatar3d || (ent.avatar3d.outfit || '') === outfitId)) return;
   if(ent.avatarSprite){
     try{ ent.root.remove(ent.avatarSprite); const m = ent.avatarSprite.material; if(m) m.dispose(); }catch(e){}
     ent.avatarSprite = null;
@@ -3959,16 +3965,17 @@ function scApplyAvatar(ent, id){
   const meshes = scCharMeshes(ent);
   if(!url){ meshes.forEach(c=>{ c.visible = true; }); ent.avId = id || ''; return; }
   meshes.forEach(c=>{ c.visible = false; });
-  const it = avShopItem(id); const g = it && it.g === 'm' ? 'm' : 'f';
   const dm = avSpriteDims(g, SC_AV_H);
   const mat = new THREE.SpriteMaterial({ transparent:true, depthWrite:false, fog:false, toneMapped:false, opacity:0 });
   const sp = new THREE.Sprite(mat); sp.scale.set(dm.w, dm.h, 1); sp.position.set(0, dm.cy, -0.12); sp.renderOrder = 3;
   ent.root.add(sp); ent.avatarSprite = sp; ent.avId = id; ent.avSpriteY = dm.cy;
   avGetTex(url, (tx)=>{ if(ent.avatarSprite !== sp) return; mat.map = tx; mat.opacity = 1; mat.needsUpdate = true; });
   /* v41 — 1:1 테이블도 진짜 3D GLB 아바타(서로 마주 보도록 root 회전 그대로) · v43 Sitting 클립 + 의자 높이 Y
-     v64 — 내 캐릭터(SC.me)가 3D 의상 GLB를 입고 있으면 그 리깅 GLB 로 교체 */
+     v64 — 내 캐릭터(SC.me)가 3D 의상 GLB를 입고 있으면 그 리깅 GLB 로 교체
+     v86 — 1:1 카페 테이블 상대(원격) 참여자도 avatarId 가 3D 의상 GLB 3벌(female_outfit_black · female_outfit_red_dress · male_outfit_navy_suit)이면
+           기본 여/남 리깅 GLB 대신 그 의상 GLB 로 교체 — v84 와인바 라운지(lbApplyAvatar)와 동일 패턴: avOutfitOf + OUTFIT_GENDER 성별 일치 가드 ·
+           지연 로드(setOutfit) · 실패 시 기본 성별 모델 폴백 · 안전 dispose 재사용 */
   if(window.SR && SR.Avatar3D){
-    const outfitId = (ent === SC.me) ? avOutfitOf(id) : '';
     if(!ent.avatar3d){
       ent.avatar3d = SR.Avatar3D.make(ent.root, { g:g, h:SC_AV3_H, x:0, y:SC_AV3_SIT_Y, z:0, sprite:sp, outfitId:outfitId });
       ent.avatar3d.isTable = true;
@@ -5777,6 +5784,8 @@ SR.Dating = {
     scAvatar: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; const sp = ent && ent.avatarSprite; const mp = sp && sp.material && sp.material.map; return { hasSprite:!!sp, avId: ent ? ent.avId : '', scale: sp ? [sp.scale.x, sp.scale.y] : null, hasMap:!!mp, tex: (mp && mp.image) ? [mp.image.width, mp.image.height] : null, opacity: sp ? sp.material.opacity : 0 }; },
     scAvatar3d: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return ent ? SR.Dating.debug.av3dump(ent.avatar3d) : null; },
     scBone: (which)=>{ const ent = which === 'opp' ? SC.opp : SC.me; return (ent && window.SR && SR.Avatar3D) ? SR.Avatar3D.boneInfo(ent.avatar3d) : null; },
+    /* v86 QA 훅 — 1:1 카페 테이블 상대 프로필의 avatarId 를 바꾸고 applyOppLook 재적용(의상 GLB 스왑 실측용) */
+    scSetOpp: (avId)=>{ if(!sess || !sess.oppUid || !sess.profiles[sess.oppUid]) return null; const pr = Object.assign({}, sess.profiles[sess.oppUid], { avatarId: avId || '' }); sess.profiles[sess.oppUid] = pr; applyOppLook(pr); return { avId: SC.opp.avId, g: (pr.gender === 'f' ? 'f' : 'm') }; },
     avReset: ()=>{ try{ delete localStorage['sr3d.avatar']; }catch(e){} Object.assign(AV, avNorm(null)); saveAV(); },
     avGrant: (n)=>{ const v = wSet(n, 'debug_avGrant'); if(st.screen === 'wardrobe') updateWardrobeDom(); return v; },
     reloadP: ()=>{ loadP(); st.profile = P.profile; },

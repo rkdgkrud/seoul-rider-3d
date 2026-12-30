@@ -1069,6 +1069,27 @@ W.signalAtPos = function(x, z, axis, t){
   if(!si) return null;
   return {ix:ix, iz:iz, key:ix+','+iz, state:si.state, redAge:si.redAge};
 };
+/* v86 — 🚦 신호등 남은 시간: 현재 표시(초록/노랑/빨강)가 끝나고 다음 표시로 바뀌기까지 남은 시간(초)
+   · NS 초록→노랑까지 SIG_T.green−p / 노랑→빨강까지 SIG_NS_RED−p / 빨강→초록까지 cycle−p
+   · EW 초록→노랑까지 SIG_EW_Y−p / 노랑→빨강까지 SIG_EW_R−p / 빨강→초록까지(p<EW_G) EW_G−p 아니면 cycle−p+EW_G
+   · sec = 표시용 정수 초(1 이상 · 남은 시간이 0에 가까우면 1) · total = 현재 표시의 전체 길이(진행 바 비율용) */
+W.sigRemain = function(ix, iz, axis, t){
+  const si = W.signalInfo(ix, iz, axis, t);
+  if(!si) return null;
+  const p = si.phase;
+  let remain, total;
+  if(axis === 'NS'){
+    if(si.state === 'green'){ remain = SIG_T.green - p; total = SIG_T.green; }
+    else if(si.state === 'yellow'){ remain = SIG_NS_RED - p; total = SIG_T.yellow; }
+    else { remain = SIG_CYC - p; total = SIG_CYC - SIG_NS_RED; }
+  } else {
+    if(si.state === 'green'){ remain = SIG_EW_Y - p; total = SIG_T.green; }
+    else if(si.state === 'yellow'){ remain = SIG_EW_R - p; total = SIG_T.yellow; }
+    else { remain = (p < SIG_EW_G) ? (SIG_EW_G - p) : (SIG_CYC - p + SIG_EW_G); total = SIG_CYC - SIG_T.green - SIG_T.yellow; }
+  }
+  remain = Math.max(0, remain);
+  return { state:si.state, redAge:si.redAge, phase:p, remain:remain, total:total, sec:Math.max(1, Math.ceil(remain - 1e-6)) };
+};
 function buildSignals(){
   // v82 — 신호 운영 교차로(체커보드 25곳)만 신호등 생성 · InstancedMesh(공용 지오메트리·머티리얼)로 저비용 렌더
   const poleMat = SR.mat(0x20242f);
