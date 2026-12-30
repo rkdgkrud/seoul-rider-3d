@@ -821,6 +821,332 @@ const GEMS_API = {
 };
 SR.gems = GEMS_API;
 
+/* ============ 🏆 v83 주간 배달 랭킹 (KST ISO 주 · 실제 접속 라이더 기준 · 1·2·3위 다이아 50·30·10) ============
+   · 저장: localStorage sr3d.weeklyRank — {v, weekKey, weeklyDeliveries, weeklyUpdatedAt, board[], lastWeekResult, claimedWeeks{}}
+   · weekKey = ISO 주(KST 월요일 00:00 ~ 일요일 23:59 · 예 2026-W53). 주가 바뀌면 지난주 보드를 스냅샷해 lastWeekResult 로 확정하고 이번 주 카운터 0 으로 롤오버.
+   · 랭킹 참가자 = 나(이번 주 weeklyDeliveries) + multiplayer.js 로 실제 동기화된 접속 라이더(board · rank_sync / pos / presence). 가짜 봇·더미 0.
+   · 정렬: count 내림차순 → 동점 시 updatedAt 오름차순(먼저 그 건수에 도달=선달성) → 닉네임 사전순 → id.
+   · 보상: 지난주 1위 50💎 · 2위 30💎 · 3위 10💎 — 지난주에 실제 배달 1건 이상 기록한 참가자만 순위 포함.
+     수령 1회만(SR.gems.add → 단일 다이아 지갑 · claimedWeeks[weekKey]=true 로 중복 차단). */
+const WR_KEY = 'weeklyRank';
+const WR_REWARDS = [50, 30, 10];
+const WR_TZ_MS = 9 * 3600 * 1000;   // KST
+let WR_STATE = null;
+let WR_REFRESH_RAF = 0;
+function wrPad2(n){ return (n < 10 ? '0' : '') + n; }
+/* ISO 주 번호 — KST 기준. ms 는 epoch(ms). 예: 2026-12-30 KST → '2026-W53' */
+function wrIsoWeek(ms){
+  const t = (ms == null ? Date.now() : Number(ms));
+  const d = new Date(t + WR_TZ_MS);
+  const thu = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dow = (thu.getUTCDay() + 6) % 7;                 // Mon=0 … Sun=6
+  thu.setUTCDate(thu.getUTCDate() - dow + 3);              // 이 주의 목요일
+  const yr = thu.getUTCFullYear();
+  const jan4 = new Date(Date.UTC(yr, 0, 4));
+  const jan4Dow = (jan4.getUTCDay() + 6) % 7;
+  const w1 = Date.UTC(yr, 0, 4 - jan4Dow);                 // 1주차 월요일
+  const wk = Math.round((thu.getTime() - w1) / (7 * 86400000)) + 1;
+  return yr + '-W' + wrPad2(wk);
+}
+/* KST ISO 주 범위(월요일 00:00 ~ 일요일 23:59:59.999) + 표시 라벨 */
+function wrWeekRangeByKey(key){
+  const m = /^(\d{4})-W(\d{2})$/.exec(String(key || '')); if(!m) return null;
+  const yr = Number(m[1]), wk = Number(m[2]);
+  const jan4 = new Date(Date.UTC(yr, 0, 4));
+  const jan4Dow = (jan4.getUTCDay() + 6) % 7;
+  const monUtc = Date.UTC(yr, 0, 4 - jan4Dow) + (wk - 1) * 7 * 86400000;
+  const sunUtc = monUtc + 6 * 86400000;
+  const mon = new Date(monUtc), sun = new Date(sunUtc);
+  const mm = mon.getUTCMonth() + 1, md = mon.getUTCDate(), sm = sun.getUTCMonth() + 1, sd = sun.getUTCDate();
+  return {key:key, startMs:(monUtc - WR_TZ_MS), endMs:(sunUtc + 86400000 - 1 - WR_TZ_MS),
+    label:mm + '월 ' + md + '일(월) ~ ' + sm + '월 ' + sd + '일(일)', compact:mm + '/' + md + '~' + sm + '/' + sd,
+    start:mon.getUTCFullYear() + '-' + wrPad2(mm) + '-' + wrPad2(md), end:sun.getUTCFullYear() + '-' + wrPad2(sm) + '-' + wrPad2(sd)};
+}
+function wrWeekInfo(ms){
+  const t = (ms == null ? Date.now() : Number(ms));
+  return wrWeekRangeByKey(wrIsoWeek(t));
+}
+function wrMyId(){
+  try{ if(window.SR && SR.MP && SR.MP.uid){ const u = SR.MP.uid(); if(typeof u === 'string' && u.length >= 4) return u; } }catch(e){}
+  try{ const v = S.get('chat.uid', ''); if(typeof v === 'string' && v.length >= 4) return v; }catch(e){}
+  return 'rider-local';
+}
+function wrMyNick(){
+  try{ if(window.SR && SR.MP && SR.MP.nick){ const n = SR.MP.nick(); if(typeof n === 'string' && n.length >= 1) return n; } }catch(e){}
+  try{ const v = S.get('chat.nick', ''); if(typeof v === 'string' && v.length >= 1) return v; }catch(e){}
+  return '서울라이더';
+}
+function wrMyGender(){ return (G.gender === 'female') ? 'f' : 'm'; }
+function wrDefaults(){ return {v:1, weekKey:'', weeklyDeliveries:0, weeklyUpdatedAt:0, board:[], lastWeekResult:null, claimedWeeks:{}}; }
+function wrNormalize(w){
+  const d = wrDefaults();
+  if(!w || typeof w !== 'object') return d;
+  d.weekKey = (typeof w.weekKey === 'string' && /^\d{4}-W\d{2}$/.test(w.weekKey)) ? w.weekKey : '';
+  d.weeklyDeliveries = Math.max(0, Math.min(99999, Math.floor(Number(w.weeklyDeliveries) || 0)));
+  d.weeklyUpdatedAt = Math.max(0, Math.round(Number(w.weeklyUpdatedAt) || 0));
+  d.board = [];
+  if(Array.isArray(w.board)) for(const r of w.board){
+    if(!r || typeof r !== 'object') continue;
+    const id = String(r.id || ''); if(!id) continue;
+    d.board.push({id:id, nick:String(r.nick == null ? '라이더' : r.nick).slice(0, 12), gender:(r.gender === 'f' ? 'f' : 'm'),
+      weekKey:(typeof r.weekKey === 'string' ? r.weekKey : ''), count:Math.max(0, Math.min(99999, Math.floor(Number(r.count) || 0))),
+      updatedAt:Math.max(0, Math.round(Number(r.updatedAt) || 0))});
+  }
+  d.lastWeekResult = null;
+  if(w.lastWeekResult && typeof w.lastWeekResult === 'object' && typeof w.lastWeekResult.weekKey === 'string'){
+    const L = w.lastWeekResult, rows = [];
+    if(Array.isArray(L.rows)) for(const r of L.rows){
+      if(!r || !r.id) continue;
+      rows.push({id:String(r.id), nick:String(r.nick == null ? '라이더' : r.nick).slice(0, 12), gender:(r.gender === 'f' ? 'f' : 'm'),
+        count:Math.max(0, Math.floor(Number(r.count) || 0)), rank:Math.max(1, Math.floor(Number(r.rank) || 0))});
+    }
+    d.lastWeekResult = {weekKey:L.weekKey, start:(typeof L.start === 'string' ? L.start : ''), end:(typeof L.end === 'string' ? L.end : ''),
+      label:(typeof L.label === 'string' ? L.label : ''), compact:(typeof L.compact === 'string' ? L.compact : ''), rows:rows,
+      total:Math.max(0, Math.floor(Number(L.total) || rows.length)), meId:(typeof L.meId === 'string' ? L.meId : ''),
+      meRank:Math.max(0, Math.floor(Number(L.meRank) || 0)), meCount:Math.max(0, Math.floor(Number(L.meCount) || 0)),
+      reward:Math.max(0, Math.floor(Number(L.reward) || 0)), claimed:!!L.claimed, claimedAt:Math.max(0, Math.round(Number(L.claimedAt) || 0)),
+      at:Math.max(0, Math.round(Number(L.at) || 0))};
+  }
+  d.claimedWeeks = {};
+  if(w.claimedWeeks && typeof w.claimedWeeks === 'object') for(const k in w.claimedWeeks) if(w.claimedWeeks[k]) d.claimedWeeks[k] = true;
+  return d;
+}
+function wrState(){
+  if(!WR_STATE){ let raw = null; try{ raw = S.get(WR_KEY, null); }catch(e){} WR_STATE = wrNormalize(raw); }
+  return WR_STATE;
+}
+function wrSave(){ try{ S.set(WR_KEY, WR_STATE); }catch(e){} }
+function wrEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+/* 정렬: 배달 건수 내림차순 → 동점 시 updatedAt 오름차순(먼저 달성=선달성) → 닉네임 사전순 → id */
+function wrSortCmp(a, b){
+  const ca = Number(a.count) || 0, cb = Number(b.count) || 0;
+  if(cb !== ca) return cb - ca;
+  const ta = Number(a.updatedAt) || 0, tb = Number(b.updatedAt) || 0;
+  if(ta !== tb) return ta - tb;
+  const na = String(a.nick || ''), nb = String(b.nick || '');
+  if(na !== nb) return na < nb ? -1 : 1;
+  const ia = String(a.id || ''), ib = String(b.id || '');
+  return ia < ib ? -1 : (ia > ib ? 1 : 0);
+}
+function wrBoardSig(st){
+  let s = ''; for(const r of (st.board || [])) s += r.id + ':' + r.count + ':' + r.updatedAt + ':' + r.nick + ':' + r.gender + '|';
+  return s;
+}
+/* v83 — 참여 라이더(실제 접속·동기화) 목록에서 나 + 기록된 라이더만 순위로 병합 */
+function wrRows(){
+  const st = wrState(); const meId = wrMyId(); const rows = [];
+  rows.push({id:meId, nick:wrMyNick(), gender:wrMyGender(), count:Math.max(0, Math.floor(st.weeklyDeliveries || 0)),
+    updatedAt:Number(st.weeklyUpdatedAt) || 0, me:true});
+  for(const r of (st.board || [])){
+    if(!r || !r.id || r.id === meId) continue;
+    if(r.weekKey && r.weekKey !== st.weekKey) continue;
+    if((Number(r.count) || 0) <= 0) continue;
+    rows.push({id:r.id, nick:r.nick || '라이더', gender:(r.gender === 'f' ? 'f' : 'm'), count:Math.floor(r.count),
+      updatedAt:Number(r.updatedAt) || 0, me:false});
+  }
+  rows.sort(wrSortCmp);
+  for(let i = 0; i < rows.length; i++) rows[i].rank = i + 1;
+  return rows;
+}
+function wrPrevSnapshot(st, prevKey){
+  const meId = wrMyId(); const rows = [];
+  const myCount = Math.max(0, Math.floor(st.weeklyDeliveries || 0));
+  if(myCount > 0) rows.push({id:meId, nick:wrMyNick(), gender:wrMyGender(), count:myCount, updatedAt:Number(st.weeklyUpdatedAt) || 0});
+  for(const r of (st.board || [])){
+    if(!r || !r.id || r.id === meId) continue;
+    if(r.weekKey && r.weekKey !== prevKey) continue;
+    const c = Math.max(0, Math.floor(Number(r.count) || 0));
+    if(c > 0) rows.push({id:r.id, nick:r.nick || '라이더', gender:(r.gender === 'f' ? 'f' : 'm'), count:c, updatedAt:Number(r.updatedAt) || 0});
+  }
+  rows.sort(wrSortCmp);
+  for(let i = 0; i < rows.length; i++) rows[i].rank = i + 1;
+  const mi = rows.findIndex(r => r.id === meId);
+  const meRank = mi >= 0 ? (mi + 1) : 0;
+  const reward = (meRank >= 1 && meRank <= 3) ? WR_REWARDS[meRank - 1] : 0;
+  const rg = wrWeekRangeByKey(prevKey);
+  return {weekKey:prevKey, start:rg ? rg.start : '', end:rg ? rg.end : '', label:rg ? rg.label : '', compact:rg ? rg.compact : '',
+    rows:rows.map(r=>({id:r.id, nick:r.nick, gender:r.gender, count:r.count, rank:r.rank})), total:rows.length,
+    meId:meId, meRank:meRank, meCount:myCount, reward:reward, claimed:false, claimedAt:0, at:Date.now()};
+}
+/* 주간 롤오버: 저장된 weekKey 와 현재 KST ISO 주가 다르면 지난주 결과를 lastWeekResult 로 확정하고 이번 주 0 으로 초기화 */
+function wrEnsureWeek(nowMs){
+  const st = wrState();
+  const t = (nowMs == null ? Date.now() : Number(nowMs));
+  const wk = wrIsoWeek(t);
+  if(!st.weekKey){
+    st.weekKey = wk; st.weeklyDeliveries = 0; st.weeklyUpdatedAt = 0; st.board = [];
+    wrSave();
+    return false;
+  }
+  if(st.weekKey === wk) return false;
+  st.lastWeekResult = wrPrevSnapshot(st, st.weekKey);
+  st.weekKey = wk; st.weeklyDeliveries = 0; st.weeklyUpdatedAt = 0; st.board = [];
+  wrSave();
+  return true;
+}
+/* v83 — 멀티플레이(rank_sync · pos · presence)에서 받은 실제 라이더 주간 기록 병합 (봇·더미 0) */
+function wrOnPeer(e){
+  if(!e || typeof e !== 'object') return false;
+  const id = String(e.id || ''); if(!id) return false;
+  if(id === wrMyId()) return false;
+  const st = wrState();
+  const wk = wrIsoWeek(Date.now());
+  if(st.weekKey !== wk) wrEnsureWeek();
+  if(typeof e.weekKey !== 'string' || e.weekKey !== st.weekKey) return false;
+  const count = Math.max(0, Math.min(99999, Math.floor(Number(e.count) || 0)));
+  const updatedAt = Math.max(0, Math.round(Number(e.updatedAt) || 0));
+  const nick = String(e.nick == null ? '' : e.nick).replace(/[<>\r\n]/g, '').trim().slice(0, 12) || '라이더';
+  const gender = (e.gender === 'f' || e.gender === 'female') ? 'f' : 'm';
+  const before = wrBoardSig(st);
+  let row = null;
+  for(const r of st.board) if(r.id === id){ row = r; break; }
+  if(!row){
+    if(count <= 0) return false;
+    st.board.push({id:id, nick:nick, gender:gender, weekKey:st.weekKey, count:count, updatedAt:updatedAt || Date.now()});
+  } else {
+    if(count > row.count){ row.count = count; row.updatedAt = updatedAt || Date.now(); }
+    else if(count === row.count && updatedAt > 0 && (!row.updatedAt || updatedAt < row.updatedAt)) row.updatedAt = updatedAt;   // 선달성 시각(더 이른 쪽) 보존
+    row.nick = nick; row.gender = gender;
+    if(row.count <= 0){ st.board = st.board.filter(r => r !== row); }
+  }
+  st.board.sort(wrSortCmp);
+  if(wrBoardSig(st) !== before){ wrSave(); wrRefreshSheetIfOpen(); }
+  return true;
+}
+/* 내가 보낼 주간 기록 {id, nick, gender, weekKey, count, updatedAt} */
+function wrMyEntry(){
+  const st = wrState(); wrEnsureWeek();
+  return {id:wrMyId(), nick:wrMyNick(), gender:wrMyGender(), weekKey:st.weekKey,
+    count:Math.max(0, Math.floor(st.weeklyDeliveries || 0)), updatedAt:Number(st.weeklyUpdatedAt) || 0};
+}
+/* 배달 완료 시 +1 (주가 바뀌었으면 먼저 롤오버) */
+function wrOnDelivery(){
+  const st = wrState(); wrEnsureWeek();
+  st.weeklyDeliveries = Math.min(99999, Math.max(0, Math.floor(st.weeklyDeliveries || 0)) + 1);
+  st.weeklyUpdatedAt = Date.now();
+  wrSave();
+  try{ if(window.SR && SR.MP && SR.MP.sendRankSync) SR.MP.sendRankSync(); }catch(e){}
+  wrRefreshSheetIfOpen();
+  return st.weeklyDeliveries;
+}
+/* 지난주 확정 보상 수령 — 1회만 · SR.gems(단일 다이아 지갑) · claimedWeeks[weekKey]=true 로 중복 차단 */
+function wrClaimLastReward(){
+  wrEnsureWeek();
+  const st = wrState();
+  const L = st.lastWeekResult;
+  if(!L || !L.weekKey) return {ok:false, reason:'no_result'};
+  if(st.claimedWeeks[L.weekKey] || L.claimed) return {ok:false, reason:'already', weekKey:L.weekKey};
+  const rank = Math.max(0, Math.floor(Number(L.meRank) || 0));
+  const reward = (rank >= 1 && rank <= 3) ? WR_REWARDS[rank - 1] : 0;
+  if(reward <= 0) return {ok:false, reason:'not_top3', rank:rank, weekKey:L.weekKey};
+  st.claimedWeeks[L.weekKey] = true;
+  L.claimed = true; L.claimedAt = Date.now();
+  wrSave();
+  const bal = GEMS_API.add(reward, 'weekly_rank:' + L.weekKey);
+  try{ SR.Audio.sfx('coin'); }catch(e){}
+  toast('🏆 지난주 ' + rank + '위 보상 <b>+' + reward + '💎</b> 수령 완료! (보유 💎 ' + bal + ')', 'gold', 3200);
+  wrRefreshNow();   // 수령 직후 시트를 즉시 다시 그려 버튼 → 수령 완료 카드로 바꿈
+  return {ok:true, reward:reward, rank:rank, weekKey:L.weekKey, bal:bal};
+}
+function wrMedal(rank){ return rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : (rank + '위'); }
+function wrSheetHtml(){
+  wrEnsureWeek();
+  const st = wrState();
+  const info = wrWeekInfo();
+  const rows = wrRows();
+  const meId = wrMyId();
+  const active = rows.filter(r => r.count > 0).length;
+  const myCount = Math.floor(st.weeklyDeliveries || 0);
+  let h = '';
+  h += '<div class="wr-hero" data-wr-hero="1">'
+    +   '<div class="wr-hero-top"><span class="wr-week" data-wr-week="' + wrEsc(info.key) + '">' + wrEsc(info.key) + '</span>'
+    +     '<span class="wr-period" data-wr-period="1">' + wrEsc(info.label) + '</span></div>'
+    +   '<div class="wr-hero-sub">이번 주 내 배달 <b data-wr-mycount="1">' + myCount + '</b>건 · 참여 라이더 <b data-wr-participants="1">' + active + '</b>명 · ⏳ 일요일 23:59 마감</div>'
+    +   '<div class="wr-rewards" role="list" aria-label="주간 보상: 1위 50 다이아, 2위 30 다이아, 3위 10 다이아">'
+    +     '<span class="wr-rw gold" role="listitem"><i>🥇</i>1위 <b>50💎</b></span>'
+    +     '<span class="wr-rw silver" role="listitem"><i>🥈</i>2위 <b>30💎</b></span>'
+    +     '<span class="wr-rw bronze" role="listitem"><i>🥉</i>3위 <b>10💎</b></span>'
+    +   '</div>'
+    + '</div>';
+  h += '<div class="sec-title">🏆 이번 주 실시간 순위 · ' + rows.length + '명</div>';
+  h += '<div class="wr-list" data-wr-list="1" role="list">';
+  for(const r of rows){
+    const me = !!r.me, rank = r.rank, ranked = r.count > 0;
+    const rw = (ranked && rank >= 1 && rank <= 3) ? '<span class="wr-rwchip" data-wr-rw="' + WR_REWARDS[rank - 1] + '">+' + WR_REWARDS[rank - 1] + '💎</span>' : '';
+    h += '<div class="wr-row' + (me ? ' wr-me' : '') + (ranked && rank <= 3 ? ' wr-top' : '') + '" role="listitem" data-wr-row="' + wrEsc(r.id) + '" data-wr-rank="' + rank + '"' + (me ? ' data-wr-me="1"' : '') + '>'
+      +   '<span class="wr-rank' + (ranked && rank <= 3 ? ' top' : '') + '">' + (ranked ? wrMedal(rank) : '–') + '</span>'
+      +   '<span class="wr-who"><span class="wr-nick">' + wrEsc(r.nick) + (me ? ' <em class="wr-me-badge">나</em>' : '') + '</span>'
+      +     '<span class="wr-sub">' + (r.gender === 'f' ? '👩' : '👨') + ' 라이더 · ' + (r.count > 0 ? r.count + '건 기록' : '아직 기록 없음') + '</span></span>'
+      +   '<span class="wr-count"><b>' + r.count + '</b>건</span>'
+      +   rw
+      + '</div>';
+  }
+  h += '</div>';
+  h += '<div class="wr-note">📡 실제 접속·동기화된 라이더의 이번 주 배달 기록만 표시해요 (AI 봇·가짜 순위 0). 같은 서버에 접속한 라이더끼리 기록이 실시간으로 합쳐져요.</div>';
+  const L = st.lastWeekResult;
+  h += '<div class="wr-last" data-wr-last="1">';
+  if(!L || !L.weekKey){
+    h += '<div class="wr-last-head">🏁 지난주 확정 보상</div>'
+      +  '<div class="wr-last-empty" data-wr-empty="1">아직 지난주 랭킹 기록이 없어요. 이번 주가 첫 주간 랭킹이에요 — 일요일 밤까지 1·2·3위를 노려보세요!</div>';
+  } else {
+    const claimed = !!(st.claimedWeeks && st.claimedWeeks[L.weekKey]) || !!L.claimed;
+    const rank = Math.max(0, Math.floor(Number(L.meRank) || 0));
+    const reward = (rank >= 1 && rank <= 3) ? WR_REWARDS[rank - 1] : 0;
+    h += '<div class="wr-last-head">🏁 지난주 확정 보상 <span class="wr-last-week" data-wr-last-week="' + wrEsc(L.weekKey) + '">' + wrEsc(L.weekKey) + (L.compact ? ' · ' + wrEsc(L.compact) : '') + '</span></div>';
+    if(L.rows && L.rows.length){
+      h += '<div class="wr-last-podium">';
+      for(const r of L.rows.slice(0, 3)){
+        h += '<span class="wr-podium' + (r.id === meId ? ' me' : '') + '">' + wrMedal(r.rank) + ' ' + wrEsc(r.nick) + ' <b>' + r.count + '건</b></span>';
+      }
+      h += '</div>';
+    }
+    if(rank >= 1 && rank <= 3){
+      if(claimed){
+        h += '<div class="wr-last-done" data-wr-claimed="1">✅ 지난주 ' + rank + '위 보상 수령 완료 <b>+' + reward + '💎</b></div>';
+      } else {
+        h += '<div class="wr-last-me">🎉 지난주 <b>' + rank + '위</b> · 내 기록 <b>' + (L.meCount || 0) + '건</b></div>'
+          +  '<button class="btn gold wr-claim" type="button" data-wr-claim="1" data-wr-reward="' + reward + '" aria-label="지난주 ' + rank + '위 다이아 보상 받기, ' + reward + ' 다이아">💎 보상 받기 (+' + reward + ')</button>';
+      }
+    } else if(rank <= 0){
+      h += '<div class="wr-last-none" data-wr-none="1">지난주에 배달 기록이 없어 보상 대상이 아니에요.</div>';
+    } else {
+      h += '<div class="wr-last-none" data-wr-none="1">지난주 ' + rank + '위 · 보상은 1·2·3위에게만 지급돼요 (내 기록 ' + (L.meCount || 0) + '건)</div>';
+    }
+  }
+  h += '</div>';
+  return h;
+}
+function wrRefreshNow(){
+  if(G.sheetId !== 'weeklyRank' || !baseSheetOpen()) return;
+  const sb = $('sheetBody'); if(!sb) return;
+  const stt = sb.scrollTop;
+  sb.innerHTML = wrSheetHtml();
+  sb.scrollTop = stt;
+}
+function wrRefreshSheetIfOpen(){
+  if(WR_REFRESH_RAF) return;
+  try{
+    WR_REFRESH_RAF = requestAnimationFrame(()=>{ WR_REFRESH_RAF = 0; wrRefreshNow(); });
+  }catch(e){ WR_REFRESH_RAF = 0; }
+}
+function openWeeklyRank(){
+  if(!G.started || G.fading) return false;
+  wrEnsureWeek();
+  openSheet('🏆 주간 배달 랭킹', wrSheetHtml(), 'weeklyRank');
+  return true;
+}
+SR.WeekRank = {
+  REWARDS: WR_REWARDS, KEY: WR_KEY,
+  isoWeek: wrIsoWeek, weekInfo: wrWeekInfo, rangeByKey: wrWeekRangeByKey,
+  state: ()=>wrState(), ensureWeek: wrEnsureWeek, save: wrSave,
+  myId: wrMyId, myNick: wrMyNick, myGender: wrMyGender, myEntry: wrMyEntry,
+  weekKey: ()=>{ wrEnsureWeek(); return wrState().weekKey; },
+  myCount: ()=>wrState().weeklyDeliveries || 0,
+  myUpdatedAt: ()=>wrState().weeklyUpdatedAt || 0,
+  onPeer: wrOnPeer, onDelivery: wrOnDelivery, rows: wrRows, lastResult: ()=>wrState().lastWeekResult,
+  claim: wrClaimLastReward, sheetHtml: wrSheetHtml, open: openWeeklyRank, refreshIfOpen: wrRefreshSheetIfOpen
+};
+
 /* ============ 렌더러 · 씬 ============ */
 const canvas = $('gl');
 let renderer;
@@ -8871,6 +9197,7 @@ function completeDelivery(){
   const stars = reviewStars(d);
   G.cash += netPay;
   G.stats.deliveries++; G.stats.earned += total; if(d.cake && !d.late) G.stats.cake++;
+  wrOnDelivery();   // 🏆 v83 주간 배달 건수 +1 (sr3d.weeklyRank · 주가 바뀜 시 롤오버 · rank_sync 즉시 송신)
   ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total);
   questEvent('delivery'); if(d.store && d.store.spot) questEvent('hotplace');
   // 📺 전면 광고 피로도 카운터: "배달 완료" 성공 1건만 기록 (실패·오락실 직후는 기록/노출 안 함)
@@ -9838,6 +10165,7 @@ function setupUI(){
   $('bElev').addEventListener('click', ()=>{ SR.Audio.sfx('tap'); closeMenuSheet(); openElevator(); });
   if($('bInv')) $('bInv').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openInventory(); });
   if($('bAttend')) $('bAttend').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openAttendance(); });
+  if($('bWeeklyRank')) $('bWeeklyRank').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openWeeklyRank(); });   // 🏆 v83 주간 배달 랭킹
   if($('bGems')) $('bGems').addEventListener('click', ()=>{ SR.Audio.unlock(); openGemShop(); });
   if($('bHandle')) $('bHandle').addEventListener('click', ()=>{ closeMenuSheet(); toggleHandleView(); });
   if($('bHeal')) $('bHeal').addEventListener('click', ()=>{ SR.Audio.unlock(); toggleHealView(); });
@@ -9866,7 +10194,9 @@ function setupUI(){
     const jhw = $('jrHistWrap'); if(jhw && !jhw.classList.contains('hidden')){ closeJrHistSheet(); return; }   // ⏳ v71 전체 상환 내역 시트 Esc 닫기
     if(moveSheetOpen()){ closeMoveSheet(); return; }
     if(menuSheetOpen()){ closeMenuSheet(); return; }
-    const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')) closePrivacyModal(); } });
+    const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')){ closePrivacyModal(); return; }
+    if(baseSheetOpen() && G.sheetId === 'weeklyRank'){ closeSheet(); return; }   // 🏆 v83 주간 랭킹 시트 Esc 1회 닫기 (v75 Esc 통일과 동일 접근성)
+  } });
   if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openQuests(); });
   $('bSound').addEventListener('click', ()=>{
     G.sound = !G.sound; if(G.sound) SR.Audio.unlock(); SR.Audio.setMuted(!G.sound); updateSoundState();
@@ -9939,6 +10269,8 @@ function setupUI(){
   // 시트 클릭 위임
   $('sheetBody').addEventListener('click', e=>{
     const t = e.target;
+    // 🏆 v83 주간 랭킹 — 지난주 1·2·3위 다이아 보상 수령 (1회 · SR.gems 단일 지갑)
+    const wrc = t.closest('[data-wr-claim]'); if(wrc){ if(wrc.disabled) return; wrClaimLastReward(); return; }
     // 🏦 v23 예적금 탭 · 파킹통장 입출금 · 적금 가입 / 중도해지(2단계 확인)
     const ftb = t.closest('[data-fin-tab]'); if(ftb){ setStocksTab(ftb.dataset.finTab); return; }
     const sdp = t.closest('[data-sv-dep]'); if(sdp){ savingsDeposit(sdp.dataset.svDep === 'all' ? 'all' : parseInt(sdp.dataset.svDep, 10)); return; }
@@ -10983,6 +11315,7 @@ function frame(ms){
 /* ============ 부팅 ============ */
 function boot(){
   loadState();
+  try{ wrEnsureWeek(); }catch(e){}   // 🏆 v83 주간 배달 랭킹 — 부팅 시 KST ISO 주 롤오버 점검
   refreshLooks();
   applyAudioSettings();
   // 🌙 v14 힐링 무드 · 🧘 힐링 뷰 복원
@@ -11036,6 +11369,10 @@ function boot(){
     stockFee:stockFee, stockTax:stockTax, stockMent:stockMent, newsById:newsById, newsFx:newsFx, newsBias:newsBias, spawnNews:spawnNews, updateMarketTicks:updateMarketTicks, tickStocks:tickStocks, getQty:getQty,
     // v82 — QA 훅: 주식 단타 잠금·속보 선반영 · 신호위반 규칙 · 정지선 판정
     applyNewsFrontLoad:applyNewsFrontLoad, stockLockLeft:stockLockLeft, sigViolation:sigViolation, nearestSigAhead:nearestSigAhead, redLightViolation:redLightViolation,
+    // 🏆 v83 — QA 훅: 주간 배달 랭킹 (ISO 주 · 실시간 병합 · 지난주 확정 보상)
+    weeklyRank:SR.WeekRank, weeklyRankOpen:openWeeklyRank, weeklyRankClaim:wrClaimLastReward, weeklyRankOnPeer:wrOnPeer, weeklyRankOnDelivery:wrOnDelivery,
+    weeklyRankRows:wrRows, weeklyRankSheetHtml:wrSheetHtml, weeklyRankEnsureWeek:wrEnsureWeek, weeklyRankIsoWeek:wrIsoWeek, weeklyRankWeekInfo:wrWeekInfo,
+    weeklyRankState:()=>wrState(), weeklyRankMyEntry:wrMyEntry,
     quickArcade:quickArcade, quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,
     // v79 — QA 훅: 현재 실내의 NPC 분리·가구 충돌체 조회
     npcSep:(x,z,r,prev)=>I.active ? I.npcSep(I.active, x, z, r, prev) : null, furnCols:()=>I.active ? (I.active.furCols || []) : [],
