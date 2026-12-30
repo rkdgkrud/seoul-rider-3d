@@ -1639,6 +1639,10 @@ function updateHUD(){
       naviStep.classList.remove('hidden'); naviDest.classList.remove('hidden');
       const gd = navGuide();
       $('naviTurn').textContent = gd.turnIcon; $('naviTurnTxt').textContent = gd.turnTxt; $('naviTurnDist').textContent = gd.turnDist + 'm';
+      // v85 — 회전(또는 도착) 임박 60m 이내: 큰 방향 아이콘 + 거리 배지로 강조 · 25m 이내 맥동
+      const nearTurn = gd.turnDist <= 60 && (gd.turnTxt === '좌회전' || gd.turnTxt === '우회전' || gd.turnTxt === '유턴' || gd.turnTxt === '도착');
+      naviStep.classList.toggle('turn-now', nearTurn);
+      naviStep.classList.toggle('turn-imminent', nearTurn && gd.turnDist <= 25);
       $('naviDestIco').textContent = gd.destIcon; $('naviDestName').textContent = gd.name; $('naviRemain').textContent = gd.remain + 'm';
     } else {
       naviStep.classList.add('hidden'); naviDest.classList.add('hidden');
@@ -1810,16 +1814,18 @@ function drawRadar(){
     rctx.font = (lm.small ? 9 : 12) + 'px "Apple Color Emoji","Noto Color Emoji",sans-serif';
     rctx.fillText(lm.icon, X, Z + 0.5);
   }
-  // 배달 목적지
+  // 배달 목적지 (v85 — 256px 캔버스가 119px로 줄어 보이므로 크기·대비 확대)
   if(G.delivery && G.mode !== 'interior'){
     const d = G.delivery, tx = d.stage==='pickup' ? d.store.x : d.drop.x, tz = d.stage==='pickup' ? d.store.z : d.drop.z;
     const colr = d.stage==='pickup' ? '#ffd166' : (d.cake ? '#ff7eb6' : '#5ee6a8');
-    const pulse = 6 + Math.sin(nowT*6)*3;
-    rctx.strokeStyle = colr; rctx.lineWidth = 2.5;
+    const pulse = 9 + Math.sin(nowT*6)*4;
+    rctx.save(); rctx.shadowColor = colr; rctx.shadowBlur = 8;
+    rctx.strokeStyle = colr; rctx.lineWidth = 3.2;
     rctx.beginPath(); rctx.arc(sx(tx), sz(tz), pulse, 0, Math.PI*2); rctx.stroke();
-    rctx.fillStyle = colr; rctx.beginPath(); rctx.arc(sx(tx), sz(tz), 3.6, 0, Math.PI*2); rctx.fill();
+    rctx.fillStyle = colr; rctx.beginPath(); rctx.arc(sx(tx), sz(tz), 5.2, 0, Math.PI*2); rctx.fill();
+    rctx.restore();
   }
-  // 네비 경로: 발광 라인 + 흐르는 점선
+  // v85 — 네비 경로: 네온 글로우 3겹 + 흐르는 점선 + 목적지 핀(플레이어 화살표와 확실히 구분)
   if((G.mode === 'drive' || G.mode === 'foot') && nav.path.length > 1){
     const tg = nav.target || navTarget();
     const ncol = tg.color || '#5ce1e6';
@@ -1830,14 +1836,26 @@ function drawRadar(){
       const X = sx(nav.path[i].x), Z = sz(nav.path[i].z);
       if(i === 0) rctx.moveTo(X, Z); else rctx.lineTo(X, Z);
     }
-    rctx.strokeStyle = ncol; rctx.globalAlpha = 0.22; rctx.lineWidth = 9; rctx.stroke();
-    rctx.globalAlpha = 0.95; rctx.lineWidth = 3.4; rctx.stroke();
-    rctx.globalAlpha = 1; rctx.lineWidth = 1.6; rctx.strokeStyle = 'rgba(255,255,255,.85)';
-    rctx.setLineDash([5, 6]); rctx.lineDashOffset = -(nowT * 22) % 11; rctx.stroke();
+    rctx.strokeStyle = ncol; rctx.shadowColor = ncol; rctx.shadowBlur = 9;
+    rctx.globalAlpha = 0.30; rctx.lineWidth = 14; rctx.stroke();
+    rctx.globalAlpha = 1; rctx.lineWidth = 6.0; rctx.stroke();
+    rctx.shadowBlur = 0;
+    rctx.lineWidth = 2.4; rctx.strokeStyle = 'rgba(255,255,255,.96)';
+    rctx.setLineDash([7, 8]); rctx.lineDashOffset = -(nowT * 30) % 15; rctx.stroke();
     rctx.setLineDash([]);
-    const pulse = 6.5 + Math.sin(nowT*6) * 2.2;
-    rctx.strokeStyle = ncol; rctx.lineWidth = 2.2; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), pulse, 0, Math.PI*2); rctx.stroke();
-    rctx.fillStyle = ncol; rctx.beginPath(); rctx.arc(sx(tg.x), sz(tg.z), 3.6, 0, Math.PI*2); rctx.fill();
+    // 목적지 핀 (원형 헤드 + 아래 꼬리 + 흰 코어 + 맥동 링)
+    const DX = sx(tg.x), DZ = sz(tg.z);
+    const pr = 12 + Math.sin(nowT*6) * 3;
+    rctx.shadowColor = ncol; rctx.shadowBlur = 10;
+    rctx.strokeStyle = ncol; rctx.lineWidth = 3.2; rctx.globalAlpha = 0.9;
+    rctx.beginPath(); rctx.arc(DX, DZ - 2, pr, 0, Math.PI*2); rctx.stroke();
+    rctx.globalAlpha = 1;
+    rctx.fillStyle = ncol;
+    rctx.beginPath(); rctx.arc(DX, DZ - 5, 8.6, 0, Math.PI*2); rctx.fill();
+    rctx.beginPath(); rctx.moveTo(DX - 6.2, DZ + 1.5); rctx.lineTo(DX + 6.2, DZ + 1.5); rctx.lineTo(DX, DZ + 12.5); rctx.closePath(); rctx.fill();
+    rctx.shadowBlur = 0;
+    rctx.fillStyle = '#ffffff'; rctx.beginPath(); rctx.arc(DX, DZ - 5, 3.6, 0, Math.PI*2); rctx.fill();
+    rctx.strokeStyle = 'rgba(6,12,24,.85)'; rctx.lineWidth = 1.6; rctx.beginPath(); rctx.arc(DX, DZ - 5, 8.6, 0, Math.PI*2); rctx.stroke();
     rctx.restore();
   }
   // 도보 중 주차된 스쿠터
@@ -1861,9 +1879,11 @@ function drawRadar(){
     rctx.beginPath(); rctx.moveTo(PX, PZ); rctx.arc(PX, PZ, 26, ang - 0.55, ang + 0.55); rctx.closePath(); rctx.fill();
     rctx.restore();
     rctx.save(); rctx.translate(PX, PZ); rctx.rotate(Math.PI - pyaw);
-    rctx.shadowColor = '#ff4d8d'; rctx.shadowBlur = 7;
-    rctx.fillStyle = '#ffffff'; rctx.strokeStyle = '#ff4d8d'; rctx.lineWidth = 2.2;
-    rctx.beginPath(); rctx.moveTo(0,-9.5); rctx.lineTo(6.4,7.2); rctx.lineTo(0,4); rctx.lineTo(-6.4,7.2); rctx.closePath(); rctx.fill(); rctx.stroke();
+    // v85 — 먼저 네온 테두리+글로우를 그리고(그림자) 그 위에 흰 채움 → 흰 코어가 쌔아지지 않게
+    rctx.shadowColor = '#ff4d8d'; rctx.shadowBlur = 10;
+    rctx.strokeStyle = '#ff2e7e'; rctx.lineWidth = 3.6;
+    rctx.beginPath(); rctx.moveTo(0,-16.5); rctx.lineTo(11.2,12.0); rctx.lineTo(0,6.6); rctx.lineTo(-11.2,12.0); rctx.closePath(); rctx.stroke();
+    rctx.shadowBlur = 0; rctx.fillStyle = '#ffffff'; rctx.fill();
     rctx.restore();
   }
   rctx.restore();
@@ -9465,22 +9485,22 @@ function redLightViolation(){
   G.stats.violations++;
   G.cash = Math.max(0, G.cash - DL.violationFine);
   if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
-  G.sigCool = Math.max(0, Number(D.traffic && D.traffic.cool) || 0);   // v82 — 연쇄 벌금 방지 쿨다운(3.0초)
+  G.sigCool = Math.max(0, Number(D.traffic && D.traffic.cool) || 0);   // v85 — 연쇄 벌금 방지 쿨다운(4.0초)
   flash(); SR.Audio.sfx('buzz');
   if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - 1, 0, 100); G.life.cond = clamp(G.life.cond - D.vehicleUpkeep.violationCond, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
   toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감 · ⭐ 평판 −1 · 🔧 정비 −' + D.vehicleUpkeep.violationCond, 'warn', 2800);
   saveProfile();
 }
-/* v82 — 신호위반 판정 단일 규칙(3D 신호등 상태·유예·저속 오탐·쿨다운)
+/* v85 — 신호위반 판정 단일 규칙(3D 신호등 상태·유예·저속 오탐·쿨다운 · v82 기반 대폭 완화)
    · 빨간불이 아니면 0 (초록·황색·신호 없음)
-   · 빨간불 전환 후 redGrace(1.8초) 안에는 단속 0 — 초록→노랑→빨강 직후 진입 관대
-   · |속도| ≤ minViolationSpeed(3.6m/s) 정지선 살짝 밟음·저속 밀고 나가기 오탐 0
-   · 쿨다운(3.0초) 중 재진입은 0 — 한 교차로 연쇄 벌금 방지 */
+   · 빨간불 전환 후 redGrace(3.5초) 안에는 단속 0 — 노란불 3초 예고 + 빨간불 직후 3.5초 관대
+   · |속도| ≤ minViolationSpeed(4.5m/s) 서행·정지 중 오탐 0
+   · 쿨다운(4.0초) 중 재진입은 0 — 한 교차로 연쇄 벌금 방지 */
 function sigViolation(sig, speed, cool){
   const T = D.traffic || {};
   if(!sig || sig.state !== 'red') return false;
-  if((Number(sig.redAge) || 0) < (T.redGrace != null ? T.redGrace : 1.8)) return false;
-  if(Math.abs(Number(speed) || 0) <= (T.minViolationSpeed != null ? T.minViolationSpeed : 3.6)) return false;
+  if((Number(sig.redAge) || 0) < (T.redGrace != null ? T.redGrace : 3.5)) return false;
+  if(Math.abs(Number(speed) || 0) <= (T.minViolationSpeed != null ? T.minViolationSpeed : 4.5)) return false;
   if(cool > 0) return false;
   return true;
 }
@@ -10571,32 +10591,96 @@ function navPath(sx, sz, tx, tz){
   return out;
 }
 
-/* 바닥 셰브론(이동하는 네온 길안내) */
-const NAV_MAX = 26;
+/* ============ v85 🧭 길 안내 3D 시인성 전면 개편 ============
+   · 도로 위 발광 경로 리본 3겹(넓은 글로우 + 본선 + 흰 코어) — MeshBasic toneMapped:false · AdditiveBlending
+   · 목적지까지 일정 간격으로 흐르는(애니메이션) 방향 셰브론(최대 40개 · 3.6m 간격 · 6.5m/s 전진 흐름)
+   · 목적지 바닥 비콘(세로 광선 + 맥동 링 2겹)
+   · 표시 조건: 배달(픽업/드롭) 또는 목적지 안내 중 + 도착 전(남은 거리 > 4.5m) · 미션 없음/도착 시 숨김 */
+const NAV_MAX = 40;
+const NAV_LINE_MAX = 80;
+const NAV_FLOW_SPEED = 6.5;
+const NAV_SPACING = 3.6;
+const NAV_ARRIVE_R = 4.5;
 const navGroup = new THREE.Group(); navGroup.visible = false; worldScene.add(navGroup);
 const navTex = (function(){
   const c = SR.Tex.cnv(128, 128), x = c.x;
   x.clearRect(0,0,128,128);
-  x.lineCap = 'round'; x.lineJoin = 'round'; x.lineWidth = 20;
-  x.strokeStyle = '#ffffff'; x.shadowColor = '#ffffff'; x.shadowBlur = 16;
-  x.beginPath(); x.moveTo(24, 94); x.lineTo(64, 40); x.lineTo(104, 94); x.stroke();
-  x.shadowBlur = 0; x.lineWidth = 8; x.strokeStyle = '#ffffff';
-  x.beginPath(); x.moveTo(24, 94); x.lineTo(64, 40); x.lineTo(104, 94); x.stroke();
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  // v85 — 굵은 네온 셰브론(외곽 글로우 + 흰 코어 2패스)
+  x.strokeStyle = 'rgba(255,255,255,.55)'; x.shadowColor = '#ffffff'; x.shadowBlur = 24; x.lineWidth = 34;
+  x.beginPath(); x.moveTo(16, 100); x.lineTo(64, 34); x.lineTo(112, 100); x.stroke();
+  x.shadowBlur = 10; x.strokeStyle = '#ffffff'; x.lineWidth = 20;
+  x.beginPath(); x.moveTo(16, 100); x.lineTo(64, 34); x.lineTo(112, 100); x.stroke();
+  x.shadowBlur = 0;
   return SR.Tex.tex(c.c);
 })();
+function navLineGeom(){
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NAV_LINE_MAX * 2 * 3), 3));
+  const idx = [];
+  for(let i=0;i<NAV_LINE_MAX-1;i++){ const a = i*2; idx.push(a, a+1, a+2, a+1, a+3, a+2); }
+  g.setIndex(idx);
+  g.setDrawRange(0, 0);
+  return g;
+}
+const navRibbonGlow = new THREE.Mesh(navLineGeom(), new THREE.MeshBasicMaterial({color:0x5ce1e6, transparent:true, opacity:0.16,
+  depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false}));
+const navRibbon = new THREE.Mesh(navLineGeom(), new THREE.MeshBasicMaterial({color:0x5ce1e6, transparent:true, opacity:0.86,
+  depthWrite:false, side:THREE.DoubleSide, fog:false, toneMapped:false}));
+const navRibbonCore = new THREE.Mesh(navLineGeom(), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.88,
+  depthWrite:false, side:THREE.DoubleSide, fog:false, toneMapped:false}));
+for(const m of [navRibbonGlow, navRibbon, navRibbonCore]){ m.frustumCulled = false; m.renderOrder = 2; m.visible = false; navGroup.add(m); }
 const navChevrons = [];
 for(let i=0;i<NAV_MAX;i++){
-  const mat = new THREE.MeshBasicMaterial({map:navTex, color:0x5ce1e6, transparent:true, opacity:0.8, depthWrite:false,
-    blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
+  // v85 — NormalBlending(낮에도 안 날아가는 선명한 네온) · texture 흰 셰브론 × 목적지 색깔
+  const mat = new THREE.MeshBasicMaterial({map:navTex, color:0x5ce1e6, transparent:true, opacity:0.95, depthWrite:false,
+    side:THREE.DoubleSide, fog:false, toneMapped:false});
   const mesh = new THREE.Mesh(SR.GEO.plane, mat);
-  mesh.rotation.x = -Math.PI/2; mesh.renderOrder = 3; mesh.visible = false;
+  mesh.rotation.x = -Math.PI/2; mesh.renderOrder = 4; mesh.visible = false;
   navGroup.add(mesh); navChevrons.push(mesh);
 }
-const nav = {target:null, path:[], cum:[], total:0, remain:0, nextX:0, nextZ:0, calcT:0, key:''};
+/* 목적지 바닥 비콘 — 세로 광선 1 + 맥동 링 2 */
+const navBeacon = new THREE.Group(); navBeacon.visible = false; navGroup.add(navBeacon);
+const navBeamMat = new THREE.MeshBasicMaterial({color:0x5ce1e6, transparent:true, opacity:0.26, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
+const navBeam = new THREE.Mesh(SR.GEO.cyl, navBeamMat); navBeam.scale.set(0.55, 16, 0.55); navBeam.position.y = 8; navBeam.renderOrder = 3; navBeacon.add(navBeam);
+const navRingMat = new THREE.MeshBasicMaterial({color:0x5ce1e6, transparent:true, opacity:0.7, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
+const navRingMat2 = new THREE.MeshBasicMaterial({color:0x5ce1e6, transparent:true, opacity:0.35, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, fog:false, toneMapped:false});
+const navRing = new THREE.Mesh(SR.GEO.ring, navRingMat); navRing.rotation.x = -Math.PI/2; navRing.position.y = 0.09; navRing.renderOrder = 3; navBeacon.add(navRing);
+const navRing2 = new THREE.Mesh(SR.GEO.ring, navRingMat2); navRing2.rotation.x = -Math.PI/2; navRing2.position.y = 0.09; navRing2.renderOrder = 3; navBeacon.add(navRing2);
+const _navCol = new THREE.Color(0x5ce1e6);
+const _navWhite = new THREE.Color(0xffffff);
+const _navChevCol = new THREE.Color(0xffffff);
+function navRibbonBuild(mesh, path, halfW, yOff){
+  const g = mesh.geometry, pos = g.attributes.position.array;
+  const n = Math.min(path.length, NAV_LINE_MAX);
+  if(n < 2){ mesh.visible = false; g.setDrawRange(0, 0); return; }
+  for(let i=0;i<n;i++){
+    const p = path[i];
+    const pa = path[Math.max(0, i-1)], pb = path[Math.min(n-1, i+1)];
+    let dx = pb.x - pa.x, dz = pb.z - pa.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    let nx = -dz, nz = dx, ms = 1;
+    if(i > 0 && i < n-1){
+      const d1x = p.x - path[i-1].x, d1z = p.z - path[i-1].z, l1 = Math.hypot(d1x, d1z) || 1;
+      const d2x = path[i+1].x - p.x, d2z = path[i+1].z - p.z, l2 = Math.hypot(d2x, d2z) || 1;
+      const n1x = -d1z/l1, n1z = d1x/l1, n2x = -d2z/l2, n2z = d2x/l2;
+      let ax = n1x + n2x, az = n1z + n2z; const al = Math.hypot(ax, az);
+      if(al > 1e-4){ ax /= al; az /= al; nx = ax; nz = az; ms = Math.min(2.2, 1 / Math.max(0.45, ax*n1x + az*n1z)); }
+    }
+    const hw = halfW * ms;
+    const lx = p.x + nx*hw, lz = p.z + nz*hw, rx = p.x - nx*hw, rz = p.z - nz*hw;
+    const k = i*6;
+    pos[k] = lx; pos[k+1] = groundY(lx, lz) + yOff; pos[k+2] = lz;
+    pos[k+3] = rx; pos[k+4] = groundY(rx, rz) + yOff; pos[k+5] = rz;
+  }
+  g.attributes.position.needsUpdate = true;
+  g.setDrawRange(0, (n-1)*6);
+  mesh.visible = true;
+}
+const nav = {target:null, path:[], cum:[], total:0, remain:0, nextX:0, nextZ:0, calcT:0, key:'', floorOn:false, hasMission:false, arrived:false, chevOn:0, ribbonN:0};
 function navUpdate(dt, t){
+  nav.tNow = t;
   const ext = (G.mode === 'drive' || G.mode === 'foot');
-  navGroup.visible = ext;
-  if(!ext) return;
+  if(!ext){ navGroup.visible = false; nav.floorOn = false; nav.hasMission = false; nav.arrived = false; nav.chevOn = 0; nav.ribbonN = 0; return; }
   const px = G.mode === 'drive' ? G.pos.x : G.char.x;
   const pz = G.mode === 'drive' ? G.pos.z : G.char.z;
   const tg = navTarget();
@@ -10625,10 +10709,30 @@ function navUpdate(dt, t){
     if(U.dist(px, pz, nav.path[i].x, nav.path[i].z) >= 2.2){ nx = nav.path[i].x; nz = nav.path[i].z; break; }
   }
   nav.nextX = nx; nav.nextZ = nz;
-  // 셰브론 배치 (플레이어 앞쪽으로 흐르는 네온)
-  const spacing = 2.7;
+  // v85 — 바닥 안내 표시 조건: 배달(픽업/드롭) 또는 목적지 안내 중 + 도착 전
+  const hasMission = !!G.delivery || !!(G.navTarget && NAV_PLACE[G.navTarget]);
+  const arrived = U.dist(px, pz, tg.x, tg.z) <= NAV_ARRIVE_R;   // 직선 거리 기준(매장이 도로 밖이라도 정확)
+  const floorOn = hasMission && !arrived && nav.path.length > 1 && nav.total > 1.2;
+  nav.hasMission = hasMission; nav.arrived = arrived; nav.floorOn = floorOn;
+  navGroup.visible = floorOn;
+  if(!floorOn){ for(let i=0;i<navChevrons.length;i++) navChevrons[i].visible = false; navRibbonGlow.visible = navRibbon.visible = navRibbonCore.visible = false; navBeacon.visible = false; nav.chevOn = 0; nav.ribbonN = 0; return; }
+  const tc = nav.target || tg;
+  _navCol.set(tc.color || '#5ce1e6');
+  _navChevCol.copy(_navCol).lerp(_navWhite, 0.70);   // v85 — 셰브론은 목적지 색의 밝은 톤(리본과 대비되어 화실표가 또렷)
+  // 1) 발광 경로 리본 3겹 (도로 바닥에 깔린 네온 라인 — 본선·코어는 NormalBlending 으로 일광에서도 번지지 않게)
+  navRibbonGlow.material.color.copy(_navCol); navRibbon.material.color.copy(_navCol);
+  navRibbonGlow.material.opacity = 0.12 + 0.08 * Math.sin(t*4.0);
+  navRibbon.material.opacity = 0.80 + 0.14 * Math.sin(t*4.0);
+  navRibbonBuild(navRibbonGlow, nav.path, 1.35, 0.075);
+  navRibbonBuild(navRibbon, nav.path, 0.50, 0.085);
+  navRibbonBuild(navRibbonCore, nav.path, 0.12, 0.095);
+  nav.ribbonN = Math.min(nav.path.length, NAV_LINE_MAX);
+  // 2) 흐르는 방향 셰브론 (플레이어 쪽에서 목적지 쪽으로 전진)
+  const spacing = NAV_SPACING;
+  const flow = (((t * NAV_FLOW_SPEED) % spacing) + spacing) % spacing;
+  nav.flow = flow; nav.spacing = spacing;
   let ci = 0;
-  for(let d = 1.9; d < nav.total - 0.4 && ci < navChevrons.length; d += spacing){
+  for(let d = 1.4 + flow; d < nav.total - 0.4 && ci < navChevrons.length; d += spacing){
     let seg = 1;
     while(seg < nav.cum.length - 1 && nav.cum[seg] < d) seg++;
     const a = nav.path[seg-1], b = nav.path[seg];
@@ -10638,15 +10742,25 @@ function navUpdate(dt, t){
     const yaw = Math.atan2(b.x - a.x, b.z - a.z);
     const m = navChevrons[ci];
     m.visible = true;
-    m.position.set(x, groundY(x, z) + 0.12, z);
+    m.position.set(x, groundY(x, z) + 0.16, z);
     m.rotation.set(-Math.PI/2, 0, yaw + Math.PI);
     const wave = 0.5 + 0.5 * Math.sin(t*5.5 - ci*0.85);
-    m.material.opacity = 0.28 + 0.62 * wave;
-    m.scale.setScalar(1.75 + 0.35 * wave);
-    m.material.color.set(tg.color);
+    const fade = clamp((nav.total - d) / 2.5, 0, 1);
+    m.material.opacity = fade * (0.68 + 0.32 * wave);
+    m.scale.setScalar(1.85 + 0.22 * wave);
+    m.material.color.copy(_navChevCol);
     ci++;
   }
+  nav.chevOn = ci;
   for(; ci < navChevrons.length; ci++) navChevrons[ci].visible = false;
+  // 3) 목적지 바닥 비콘 (세로 광선 + 맥동 링 2겹)
+  const bp = 0.5 + 0.5 * Math.sin(t*4.2);
+  navBeacon.visible = true;
+  navBeacon.position.set(tg.x, groundY(tg.x, tg.z), tg.z);
+  navBeamMat.color.copy(_navCol); navRingMat.color.copy(_navCol); navRingMat2.color.copy(_navCol);
+  navBeamMat.opacity = 0.10 + 0.08 * bp;
+  navRing.scale.setScalar(1.9 + bp * 0.9); navRingMat.opacity = 0.45 + 0.45 * (1 - bp);
+  navRing2.scale.setScalar(2.9 + bp * 1.5); navRingMat2.opacity = 0.10 + 0.30 * (1 - bp);
 }
 /* GPS 안내 바용 다음 회전/도착 안내 계산 */
 function navGuide(){
@@ -10665,7 +10779,7 @@ function navGuide(){
     const rel0 = U.angDiff(heading, firstYaw);
     if(d0 > 0.6 && Math.abs(rel0) > 0.5){
       if(Math.abs(rel0) > 2.3){ turnIcon = '🔄'; turnTxt = '유턴'; }
-      else { turnIcon = rel0 > 0 ? '⬅' : '➡'; turnTxt = rel0 > 0 ? '좌회전' : '우회전'; }
+      else { turnIcon = rel0 > 0 ? '↖' : '↗'; turnTxt = rel0 > 0 ? '좌회전' : '우회전'; }
       turnDist = Math.round(d0);
       found = true;
     }
@@ -10675,7 +10789,7 @@ function navGuide(){
       const turn = U.angDiff(inYaw, outYaw);
       if(Math.abs(turn) > 0.5){
         if(Math.abs(turn) > 2.3){ turnIcon = '🔄'; turnTxt = '유턴'; }
-        else { turnIcon = turn > 0 ? '⬅' : '➡'; turnTxt = turn > 0 ? '좌회전' : '우회전'; }
+        else { turnIcon = turn > 0 ? '↖' : '↗'; turnTxt = turn > 0 ? '좌회전' : '우회전'; }
         turnDist = Math.round(nav.cum && nav.cum[i] != null ? nav.cum[i] : U.dist(px, pz, p[i].x, p[i].z));
         found = true; break;
       }
@@ -11418,6 +11532,10 @@ function boot(){
     // v79 — QA 훅: 현재 실내의 NPC 분리·가구 충돌체 조회
     npcSep:(x,z,r,prev)=>I.active ? I.npcSep(I.active, x, z, r, prev) : null, furnCols:()=>I.active ? (I.active.furCols || []) : [],
     cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath,
+    // v85 — QA 훅: 3D 바닥 길안내(리본·셰브론·비콘) 객체와 튜닝 상수
+    navGroup:navGroup, navChevrons:navChevrons, navRibbon:navRibbon, navRibbonGlow:navRibbonGlow, navRibbonCore:navRibbonCore,
+    navBeacon:navBeacon, navBeam:navBeam, navRing:navRing, navRing2:navRing2, navTex:navTex,
+    navTune:{max:NAV_MAX, lineMax:NAV_LINE_MAX, flow:NAV_FLOW_SPEED, spacing:NAV_SPACING, arriveR:NAV_ARRIVE_R},
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,

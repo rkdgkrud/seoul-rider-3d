@@ -1029,18 +1029,28 @@ W.hasSignal = function(ix, iz){
   return (((i + j) % 2) + 2) % 2 === 0;
 };
 function sigOffset(ix, iz){ return ((((ix+120)/40)*3 + ((iz+120)/40)*5) % 7 + 7) % 7; }
-const SIG_CYC = 26;
+/* v85 — 🚦 신호등 주행 쾌적화: 초록 19초(구 10초의 1.9배) · 노란불 3.0초 예고(구 2초) · 전환 후 전방향 all-red 1초 · 주기 46초
+   · NS: 0~19 green / 19~22 yellow / 22~46 red(24초, 22~23 all-red)
+   · EW: 23~42 green / 42~45 yellow / 45~46 + 0~23 red(24초, 45~46 all-red)
+   · redAge 는 빨간불이 시작된 뒤 흐른 시간(초) — 단속 유예 D.traffic.redGrace(3.5초) 판정에 그대로 쓰인다 */
+const SIG_T = { green:19, yellow:3, allRed:1, cycle:46 };
+W.sigTiming = SIG_T;
+const SIG_CYC = SIG_T.cycle;                                          // 46
+const SIG_NS_RED = SIG_T.green + SIG_T.yellow;                        // 22
+const SIG_EW_G = SIG_NS_RED + SIG_T.allRed;                           // 23
+const SIG_EW_Y = SIG_EW_G + SIG_T.green;                              // 42
+const SIG_EW_R = SIG_EW_Y + SIG_T.yellow;                             // 45
 W.signalInfo = function(ix, iz, axis, t){
   if(!W.hasSignal(ix, iz)) return null;
   const p = (((t + sigOffset(ix,iz)) % SIG_CYC) + SIG_CYC) % SIG_CYC;
   if(axis === 'NS'){
-    if(p < 10) return {state:'green', redAge:0, phase:p};
-    if(p < 12) return {state:'yellow', redAge:0, phase:p};
-    return {state:'red', redAge:p - 12, phase:p};
+    if(p < SIG_T.green) return {state:'green', redAge:0, phase:p};
+    if(p < SIG_NS_RED) return {state:'yellow', redAge:0, phase:p};
+    return {state:'red', redAge:p - SIG_NS_RED, phase:p};
   } else {
-    if(p >= 12 && p < 22) return {state:'green', redAge:0, phase:p};
-    if(p >= 22 && p < 24) return {state:'yellow', redAge:0, phase:p};
-    return {state:'red', redAge:(p >= 24 ? p - 24 : p + 2), phase:p};   // 24~26 red → 자정 wrap 후 0~12 도 red (빨간불 경과 = p+2)
+    if(p >= SIG_EW_G && p < SIG_EW_Y) return {state:'green', redAge:0, phase:p};
+    if(p >= SIG_EW_Y && p < SIG_EW_R) return {state:'yellow', redAge:0, phase:p};
+    return {state:'red', redAge:(p >= SIG_EW_R ? p - SIG_EW_R : p + SIG_T.allRed), phase:p};   // 45~46 red → wrap 후 0~23 도 red (빨간불 경과 = p+1)
   }
 };
 W.signalAt = function(ix, iz, axis, t){

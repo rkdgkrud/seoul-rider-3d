@@ -436,7 +436,7 @@ const D = SR.DATA = {
      redGrace: 빨간불로 바뀐 직후 관대 유예(초) — 유예 안에 교차로 진입하면 단속 0
      minViolationSpeed: 이 속도(m/s) 이하로 정지선을 살짝 밟으면 오탐 0
      cool: 위반 1회 뒤 재단속 쿨다운(초) — 연쇄 벌금 방지 */
-  traffic:{ redGrace:1.8, minViolationSpeed:3.6, cool:3.0 },
+  traffic:{ redGrace:3.5, minViolationSpeed:4.5, cool:4.0 },   // v85 — 빨간불 전환 유예 3.5초 · 단속 |속도|>4.5m/s · 쿨다운 4.0초 (구 1.8 / 3.6 / 3.0)
 
   /* ---- v16 현실 가계부 · 고정비/날씨 할증 ---- */
   ledger:{
