@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v102';
+const APP_VER = 'v103';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8479,18 +8479,27 @@ function openLedger(){
       + '<span class="lg-kpi" data-lg-kpi="vio"' + (kVio > 0 ? ' data-kpi-warn="1"' : ' data-kpi-zero="1"') + '><span class="lg-kpi-l">신호위반</span> <b data-lg-kpi-txt="vio">' + kVio + '회</b></span>'
       + '</div>';
     // 📉 v102 — 어제 정산 대비 순수익 증감 1줄 서브 힌트(비버튼 · history 마지막 스냅샷 net vs 오늘 kNet)
+    // 📅 v103 — 비교 기준일 정확도: prev.day === G.day-1 이면 '어제', 건너뛴 스냅샷이면 'Day N', day 없으면 '지난 정산' 폴백
     const dHist = Array.isArray(L.history) ? L.history : [];
     const dPrev = dHist.length ? dHist[dHist.length - 1] : null;
     let dDir = 'none', dDelta = 0, dTxt = '첫날 기록 · 배달 완료 시 실시간 반영', dAria = '첫날 기록 · 어제 정산 기록 없음';
+    let dRefDay = '', dRefMode = 'none';
     if(dPrev){
       const dPrevNet = Math.round(Number(dPrev.net) || 0);
+      const dPrevDay = Number(dPrev.day);
+      const dHasDay = isFinite(dPrevDay) && dPrevDay > 0 && Math.floor(dPrevDay) === dPrevDay;
+      const dIsYday = dHasDay && dPrevDay === G.day - 1;
+      dRefMode = dIsYday ? 'yesterday' : (dHasDay ? 'day' : 'prev');
+      if(dHasDay) dRefDay = String(dPrevDay);
+      const dRef = dIsYday ? '어제' : (dHasDay ? 'Day ' + dPrevDay : '지난 정산');
+      const dRefAria = dIsYday ? '어제(Day ' + dPrevDay + ') 정산 ' : (dHasDay ? 'Day ' + dPrevDay + ' 정산 ' : '지난 정산 ');
       dDelta = kNet - dPrevNet;
-      if(dDelta > 0){ dDir = 'up'; dTxt = '어제 대비 ▲ +' + U.won(dDelta); }
-      else if(dDelta < 0){ dDir = 'down'; dTxt = '어제 대비 ▼ −' + U.won(-dDelta); }
-      else { dDir = 'flat'; dTxt = '어제와 동일 · ₩0'; }
-      dAria = '어제(Day ' + dPrev.day + ') 정산 ' + wonS(dPrevNet) + ' 대비 · ' + dTxt;
+      if(dDelta > 0){ dDir = 'up'; dTxt = dRef + ' 대비 ▲ +' + U.won(dDelta); }
+      else if(dDelta < 0){ dDir = 'down'; dTxt = dRef + ' 대비 ▼ −' + U.won(-dDelta); }
+      else { dDir = 'flat'; dTxt = dRef + (dIsYday ? '와 동일 · ₩0' : '과 동일 · ₩0'); }
+      dAria = '비교 기준: ' + dRefAria + wonS(dPrevNet) + ' → 오늘 순수익 ' + wonS(kNet) + ' · ' + (dDelta > 0 ? '+' + U.won(dDelta) : (dDelta < 0 ? '−' + U.won(-dDelta) : '₩0'));
     }
-    h += '<div class="lg-kpi-sub" data-lg-kpi-sub="1" data-lg-delta="' + dDelta + '" data-lg-delta-dir="' + dDir + '" role="note" aria-label="' + wrEsc(dAria) + '" title="' + wrEsc(dAria) + '">' + dTxt + '</div>';
+    h += '<div class="lg-kpi-sub" data-lg-kpi-sub="1" data-lg-delta="' + dDelta + '" data-lg-delta-dir="' + dDir + '" data-lg-ref-day="' + dRefDay + '" data-lg-ref-mode="' + dRefMode + '" role="note" aria-label="' + wrEsc(dAria) + '" title="' + wrEsc(dAria) + '">' + dTxt + '</div>';
   }
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
     + '<div class="lh-sub">아직 정산 전 · 밤 12시 넘김 또는 집에서 취침 때 정산돼요<br>현금 잔액 <b>' + U.won(G.cash) + '</b> · 오늘 순수익 <b>' + wonS(tot.net) + '</b></div>'
