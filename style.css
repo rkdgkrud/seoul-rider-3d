@@ -125,15 +125,22 @@ button{font-family:inherit; color:inherit; cursor:pointer; border:none; backgrou
 .sig-chip .sig-ico{font-size:11px; line-height:1;}
 .sig-chip b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; font-weight:700; letter-spacing:.02em; font-variant-numeric:tabular-nums;}
 .sig-chip .sig-unit{font-size:10px; opacity:.9;}
+/* v88 — 🚦 남은 초 옆 거리(m) 병기 (1줄 · 고정 폭 122px 안에 수납) + 신호 임박 맥동 */
+.sig-chip .sig-sep{font-size:10px; line-height:1; opacity:.55; margin:0 -1px;}
+.sig-chip .sig-dist{font-size:13px; opacity:.95;}
 .sig-chip .sig-bar{position:absolute; left:0; right:0; bottom:0; height:2px; background:rgba(255,255,255,.08); overflow:hidden;}
 .sig-chip .sig-bar i{display:block; height:100%; width:0%; background:currentColor; opacity:.85; transition:width .16s linear;}
-.sig-chip[data-state="green"]{border-color:rgba(61,255,138,.8); box-shadow:0 0 14px rgba(61,255,138,.28); color:#dcffe9;}
-.sig-chip[data-state="yellow"]{border-color:rgba(255,197,49,.9); box-shadow:0 0 14px rgba(255,197,49,.32); color:#fff3cf;}
-.sig-chip[data-state="red"]{border-color:rgba(255,95,110,.9); box-shadow:0 0 14px rgba(255,80,100,.32); color:#ffe0e4;}
+.sig-chip[data-state="green"]{--sig-glow:61,255,138; border-color:rgba(61,255,138,.8); box-shadow:0 0 14px rgba(61,255,138,.28); color:#dcffe9;}
+.sig-chip[data-state="yellow"]{--sig-glow:255,197,49; border-color:rgba(255,197,49,.9); box-shadow:0 0 14px rgba(255,197,49,.32); color:#fff3cf;}
+.sig-chip[data-state="red"]{--sig-glow:255,95,110; border-color:rgba(255,95,110,.9); box-shadow:0 0 14px rgba(255,80,100,.32); color:#ffe0e4;}
+.sig-chip[data-warn="1"]{animation:sigWarnPulse .72s ease-in-out infinite;}
+.sig-chip[data-warn="1"] .sig-ico{animation:sigIcoPulse .72s ease-in-out infinite;}
+@keyframes sigWarnPulse{0%,100%{box-shadow:0 0 9px rgba(var(--sig-glow,255,197,49),.28), inset 0 0 3px rgba(var(--sig-glow,255,197,49),.05);} 50%{box-shadow:0 0 20px rgba(var(--sig-glow,255,197,49),.85), inset 0 0 7px rgba(var(--sig-glow,255,197,49),.2);}}
+@keyframes sigIcoPulse{0%,100%{transform:scale(1); opacity:.9;} 50%{transform:scale(1.22); opacity:1;}}
 .sig-chip.off{opacity:0; visibility:hidden;}
 .sig-chip.off .sig-bar i{width:0% !important;}
 body.heal .sig-chip{opacity:0 !important;}
-@media (prefers-reduced-motion: reduce){ .sig-chip, .sig-chip .sig-bar i{transition:none;} }
+@media (prefers-reduced-motion: reduce){ .sig-chip, .sig-chip .sig-bar i{transition:none;} .sig-chip[data-warn="1"], .sig-chip[data-warn="1"] .sig-ico{animation:none;} }
 body.filming .navi-wrap{opacity:0; pointer-events:none;}
 body.filming .hud-btns, body.filming .quick-bar{opacity:0; pointer-events:none;}
 .hud-btns{display:flex; flex-direction:column; gap:2px; pointer-events:auto;}

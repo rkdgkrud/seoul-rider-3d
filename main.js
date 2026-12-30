@@ -1576,8 +1576,18 @@ function updateSpeedo(){
 }
 /* v86 — 🚦 교차로 접근 중 신호등 남은 시간 칩 (#sigChip · 내비 클러스터 맨 아래 · updateHUD 8Hz 에서 갱신)
    · 표시 조건: 도로 주행(drive · 배달/자유주행 모두) · 시작 후 · 페이드 아웃 아님 · 힐링 뷰 아님 · 헬기 아님 + 전방 ≤45m 신호 교차로
-   · 숨김: 교차로를 지났거나 멈어짐(앞 신호 없음) · 살내 · 힐링 뷰 · 도보 → 자동 숨김(자리 유지 · 레이아웃 점프 0) */
+   · 숨김: 교차로를 지났거나 멈어짐(앞 신호 없음) · 살내 · 힐링 뷰 · 도보 → 자동 숨김(자리 유지 · 레이아웃 점프 0)
+   v88 — 🚦 남은 초 옆에 앞 교차로까지 거리(Xm) 병기 + 신호 임박(data-warn="1") 은은한 맥동
+   · 거리 = 교차로 중심까지 직선거리 반올림(m · sigAheadInfo().dist) · aria-label 에도 '· Xm 앞' 포함
+   · data-warn="1" = 앞 교차로 ≤25m 이고 (노란불 || 초록불 && sec ≤ 3) 일 때만 · 빨간불(정지 |speed|<1.5 포함)은 맥동 없이 차분하게 */
 let _sigChipKey = '', _sigChipOn = false, _sigChipPct = -1;
+function sigWarnState(info){
+  if(!info) return false;
+  if(info.dist > 25) return false;
+  if(info.state === 'yellow') return true;
+  if(info.state === 'green' && info.sec <= 3) return true;
+  return false;
+}
 function updateSigChip(){
   const el = $('sigChip'); if(!el) return;
   let info = null;
@@ -1591,15 +1601,19 @@ function updateSigChip(){
     el.classList.toggle('off', !show);
     if(show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
   }
-  if(!show){ if(_sigChipKey){ _sigChipKey = ''; el.removeAttribute('data-state'); el.removeAttribute('data-axis'); el.removeAttribute('aria-label'); } return; }
+  if(!show){ if(_sigChipKey){ _sigChipKey = ''; el.removeAttribute('data-state'); el.removeAttribute('data-axis'); el.removeAttribute('data-warn'); el.removeAttribute('aria-label'); } return; }
   const ico = info.state === 'green' ? '🟢' : info.state === 'yellow' ? '🟡' : '🔴';
   const nm = info.state === 'green' ? '초록' : info.state === 'yellow' ? '노랑' : '빨강';
-  const key = info.axis + '|' + info.state + '|' + info.sec + '|' + info.ix + ',' + info.iz;
+  const distM = Math.max(1, Math.round(info.dist));   // v88 — 앞 교차로까지 남은 거리(m)
+  const warn = sigWarnState(info);                     // v88 — 신호 임박 펄스(≤25m · 노란불 / 초록 ≤3초 · 빨간불은 0)
+  const key = info.axis + '|' + info.state + '|' + info.sec + '|' + distM + '|' + (warn ? 'w' : '') + '|' + info.ix + ',' + info.iz;
   if(key !== _sigChipKey){
     _sigChipKey = key;
     $('sigIco').textContent = ico; $('sigSec').textContent = info.sec;
+    const sd = $('sigDist'); if(sd) sd.textContent = distM;
     el.dataset.state = info.state; el.dataset.axis = info.axis;
-    el.setAttribute('aria-label', '앞 교차로 신호등 ' + nm + ' · ' + info.sec + '초 남음');
+    if(warn) el.dataset.warn = '1'; else el.removeAttribute('data-warn');
+    el.setAttribute('aria-label', '앞 교차로 신호등 ' + nm + ' · ' + info.sec + '초 남음 · ' + distM + 'm 앞');
   }
   const pct = Math.max(0, Math.min(100, Math.round(info.remain / Math.max(0.1, info.total) * 100)));
   if(pct !== _sigChipPct){ _sigChipPct = pct; const f = $('sigFill'); if(f) f.style.width = pct + '%'; }
@@ -11701,7 +11715,7 @@ function boot(){
     navBeacon:navBeacon, navBeam:navBeam, navRing:navRing, navRing2:navRing2, navTex:navTex,
     navTune:{max:NAV_MAX, lineMax:NAV_LINE_MAX, flow:NAV_FLOW_SPEED, spacing:NAV_SPACING, arriveR:NAV_ARRIVE_R},
     // v86 — QA 훅: 신호등 남은 시간 칩(전방 신호 교차로 탐색 · 남은 시간 · 칩 상태)
-    sigAheadInfo:sigAheadInfo, sigRemain:(ix,iz,axis,t)=>W.sigRemain(ix,iz,axis,t), sigChipRange:SIG_CHIP_RANGE, updateSigChip:updateSigChip,
+    sigAheadInfo:sigAheadInfo, sigRemain:(ix,iz,axis,t)=>W.sigRemain(ix,iz,axis,t), sigChipRange:SIG_CHIP_RANGE, updateSigChip:updateSigChip, sigWarnState:sigWarnState,
     // v87 — QA 훅: 소프트 핸들링(조향 곡선·중앙 복귀 감쇠·약한 방향 보정)
     softSteerCurve:softSteerCurve, softAssist:softAssistCalc, softRoadInfo:softRoadInfo, softTune:SOFT_TUNE,
     softState:()=>({ on:!!G.settings.softSteer, steerSm:+(Number(G.steerSm)||0).toFixed(4), t:+nowT.toFixed(4), simT:+simT.toFixed(4),
