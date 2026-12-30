@@ -361,6 +361,8 @@ canvas.spark{width:64px; height:30px; flex:0 0 auto;}
 .mkt-ticker.tone-down{border-color:rgba(255,107,129,.5);}
 .mkt-ticker.tone-mix{border-color:rgba(255,209,102,.45);}
 .mt-cnt{flex:0 0 auto; font-family:"Barlow Condensed", Pretendard, sans-serif; font-weight:700; color:var(--muted);}
+/* v82 — 주식 완화 규칙 1줄 안내(시세 10초·수수료·단타 잠금·속보 선반영) */
+.mkt-rule{font-size:10px; line-height:1.35; color:#a9bdd6; letter-spacing:-.1px; padding:5px 9px; margin:0 0 6px; border-radius:10px; border:1px dashed rgba(255,255,255,.14); background:rgba(255,255,255,.035); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .sd-hold + .sd-hold2{margin:-4px 0 9px;}
 .sd-hold2{display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); margin:2px 0 2px;}
 .sd-hold2 b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px;}

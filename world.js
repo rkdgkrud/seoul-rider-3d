@@ -1021,20 +1021,33 @@ const SIG = {
   onY:new THREE.MeshBasicMaterial({color:0xffc531, fog:false, toneMapped:false}), offY:new THREE.MeshBasicMaterial({color:0x1f1704, fog:false}),
   onG:new THREE.MeshBasicMaterial({color:0x3dff8a, fog:false, toneMapped:false}), offG:new THREE.MeshBasicMaterial({color:0x061a0e, fog:false})
 };
+/* v82 — 신호등 밀도 완화: 7×7=49개 교차로 중 체커보드 25곳(약 49% 축소)만 신호 운영.
+   교차로 격자 인덱스 i=(ix+120)/40 · j=(iz+120)/40 의 (i+j) 짝수 = 주요 교차로.
+   → 도로별 신호 간격 40m → 80m (짧은 연속 교차로 제거) · 3D 신호등(sigHeads)·시세 위반 판정 모두 이 함수 하나만 본다(1:1 정합) */
+W.hasSignal = function(ix, iz){
+  const i = Math.round((ix + 120) / 40), j = Math.round((iz + 120) / 40);
+  return (((i + j) % 2) + 2) % 2 === 0;
+};
 function sigOffset(ix, iz){ return ((((ix+120)/40)*3 + ((iz+120)/40)*5) % 7 + 7) % 7; }
-W.signalAt = function(ix, iz, axis, t){
-  const cyc = 26, p = (((t + sigOffset(ix,iz)) % cyc) + cyc) % cyc;
+const SIG_CYC = 26;
+W.signalInfo = function(ix, iz, axis, t){
+  if(!W.hasSignal(ix, iz)) return null;
+  const p = (((t + sigOffset(ix,iz)) % SIG_CYC) + SIG_CYC) % SIG_CYC;
   if(axis === 'NS'){
-    if(p < 10) return 'green';
-    if(p < 12) return 'yellow';
-    return 'red';
+    if(p < 10) return {state:'green', redAge:0, phase:p};
+    if(p < 12) return {state:'yellow', redAge:0, phase:p};
+    return {state:'red', redAge:p - 12, phase:p};
   } else {
-    if(p >= 12 && p < 22) return 'green';
-    if(p >= 22 && p < 24) return 'yellow';
-    return 'red';
+    if(p >= 12 && p < 22) return {state:'green', redAge:0, phase:p};
+    if(p >= 22 && p < 24) return {state:'yellow', redAge:0, phase:p};
+    return {state:'red', redAge:(p >= 24 ? p - 24 : p + 2), phase:p};   // 24~26 red → 자정 wrap 후 0~12 도 red (빨간불 경과 = p+2)
   }
 };
-/* 현재 위치가 교차로 안이면 {ix, iz, key, state} 반환 */
+W.signalAt = function(ix, iz, axis, t){
+  const s = W.signalInfo(ix, iz, axis, t);
+  return s ? s.state : null;
+};
+/* 현재 위치가 교차로 안이면 {ix, iz, key, state, redAge} 반환 · 신호 없는 교차로는 null */
 W.signalAtPos = function(x, z, axis, t){
   let ix = null, iz = null, best = 99;
   for(const r of D.roads){ const d = Math.abs(x - r); if(d < best){ best = d; ix = r; } }
@@ -1042,15 +1055,19 @@ W.signalAtPos = function(x, z, axis, t){
   best = 99;
   for(const r of D.roads){ const d = Math.abs(z - r); if(d < best){ best = d; iz = r; } }
   if(best > D.roadHalf + 1.2) return null;
-  return {ix:ix, iz:iz, key:ix+','+iz, state:W.signalAt(ix, iz, axis, t)};
+  const si = W.signalInfo(ix, iz, axis, t);
+  if(!si) return null;
+  return {ix:ix, iz:iz, key:ix+','+iz, state:si.state, redAge:si.redAge};
 };
 function buildSignals(){
-  // 확장 5×5=25개 교차로 신호등 — InstancedMesh(공용 지오메트리·머티리얼)로 저비용 렌더
+  // v82 — 신호 운영 교차로(체커보드 25곳)만 신호등 생성 · InstancedMesh(공용 지오메트리·머티리얼)로 저비용 렌더
   const poleMat = SR.mat(0x20242f);
   const headMat = SR.mat(0x0d1018);
   const bulbMat = new THREE.MeshBasicMaterial({color:0xffffff, fog:false, toneMapped:false});
   const R = D.roads, N = R.length;
-  const poleN = N*N*4, headN = N*N*4;
+  const sigList = []; for(const ix of R) for(const iz of R) if(W.hasSignal(ix, iz)) sigList.push([ix, iz]);
+  W.sigCount = sigList.length; W.sigTotal = N*N;
+  const poleN = sigList.length*4, headN = sigList.length*4;
   const poles = new THREE.InstancedMesh(G.cyl, poleMat, poleN);
   const arms = new THREE.InstancedMesh(G.box, poleMat, headN);
   const houses = new THREE.InstancedMesh(G.box, headMat, headN);
@@ -1062,7 +1079,8 @@ function buildSignals(){
   let pi = 0, hi = 0;
   const cOn = {r:new THREE.Color(0xff3048), y:new THREE.Color(0xffc531), g:new THREE.Color(0x3dff8a)};
   const cOff = {r:new THREE.Color(0x1f0609), y:new THREE.Color(0x1f1704), g:new THREE.Color(0x061a0e)};
-  for(const ix of R) for(const iz of R){
+  for(const sg of sigList){
+    const ix = sg[0], iz = sg[1];
     for(const sx of [-1,1]) for(const sz of [-1,1]){
       d.position.set(ix + sx*7.4, 2.8, iz + sz*7.4); d.rotation.set(0,0,0); d.scale.set(0.09, 5.6, 0.09); d.updateMatrix(); poles.setMatrixAt(pi++, d.matrix);
     }
@@ -1087,6 +1105,7 @@ function buildSignals(){
   for(const m of [bR, bY, bG]) if(m.instanceColor) m.instanceColor.needsUpdate = true;
   W.sigBulbs = {r:bR, y:bY, g:bG};
   W.sigColors = {on:cOn, off:cOff};
+  W.sigPoles = {poles:poles, arms:arms, houses:houses};
 }
 function updateSignals(t){
   const B = W.sigBulbs; if(!B) return;
@@ -1094,7 +1113,7 @@ function updateSignals(t){
   const C = W.sigColors;
   for(const h of W.sigHeads){
     const st = W.signalAt(h.ix, h.iz, h.axis, t);
-    if(st === h.state) continue;
+    if(!st || st === h.state) continue;
     h.state = st;
     B.r.setColorAt(h.idx, st === 'red' ? C.on.r : C.off.r);
     B.y.setColorAt(h.idx, st === 'yellow' ? C.on.y : C.off.y);
