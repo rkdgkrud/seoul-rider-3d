@@ -825,11 +825,13 @@ body.filming .zone-badge, body.filming .zone-banner, body.filming .hud-sub-row{o
 .mp-badge{pointer-events:auto; align-self:flex-end; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 10px 0 8px;
   border-radius:999px; background:rgba(6,20,16,.82); border:1px solid rgba(94,230,168,.55); color:#d9ffe9;
   font-size:11px; font-weight:800; letter-spacing:.01em; white-space:nowrap; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
-  box-shadow:0 4px 14px rgba(0,0,0,.4), 0 0 12px rgba(94,230,168,.22); animation:popIn .25s;}
+  box-shadow:0 4px 14px rgba(0,0,0,.4), 0 0 12px rgba(94,230,168,.22); animation:mpBadgeFade .25s ease;}
 .mp-badge b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:14px; color:#9dffcf;}
 .mp-badge .mp-dot{width:7px; height:7px; border-radius:50%; background:#3ee68b; box-shadow:0 0 8px #3ee68b; animation:blink 1.2s infinite;}
 .mp-badge.near{border-color:rgba(94,230,168,.95); box-shadow:0 0 16px rgba(94,230,168,.5), 0 4px 14px rgba(0,0,0,.4);}
 .mp-badge:active{transform:scale(.95);}
+/* v91 — 동시접속 배지 등장은 opacity 페이드만(scale/translate 금지): popIn 의 scale(.96) 이 노출 순간 터치 타깃 높이를 42.8px(<44)로 재이던 문제 보정 */
+@keyframes mpBadgeFade{from{opacity:0;} to{opacity:1;}}
 
 /* ---- 💎 캐시 전용 배지들 ---- */
 .cash-badge{display:inline-block; font-size:9px; font-weight:800; letter-spacing:.02em; padding:2px 6px; border-radius:999px;
@@ -1820,7 +1822,7 @@ body.call-on .route{top:calc(var(--safe-t) + 304px);}
 body.call-on .buffs{top:calc(var(--safe-t) + 382px);}
 .call-btns .btn{flex:1; height:44px; min-height:44px;}
 .receipt .btn{height:44px; min-height:44px;}
-.mp-badge{height:44px; min-height:44px; min-width:44px; padding:0 14px 0 12px; font-size:12px;}
+.mp-badge{height:44px; min-height:44px; min-width:44px; padding:0 14px 0 12px; font-size:12px; line-height:1; justify-content:center; align-items:center; box-sizing:border-box;}
 .mp-badge b{font-size:16px;}
 .pill.sm{height:44px; min-height:44px; padding:0 14px; font-size:13px;}
 .heal-exit{height:44px; min-height:44px; min-width:44px; padding:0 14px 0 12px; font-size:12.5px;}
