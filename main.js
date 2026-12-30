@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v107';
+const APP_VER = 'v108';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8625,6 +8625,62 @@ function refreshLedgerUpkeep(){
   }
   return true;
 }
+/* 🧾 v108 — 가계부 시트가 열려 있을 때 영수증 상세까지 '새로 연 openLedger()' 와 100% 일치하도록 in-place DOM 동기화
+   · 전체 재렌더 0(살아있는 sheetBody 는 그대로 두고 DOMParser 로 fresh HTML 파싱해 필요한 노드만 패치) · 컨테이너 노드 참조 보존 · 스크롤 보존 · 닫혀 있으면 첫 줄 return
+   · 빌더는 openLedger 와 같은 ledgerSheetHtml() 단일 헬퍼 · 호출: redLightViolation() · onAccident() · completeDelivery() 성공 경로 끝 */
+function ledgerNodeKey(n){
+  if(n.nodeType === 3) return '#t';
+  if(n.nodeType !== 1) return '#' + n.nodeType;
+  let mark = '';
+  for(const a of ['data-lg-kpi-strip', 'data-lg-kpi-sub', 'data-lg-kpi', 'data-safe-sum', 'data-safe-meta', 'data-refuel', 'data-repair']) if(n.hasAttribute(a)) mark += '[' + a + '=' + n.getAttribute(a) + ']';
+  const cls = String(n.className || '').split(/\s+/).filter(c => c && !/^(zero|neg|warn|done|on|rain|active|is-record)$/.test(c)).join(' ');   // 톤 클래스(zero/neg/warn/done)는 키에서 제외 → 값이 바뀌어도 같은 노드 유지
+  let own = '';
+  for(let c = n.firstChild; c; c = c.nextSibling) if(c.nodeType === 3) own += c.nodeValue;
+  own = own.replace(/\s+/g, ' ').trim();
+  if(!n.firstElementChild) return n.tagName + '|' + mark + '|' + cls + '|' + (cls ? own.slice(0, 24) : '');   // 리프(b·span 등)는 텍스트가 값이라 키에 넣지 않는다
+  const sp = n.firstElementChild;
+  const lbl = (sp.tagName === 'SPAN' ? (sp.textContent || '') : '').replace(/[0-9][0-9,.\s]*/g, '#').replace(/\s+/g, ' ').trim().slice(0, 24);
+  return n.tagName + '|' + mark + '|' + cls + '|' + own.slice(0, 24) + '|' + lbl;
+}
+function ledgerMorphNode(live, next){
+  if(live.nodeType !== next.nodeType || (live.nodeType === 1 && live.tagName !== next.tagName)){
+    live.parentNode.replaceChild(next.cloneNode(true), live); return;
+  }
+  if(live.nodeType === 3){ if(live.nodeValue !== next.nodeValue) live.nodeValue = next.nodeValue; return; }
+  if(live.nodeType !== 1) return;
+  const la = live.attributes, na = next.attributes;
+  for(let i = la.length - 1; i >= 0; i--){ const nm = la[i].name; if(!next.hasAttribute(nm)) live.removeAttribute(nm); }
+  for(let i = 0; i < na.length; i++){ const nm = na[i].name, v = na[i].value; if(live.getAttribute(nm) !== v) live.setAttribute(nm, v); }
+  ledgerMorphChildren(live, next);
+}
+function ledgerMorphChildren(liveParent, nextParent){
+  let l = liveParent.firstChild, n = nextParent.firstChild;
+  while(n){
+    const nk = ledgerNodeKey(n);
+    if(!l){ liveParent.appendChild(n.cloneNode(true)); n = n.nextSibling; continue; }
+    if(ledgerNodeKey(l) === nk){ const lnext = l.nextSibling; ledgerMorphNode(l, n); l = lnext; n = n.nextSibling; continue; }
+    let m = l.nextSibling, found = null;
+    while(m){ if(ledgerNodeKey(m) === nk){ found = m; break; } m = m.nextSibling; }
+    if(found){
+      while(l !== found){ const x = l.nextSibling; liveParent.removeChild(l); l = x; }
+      const lnext = l.nextSibling; ledgerMorphNode(l, n); l = lnext; n = n.nextSibling;
+    } else {
+      liveParent.insertBefore(n.cloneNode(true), l);
+      n = n.nextSibling;
+    }
+  }
+  while(l){ const x = l.nextSibling; liveParent.removeChild(l); l = x; }
+}
+function refreshLedgerDetail(){
+  if(!G.ledger || G.sheetId !== 'ledger' || !baseSheetOpen()) return false;
+  const body = $('sheetBody'); if(!body) return false;
+  if(!body.querySelector('.lg-kpi-strip[data-lg-kpi-strip="1"]')) return false;
+  const doc = new DOMParser().parseFromString(ledgerSheetHtml(), 'text/html');
+  const st = body.scrollTop;
+  ledgerMorphChildren(body, doc.body);
+  if(body.scrollTop !== st) body.scrollTop = st;
+  return true;
+}
 /* 🏆 v107 — 인생 목표 순자산 파츠 1줄 · 마일스톤 행 계산 단일 헬퍼(openLedger · refreshLedgerUpkeep 공용 · 출력 v106 과 byte-identical) */
 function ledgerNwPartsText(nwp){
   return '현금 ' + U.won(nwp.cash) + ' · 주식 ' + U.won(nwp.stocks) + ' · 예적금 ' + U.won(nwp.savings || 0) + ' · 보증금 ' + U.won(nwp.deposits)
@@ -8636,11 +8692,8 @@ function ledgerMsInfo(m, nwp, HM){
   return {done:done, pct:pct, head:m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' ', width:(done ? 100 : Math.max(0, pct)) + '%'};
 }
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
-function openLedger(){
-  if(!G.ledger) return;
-  SR.Audio.sfx('tap');
+function ledgerSheetHtml(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
-  if(L.unseen != null){ L.unseen = null; saveProfile(); updateHUD(); }
   const rain = !!(W.moodCfg && W.moodCfg.rain === 1);
   const dateOf = dayLabel;   // v19 — 12/31 다음은 1/1 (월 경계 표기 수정)
   const row = (label, val, cls) => '<div class="lg-row' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span><b>' + val + '</b></div>';
@@ -9109,7 +9162,15 @@ function openLedger(){
       + '</div>';
   }
   h += '<div class="note">💡 현실 비용은 게임 날짜가 바뀔 때(밤 12시 넘김 또는 집에서 취침) 한 번에 정산돼요. 현금이 부족하면 남은 금액은 미납으로 남고 💳 신용점수 −' + Math.abs(D.credit.delta.delinquent) + ' 연체로 기록돼요. 마통 이자는 정산 때 잔액에 가산돼요. 💳 카드는 결제일(30일마다)에 생활비 정산 후 남은 현금에서 자동 출금되고, 부족하면 미납 이월 + 신용 −' + D.card.penalty + ' 카드 연체 — 무연체 ' + D.card.cleanDays + '일을 넘기면 신용 +' + D.card.cleanBonus + ' 회복. 🚗 차 할부는 카드 청구서 다음 순서로 자동 출금되고, 부족하면 연체 + 신용 −' + D.vehicleLoan.penalty + ' · ' + D.vehicleLoan.repoMiss + '회 연체 시 차량 압류·회수(스쿠터 복귀). 🚗 자동차세는 ' + D.carLife.taxCycleDays + '일마다(연 2회) 소유 중인 바이크·슈퍼카·헬기에 부과되고, 중고 시세는 ' + D.carLife.depEveryDays + '일마다 −' + Math.round(D.carLife.depRate * 100) + '% 감가(하한 차값의 ' + Math.round(D.carLife.minRatio * 100) + '%)돼요. 🧾 배달 완료 때 팁 제외 배달 수수료의 3.3%가 원천징수(기납부 세액)되고, ' + D.taxLife.nhi.cycleDays + '일마다 지역 건강보험료(기본 ' + U.won(D.taxLife.nhi.base) + ' + 월소득 3.5% + 재산 0.05% · ' + U.won(D.taxLife.nhi.min) + '~' + U.won(D.taxLife.nhi.max) + ' · 미납 시 신용 −' + D.taxLife.nhi.penalty + '), ' + D.taxLife.incomeTax.cycleDays + '일마다 종합소득세(과세표준 = 연 수수료 × 50% × 6%/15% 누진 − 기납부 원천징수 · 환급이면 입금 · 미납 시 신용 −' + D.taxLife.incomeTax.penalty + ')가 정산돼요. 🏠 자가 주택담보대출은 30일마다 원리금 균등 상환(이자 우선 → 원금 차감 · 이자만 그날 비용 · 부족 시 연체 신용 −' + D.mortgage.penalty + ' · ' + D.mortgage.auctionMiss + '회 연체 시 경매)으로 정산되고, 중도상환수수료는 ' + (D.mortgage.prepayFeeRate * 100).toFixed(1) + '%예요. 🏠 자가 시세는 ' + D.homeMarket.cycleDays + '게임일마다 −' + Math.round(-D.homeMarket.minDelta * 100) + '%~+' + Math.round(D.homeMarket.maxDelta * 100) + '% 변동(금리 인상 속보 ↓ · 동결·호황 ↑)하고, 매도 정산은 시세 − 중개수수료 ' + Math.round(D.housing2.sellFee * 100) + '% − 양도세(1세대 1주택 ' + D.homeMarket.exemptHoldDays + '일↑ 비과세 / 그 외 차익 ' + Math.round(D.homeMarket.capitalTaxRate * 100) + '%) − 주담대 잔액이에요. 🏠 보유세(재산세)는 자가 소유 주택만 ' + D.propertyTax.cycleDays + '일마다(연 1회) 부과되고(전세·월세는 0원), 과세표준 = 현재 시세 × 공정시장가액비율 ' + Math.round(D.propertyTax.fairRatio * 100) + '%(1주택 특례 ' + Math.round(D.propertyTax.fairRatioSingle * 100) + '%) · 누진 0.10~0.40% + 도시지역분 0.14% + 지방교육세(본세 20%)를 합친 총액 1회만 차감돼요(부족 시 미납 이월 + 신용 −' + D.propertyTax.penalty + '). 🛡️ 전세보증보험(가상 HUG형)은 전세 거주 주택만 보증료율 연 ' + (D.jeonseGuard.premiumRate * 100).toFixed(2) + '%(365게임일마다 1회 일시 납부 · 이중 차감 0)이고, 가입 중이면 역전세/보증금 미반환 만기 이벤트에서 보증금 100% 보전 + 🧠 멘탈 방어, 미가입이면 보증금 ' + Math.round(D.jeonseGuard.delayRate * 100) + '% 지연 + 🧠 멘탈 −' + D.jeonseGuard.mentalPenalty + '예요. 🔄 계약갱신은 ' + D.jeonseGuard.renewalCycleDays + '게임일(2년) 주기 · 갱신 청구권 1회 · 최대 +' + Math.round(D.jeonseGuard.renewalMaxRaise * 100) + '% 보증금 상한이고, 역전세 기준은 현재 시세 × ' + Math.round(D.jeonseGuard.riskFactor * 100) + '% < 전세 보증금이에요. ⏳ 전세 중도 퇴거·이사 시: 비역전세이거나 보증보험 유효면 <b>100% 즉시 반환</b>, 역전세 + 보증보험 미가입이면 <b>' + Math.round((1 - D.jeonseGuard.pendingRate) * 100) + '% 즉시 + ' + Math.round(D.jeonseGuard.pendingRate * 100) + '% 반환 대기</b>(' + D.jeonseGuard.pendingDays + '게임일 뒤 자동 회수 · ⏳ 지연이자 연 ' + (D.jeonseGuard.pendingInterestRate * 100).toFixed(1) + '% 일할 30일(100원 반올림 · 회수일 지나면 일할 가산) · 🧠 멘탈 −' + D.jeonseGuard.pendingMentalPenalty + ' · 반환 대기 보증금은 순자산에 채권으로 포함)예요. 🏠 집주인 실거주 통보(갱신 청구권 사용 완료 후 재계약 시점)가 오면 이사/매수를 준비하세요. 🏠 <b>이사 D-N</b> — 실거주 통보 후 ' + D.jeonseGuard.moveOutDays + '게임일 카운트다운(기한 초과 시 자동 이사) · 이사 비용 패키지 📦 포장이사 ' + U.won(D.jeonseGuard.movePackingCost) + ' / 🚚 용달 ' + U.won(D.jeonseGuard.moveVanCost) + ' · 🧹 입주청소 ' + U.won(D.jeonseGuard.moveCleanCost) + '(100원 반올림) · 현금 부족 시 안전 다운그레이드(원룸 월세 → 고시원 월세 → 반지하 임시 숙소 · 셀프 이사) · 새 전세·월세 계약 중개보수 = 보증금 × ' + (D.jeonseGuard.moveBrokerLow * 100).toFixed(1) + '%(' + U.won(D.jeonseGuard.moveBrokerCut) + ' 미만) / ' + (D.jeonseGuard.moveBrokerHigh * 100).toFixed(1) + '%(이상) 1회 · 이사·중개보수는 결제 때 선불 처리(이중 차감 0). 🏦 전세자금대출은 전세 보증금의 최대 ' + Math.round(D.jeonseLoan.ltv * 100) + '%(LTV · 100원 단위 내림)까지 실행(신용 연동 연 ' + (D.jeonseLoan.goodApr * 100).toFixed(1) + '%/700↑ · ' + (D.jeonseLoan.baseApr * 100).toFixed(1) + '% · ' + (D.jeonseLoan.badApr * 100).toFixed(1) + '%/500↓)되고, ' + D.jeonseLoan.cycleDays + '게임일마다 이자(잔액 × 연금리 ÷ 365 × ' + D.jeonseLoan.cycleDays + '일 · 100원 반올림)가 자동 출금(현금 부족 시 연체 · 신용 −' + D.jeonseLoan.penalty + ')되며, 전세 퇴거 시 즉시 반환 보증금에서 대출 잔액이 <b>선순위로 자동 상환</b>돼 남은 차액만 현금 입금돼요. 전세자금대출 잔액은 순자산에서 빚으로 차감돼요. 📈 변동금리는 기준금리 속보(인상 +0.5%p / 인하 −0.5%p / 동결 0)를 계약 기준금리에 더해 납입일마다 반영하고 하한 ' + (D.jeonseLoan.varFloor * 100).toFixed(1) + '% / 상한 ' + (D.jeonseLoan.varCap * 100).toFixed(1) + '%로 클램프해요. 🔄 저금리 대환은 신규 금리(현재 신용 구간 + 속보)가 현재 적용 금리보다 낮을 때만 1회 수수료 잔액 × ' + (D.jeonseLoan.refiFeeRate * 100).toFixed(1) + '%(100원 반올림 · 최소 0 · ' + D.jeonseLoan.refiCooldownDays + '게임일 쿨다운 · 대환 수수료는 이미 결제한 선불 비용)로 전환할 수 있어요. 🏠 월세 전환은 전세 계약을 월세로 바꾸며 반환 보증금 차액에서 대출을 선순위 상환하고(역전세+보증보험 미가입은 70% 즉시 / 30% 반환 대기), 월세 단계가 없는 집은 보증금 ' + Math.round(D.jeonseLoan.convKeepRate * 100) + '%만 남기고 전월세전환율 연 ' + Math.round(D.jeonseLoan.convAnnualRate * 100) + '%로 월세를 산정해요. ⏳ 납입 유예는 보증금 반환 지연(pendingDeposit) 중 1회 30게임일(유예 가산금리 연 +0.5%p 1회 가산 · 연체/신용 하락 0 · pending 회수 시 잔여 전세대출 선순위 상환)이고, 🏠 같은 집 매수 전환은 보증금 환급(역전세 70/30 그대로)에서 전세대출을 선순위 상환하고 남은 자기자본 + 현금으로 주담대 60% 매수(취득세 1.1% · 2단계 확인)예요. 🏦 <b>만기 연장</b> — 계약 갱신 때 전세자금대출 만기도 새 갱신일(+' + D.jeonseGuard.renewalCycleDays + '일)로 연장되고 연장 수수료 = 잔액 × ' + (D.jeonseLoan.extFeeRate * 100).toFixed(1) + '%(100원 반올림 · 최소 ' + U.won(D.jeonseLoan.extFeeMin) + ')· 금리 재산정 옵션(현재 신용 + 속보 기준 금리가 현재보다 낮을 때만) · 🔄 <b>인상분 추가 대출</b> — 새 보증금 × ' + Math.round(D.jeonseLoan.ltv * 100) + '% 한도 재계산 → 추가 대출 = min(인상분, 새 한도 − 기존 잔액)로 기존 잔액 + 추가 대출 ≤ 새 보증금 × ' + Math.round(D.jeonseLoan.ltv * 100) + '% 캡.</div>';
-  openSheet('🧾 현실 가계부', h, 'ledger');
+  return h;
+}
+/* 🧾 v108 — 가계부 시트 열기(단일 빌더 ledgerSheetHtml 재사용 · 출력 v107 과 byte-identical · 부수효과는 여기서만) */
+function openLedger(){
+  if(!G.ledger) return;
+  SR.Audio.sfx('tap');
+  const L = G.ledger;
+  if(L.unseen != null){ L.unseen = null; saveProfile(); updateHUD(); }
+  openSheet('🧾 현실 가계부', ledgerSheetHtml(), 'ledger');
 }
 
 /* ============ 🎭 v19 현실 세태 랜덤 이벤트 28종 · 멘탈/평판 ============ */
@@ -9411,6 +9472,7 @@ function onAccident(){
   if(hadClean) toast('<span style="white-space:nowrap">🛡️ 무사고 기록 리셋</span>', 'warn', 2600);
   saveProfile(); updateHUD();
   try { refreshLedgerKpi(); } catch(e){}   // 🔄 v106 — 가계부 시트가 열려 있으면 접촉사고 즉시 순수익·어제 대비 증감·안전운전 요약 in-place 갱신(닫혀 있으면 무부하)
+  try { refreshLedgerDetail(); } catch(e){}   // 🧾 v108 — 시트 연 채 영수증 상세(처리비 행·현실 비용·선불·히어로·cashDue·순자산)까지 새로 연 openLedger 와 100% 일치 in-place 갱신
 }
 /* ⛽🔧 연료 · 정비 경고 토스트 (1회씩) — frame()에서 호출 */
 function updateUpkeepWarn(){
@@ -9683,6 +9745,7 @@ function completeDelivery(){
   else if(sigOk && safeBonus) playSafeChime('milestone');
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
   try { refreshLedgerKpi(); } catch(e){}   // 🔄 v104 — 가계부 시트가 열려 있으면 배달·순수익·서브 힌트·안전운전 즉시 갱신(닫혀 있으면 무부하)
+  try { refreshLedgerDetail(); } catch(e){}   // 🧾 v108 — 시트 연 채 영수증 상세(매출·수수료·안전운전 보너스·배달 건수·현금·cashDue·순자산)까지 새로 연 openLedger 와 100% 일치 in-place 갱신
 }
 function updateDelivery(dt, t){
   const d = G.delivery;
@@ -9924,6 +9987,7 @@ function redLightViolation(){
   }
   saveProfile();
   try { refreshLedgerKpi(); } catch(e){}   // 🔄 v104 — 가계부 시트가 열려 있으면 신호위반·안전운전 요약 즉시 갱신(닫혀 있으면 무부하)
+  try { refreshLedgerDetail(); } catch(e){}   // 🧾 v108 — 시트 연 채 영수증 상세(벌금 행·현실 비용·선불·히어로·cashDue·순자산)까지 새로 연 openLedger 와 100% 일치 in-place 갱신
 }
 /* v85 — 신호위반 판정 단일 규칙(3D 신호등 상태·유예·저속 오탐·쿨다운 · v82 기반 대폭 완화)
    · 빨간불이 아니면 0 (초록·황색·신호 없음)
@@ -12096,6 +12160,7 @@ function boot(){
     openLedger:openLedger, settleLedgerDay:settleLedgerDay, ledgerTotals:ledgerTotals, ledgerAddFood:ledgerAddFood, ledgerAddKm:ledgerAddKm, ledgerBlankToday:ledgerBlankToday,
     refreshLedgerKpi:refreshLedgerKpi, ledgerKpiInfo:ledgerKpiInfo, ledgerDeltaInfo:ledgerDeltaInfo, ledgerSafeInfo:ledgerSafeInfo,   // 🔄 v104 — 실시간 KPI 갱신·단일 계산 헬퍼 QA 훅
     refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
+    refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
