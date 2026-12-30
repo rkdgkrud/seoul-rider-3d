@@ -8329,7 +8329,7 @@ function ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total){
   if(pay.rain) t.rainDeliveries++;
   if(pay.peak) t.peakDeliveries++;
   if(d.late) t.late++;
-  t.violations += d.violations || 0;
+  // 🧾 v100 — t.violations(오늘 신호위반)는 redLightViolation()에서 위반 즉시 +1 실시간 반영 · 여기서 다시 더하지 않음(중복 계상 0)
   t.starSum += stars; t.starN++;
 }
 /* 📺 광고 보상 2배 — 매출 합계에는 더하되 항목별 합산과 구분해 adBonus로 따로 기록 */
@@ -9726,6 +9726,7 @@ function redLightViolation(){
   const hadSafe = safeStreakNow();   // 🛡️ v89 — 위반 시 연속 안전운전 초기화 안내용
   const fine = DL.violationFine, repLoss = 1, maintLoss = D.vehicleUpkeep.violationCond;   // 🚨 v96 — 실제 차감값과 토스트 수치가 같은 변수를 쓰도록 단일화(하드코딩 0)
   G.stats.violations++;
+  if(G.ledger && G.ledger.today) G.ledger.today.violations = Math.max(0, Math.floor(Number(G.ledger.today.violations) || 0)) + 1;   // 🧾 v100 — 오늘의 장부 '오늘 신호위반' 실시간 +1(배달 완료 전에도 openLedger에 즉시 반영 · ledgerOnDelivery 중복 가산 제거)
   G.cash = Math.max(0, G.cash - fine);
   if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
   G.sigCool = Math.max(0, Number(D.traffic && D.traffic.cool) || 0);   // v85 — 연쇄 벌금 방지 쿨다운(4.0초)
@@ -11358,6 +11359,8 @@ function openSettings(){
     h += '<div class="set-row"><button class="btn sm ghost set-toggle" data-reset="arm">🗑 저장 데이터 초기화…</button><span class="sr-hint">2단계 확인 후 진행</span></div>';
   }
   h += '<div class="note">⏸ <b>일시정지 안내</b>: 시트를 열면 배달 콜 타이머와 콜 생성이 멈춰요. 시트를 닫으면 다시 이어져요.<br>💡 현재 현금 <b>' + U.won(G.cash) + '</b> · 배달 <b>' + G.stats.deliveries + '건</b> · 캐릭터 <b>' + (g === 'male' ? '👨 남자' : '👩 여자') + '</b></div>';
+  // 🎉 v100 — 설정 시트 하단 앱 버전 1줄(작은 회색 · 새 버튼 0)
+  h += '<div class="set-ver" data-app-ver="v100" role="note">서울 배달 라이더 3D · v100</div>';
   openSheet('⚙️ 설정 · 옵션', h, 'settings');
 }
 function resetAllData(){
