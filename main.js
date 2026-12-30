@@ -19,7 +19,7 @@ const G = SR.G = {
   adFree:false, starterPack:false, welcomeBadge:false, firstPlayTs:0, adDelivCount:0, dailyAdGemDate:'', dailyAdBusy:false,
   receipt:null, receiptAdBusy:false, trialAdBusy:false,
   attendDay:0, attendLastDate:'',
-  stats:{deliveries:0, violations:0, stops:0, earned:0, cake:0},
+  stats:{deliveries:0, violations:0, stops:0, earned:0, cake:0, safeStreak:0, safeBest:0},
   buffs:{cine:0, rest:0, meal:0, date:0},
   dining:null,
   sound:true,
@@ -80,6 +80,7 @@ function loadState(){
   G.attendLastDate = S.get('attendLastDate', '') || '';
   const st = S.get('stats', null); if(st) Object.assign(G.stats, st);
   G.stats.safeStreak = Math.max(0, Math.floor(Number(G.stats.safeStreak) || 0));   // 🛡️ v89 안전운전 연속(무위반 연속 배달 · 기존 sr3d.stats 안 · 새 키 0)
+  G.stats.safeBest = Math.max(Math.floor(Number(G.stats.safeBest) || 0), G.stats.safeStreak);   // 🏆 v90 안전운전 최고 연속 기록(기존 sr3d.stats 안 · safeStreak보다 작으면 보정)
   const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; G.buffs.meal = bf.meal||0; G.buffs.date = bf.date||0; }
   G.sound = S.get('sound', true);
   G.gender = S.get('gender', 'male') === 'female' ? 'female' : 'male';
@@ -1103,8 +1104,8 @@ function wrSheetHtml(){
     +   '<div class="wr-hero-top"><span class="wr-week" data-wr-week="' + wrEsc(info.key) + '">' + wrEsc(info.key) + '</span>'
     +     '<span class="wr-period" data-wr-period="1">' + wrEsc(info.label) + '</span></div>'
     +   '<div class="wr-hero-sub">이번 주 내 배달 <b data-wr-mycount="1">' + myCount + '</b>건 · 참여 라이더 <b data-wr-participants="1">' + active + '</b>명 · ⏳ 일요일 23:59 마감</div>'
-    +   (()=>{ const sn = safeStreakNow(); const sa = '안전운전 ' + sn + '연속' + (safeStreakNext(sn) ? ' · ' + safeStreakNextText(sn) : '');
-            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span></div>'; })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑)
+    +   (()=>{ const sn = safeStreakNow(), sb = safeBestNow(); const sa = '안전운전 ' + sn + '연속 · 최고 ' + sb + '연속' + (safeStreakNext(sn) ? ' · ' + safeStreakNextText(sn) : '');
+            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span><span class="wr-safe-best" data-wr-safe-best="' + sb + '" role="status" aria-label="안전운전 최고 기록 ' + sb + '연속"><span aria-hidden="true">🏆</span> 최고 <b data-wr-safe-best-count="1">' + sb + '</b>연속</span></div>'; })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑)
     +   '<div class="wr-rewards" role="list" aria-label="주간 보상: 1위 50 다이아, 2위 30 다이아, 3위 10 다이아">'
     +     '<span class="wr-rw gold" role="listitem"><i>🥇</i>1위 <b>50💎</b></span>'
     +     '<span class="wr-rw silver" role="listitem"><i>🥈</i>2위 <b>30💎</b></span>'
@@ -9301,12 +9302,13 @@ function acceptCall(){
    · 신호위반(redLightViolation) 시 즉시 초기화 + '⚠️ 신호위반 — 연속 안전운전 초기화' 토스트 1줄 */
 const SAFE_TIER = { tipAt:3, tipCash:15000, modelAt:5, modelCash:30000, modelGems:2, masterAt:10, masterCash:60000, masterGems:5 };
 function safeStreakNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeStreak) || 0)); }
+function safeBestNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeBest) || 0)); }   // 🏆 v90 최고 연속 기록(위반 초기화에도 유지)
 function safeStreakBonus(n){
   n = Math.floor(Number(n) || 0);
   if(n <= 0) return null;
-  if(n % SAFE_TIER.masterAt === 0) return {kind:'master', title:'무사고 마스터', cash:SAFE_TIER.masterCash, gems:SAFE_TIER.masterGems, reason:'safe_streak_10'};
-  if(n % SAFE_TIER.modelAt === 0) return {kind:'model', title:'모범 라이더 보너스', cash:SAFE_TIER.modelCash, gems:SAFE_TIER.modelGems, reason:'safe_streak_5'};
-  if(n % SAFE_TIER.tipAt === 0) return {kind:'tip', title:'안전운전 팁', cash:SAFE_TIER.tipCash, gems:0, reason:'safe_streak_3'};
+  if(n % SAFE_TIER.masterAt === 0) return {kind:'master', title:'무사고 마스터', short:'무사고 마스터', cash:SAFE_TIER.masterCash, gems:SAFE_TIER.masterGems, reason:'safe_streak_10'};
+  if(n % SAFE_TIER.modelAt === 0) return {kind:'model', title:'모범 라이더 보너스', short:'모범 라이더', cash:SAFE_TIER.modelCash, gems:SAFE_TIER.modelGems, reason:'safe_streak_5'};
+  if(n % SAFE_TIER.tipAt === 0) return {kind:'tip', title:'안전운전 팁', short:'안전운전 팁', cash:SAFE_TIER.tipCash, gems:0, reason:'safe_streak_3'};
   return null;
 }
 function safeStreakNext(n){
@@ -9328,6 +9330,7 @@ function completeDelivery(){
   const safePrev = safeStreakNow();
   G.stats.safeStreak = sigOk ? (safePrev + 1) : 0;
   const safeN = safeStreakNow();
+  if(safeN > safeBestNow()) G.stats.safeBest = safeN;   // 🏆 v90 안전운전 최고 기록 갱신(신호위반 초기화에도 유지)
   const safeBonus = sigOk ? safeStreakBonus(safeN) : null;
   const safeCash = safeBonus ? safeBonus.cash : 0;
   const safeGems = safeBonus ? safeBonus.gems : 0;
@@ -9360,15 +9363,16 @@ function completeDelivery(){
         : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
     + (sigOk
         ? '<div class="row" data-safe-row="streak"><span>🛡️ 안전운전 연속</span><b data-safe-streak="' + safeN + '">' + safeN + '연속</b></div>'
-          + (safeBonus ? '<div class="row plus" data-safe-bonus="' + safeBonus.kind + '" data-safe-cash="' + safeCash + '" data-safe-gems="' + safeGems + '"><span>🛡️ ' + safeBonus.title + ' (' + safeN + '연속)</span><b>+' + U.won(safeCash) + (safeGems ? ' · 💎 +' + safeGems : '') + '</b></div>' : '')
-        : '<div class="row neg" data-safe-row="reset"><span>🛡️ 안전운전 연속 초기화 (신호위반 ' + d.violations + '회)</span><b>0연속</b></div>')
+          + (safeBonus ? '<div class="row plus" data-safe-bonus="' + safeBonus.kind + '" data-safe-cash="' + safeCash + '" data-safe-gems="' + safeGems + '" title="' + safeBonus.title + ' 보너스"><span>🛡️ ' + safeBonus.short + ' (' + safeN + '연속)</span><b>+' + U.won(safeCash) + (safeGems ? ' · 💎' + safeGems : '') + '</b></div>' : '')
+        : '<div class="row neg" data-safe-row="reset"><span>🛡️ 안전운전 초기화 (신호위반 ' + d.violations + '회)</span><b>0연속</b></div>')
     + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(pay.cakePay) + '</b></div>') : '')
     + (pay.zonePay ? '<div class="row"><span>🏷️ ' + pay.zoneName + ' 구역 단가 (' + (pay.zoneMul >= 1 ? '+' : '−') + Math.round(Math.abs(pay.zoneMul - 1) * 100) + '%)</span><b>' + wonS(pay.zonePay) + '</b></div>' : '')
     + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '')
     + (pay.weatherPay > 0 ? '<div class="row"><span>🌧️ 폭우 할증 (+35%)</span><b>+' + U.won(pay.weatherPay) + '</b></div>' : '')
     + (pay.peakPay > 0 ? '<div class="row"><span>⏰ 피크타임 할증 (+15%)</span><b>+' + U.won(pay.peakPay) + '</b></div>' : '')
     + (tip > 0 ? '<div class="row plus"><span>🙏 고객 팁</span><b>+' + U.won(tip) + '</b></div>' : '')
-    + '<div class="row neg"><span>💰 원천징수 3.3% (소득세 3.0% + 지방소득세 0.3%)</span><b>−' + U.won(withhold) + '</b></div>'
+    + '<div class="row neg rc-tax" data-rc-tax="1" title="원천징수 = 팁·연속 보너스 제외 배달 수수료의 3.3% (소득세 3.0% + 지방소득세 0.3%)"><span>💰 원천징수 3.3%</span><b>−' + U.won(withhold) + '</b></div>'
+    + '<div class="rc-taxsub" aria-hidden="true">소득세 3.0% + 지방소득세 0.3%</div>'
     + '<div class="row"><span>⭐ 고객 리뷰' + (d.violations > 0 ? ' (신호위반 ' + d.violations + '회)' : '') + (d.late ? ' (지연)' : '') + '</span><b>★' + stars.toFixed(1) + '</b></div>';
   $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(netPay);
   hudEls.receipt.classList.remove('hidden');
@@ -11768,7 +11772,7 @@ function boot(){
     // v86 — QA 훅: 신호등 남은 시간 칩(전방 신호 교차로 탐색 · 남은 시간 · 칩 상태)
     sigAheadInfo:sigAheadInfo, sigRemain:(ix,iz,axis,t)=>W.sigRemain(ix,iz,axis,t), sigChipRange:SIG_CHIP_RANGE, updateSigChip:updateSigChip, sigWarnState:sigWarnState,
     // 🛡️ v89 — QA 훅: 안전운전 연속 보너스(무위반 연속 배달 · 3/5/10연속 단계 · 신호위반 초기화)
-    safeStreakNow:safeStreakNow, safeStreakBonus:safeStreakBonus, safeStreakNext:safeStreakNext, safeStreakNextText:safeStreakNextText, safeTier:SAFE_TIER,
+    safeStreakNow:safeStreakNow, safeBestNow:safeBestNow, safeStreakBonus:safeStreakBonus, safeStreakNext:safeStreakNext, safeStreakNextText:safeStreakNextText, safeTier:SAFE_TIER,
     // v87 — QA 훅: 소프트 핸들링(조향 곡선·중앙 복귀 감쇠·약한 방향 보정)
     softSteerCurve:softSteerCurve, softAssist:softAssistCalc, softRoadInfo:softRoadInfo, softTune:SOFT_TUNE,
     softState:()=>({ on:!!G.settings.softSteer, steerSm:+(Number(G.steerSm)||0).toFixed(4), t:+nowT.toFixed(4), simT:+simT.toFixed(4),
