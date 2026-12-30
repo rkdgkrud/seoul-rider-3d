@@ -9363,7 +9363,7 @@ function completeDelivery(){
         : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
     + (sigOk
         ? '<div class="row" data-safe-row="streak"><span>🛡️ 안전운전 연속</span><b data-safe-streak="' + safeN + '">' + safeN + '연속</b></div>'
-          + (safeBonus ? '<div class="row plus" data-safe-bonus="' + safeBonus.kind + '" data-safe-cash="' + safeCash + '" data-safe-gems="' + safeGems + '" title="' + safeBonus.title + ' 보너스"><span>🛡️ ' + safeBonus.short + ' (' + safeN + '연속)</span><b>+' + U.won(safeCash) + (safeGems ? ' · 💎' + safeGems : '') + '</b></div>' : '')
+          + (safeBonus ? '<div class="row plus" data-safe-bonus="' + safeBonus.kind + '" data-safe-cash="' + safeCash + '" data-safe-gems="' + safeGems + '" title="' + safeBonus.title + ' (' + safeN + '연속)"><span>🛡️ ' + safeBonus.short + ' (' + safeN + '연속)</span><b>+' + U.won(safeCash) + (safeGems ? ' · 💎' + safeGems : '') + '</b></div>' : '')
         : '<div class="row neg" data-safe-row="reset"><span>🛡️ 안전운전 초기화 (신호위반 ' + d.violations + '회)</span><b>0연속</b></div>')
     + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(pay.cakePay) + '</b></div>') : '')
     + (pay.zonePay ? '<div class="row"><span>🏷️ ' + pay.zoneName + ' 구역 단가 (' + (pay.zoneMul >= 1 ? '+' : '−') + Math.round(Math.abs(pay.zoneMul - 1) * 100) + '%)</span><b>' + wonS(pay.zonePay) + '</b></div>' : '')
