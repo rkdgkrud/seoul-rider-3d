@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
 <link rel="preload" as="image" href="icon_512.png">
-<link rel="stylesheet" href="style.css?v=20261230s">
+<link rel="stylesheet" href="style.css?v=20261230t">
 </head>
 <body>
 <!-- v66 — 성형 이목구비 패치 색 보정 필터(남성 따뜻한 피부톤 코디 navy·varsity·beige 전용 · feColorMatrix 채널별 gain) -->
@@ -53,6 +53,8 @@
       </button>
       <div id="naviStep" class="navi-step"><span id="naviTurn">⬆</span><span id="naviTurnTxt">직진</span><b id="naviTurnDist">0m</b></div>
       <div id="naviDest" class="navi-dest"><span id="naviDestIco">🏬</span><span id="naviDestName">신명백화점</span><b id="naviRemain">0m</b></div>
+      <!-- v86 — 🚦 교차로 접근 중 신호등 남은 시간 칩 (접근 중에만 표시 · 자리 고정) -->
+      <div id="sigChip" class="sig-chip off" role="status" aria-live="off" aria-hidden="true"><span id="sigIco" class="sig-ico">🟢</span><b id="sigSec">0</b><span id="sigUnit" class="sig-unit">초</span><span class="sig-bar" aria-hidden="true"><i id="sigFill"></i></span></div>
     </div>
     <button id="mpBadge" class="mp-badge hidden" type="button" aria-label="동시접속 라이더 목록 열기"><span class="mp-dot"></span>동시접속 <b id="mpCount">2</b>명</button>
     <!-- v29.1 — 엄지 친화 핵심 3버튼 (이동 · 메뉴 · 힐링) : 나머지 버튼은 각 시트 안으로 -->
@@ -353,20 +355,20 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="GLTFLoader.js?v=20261230s"></script>
-<script src="util.js?v=20261230s"></script>
-<script src="audio.js?v=20261230s"></script>
-<script src="data.js?v=20261230s"></script>
-<script src="ads.js?v=20261230s"></script>
-<script src="native.js?v=20261230s"></script>
-<script src="actors.js?v=20261230s"></script>
-<script src="world.js?v=20261230s"></script>
-<script src="interiors.js?v=20261230s"></script>
-<script src="main.js?v=20261230s"></script>
-<script src="chat-config.js?v=20261230s"></script>
-<script src="chat.js?v=20261230s"></script>
-<script src="minigames.js?v=20261230s"></script>
-<script src="multiplayer.js?v=20261230s"></script>
-<script src="dating.js?v=20261230s"></script>
+<script src="GLTFLoader.js?v=20261230t"></script>
+<script src="util.js?v=20261230t"></script>
+<script src="audio.js?v=20261230t"></script>
+<script src="data.js?v=20261230t"></script>
+<script src="ads.js?v=20261230t"></script>
+<script src="native.js?v=20261230t"></script>
+<script src="actors.js?v=20261230t"></script>
+<script src="world.js?v=20261230t"></script>
+<script src="interiors.js?v=20261230t"></script>
+<script src="main.js?v=20261230t"></script>
+<script src="chat-config.js?v=20261230t"></script>
+<script src="chat.js?v=20261230t"></script>
+<script src="minigames.js?v=20261230t"></script>
+<script src="multiplayer.js?v=20261230t"></script>
+<script src="dating.js?v=20261230t"></script>
 </body>
 </html>

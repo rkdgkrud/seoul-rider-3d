@@ -1572,6 +1572,36 @@ function updateSpeedo(){
   if(Math.abs(ratio - _spRatio) > 0.008){ _spRatio = ratio; if(hudEls.spFill) hudEls.spFill.style.width = Math.round(ratio * 100) + '%'; }
   el.classList.toggle('fast', ratio > 0.85);
 }
+/* v86 — 🚦 교차로 접근 중 신호등 남은 시간 칩 (#sigChip · 내비 클러스터 맨 아래 · updateHUD 8Hz 에서 갱신)
+   · 표시 조건: 도로 주행(drive · 배달/자유주행 모두) · 시작 후 · 페이드 아웃 아님 · 힐링 뷰 아님 · 헬기 아님 + 전방 ≤45m 신호 교차로
+   · 숨김: 교차로를 지났거나 멈어짐(앞 신호 없음) · 살내 · 힐링 뷰 · 도보 → 자동 숨김(자리 유지 · 레이아웃 점프 0) */
+let _sigChipKey = '', _sigChipOn = false, _sigChipPct = -1;
+function updateSigChip(){
+  const el = $('sigChip'); if(!el) return;
+  let info = null;
+  if(G.started && !G.fading && G.mode === 'drive' && !G.healView && vehKind(activeVehId()) !== 'heli'){
+    const fx = Math.sin(G.pos.yaw), fz = Math.cos(G.pos.yaw);
+    info = sigAheadInfo(G.pos.x, G.pos.z, fx, fz, nowT);
+  }
+  const show = !!info;
+  if(_sigChipOn !== show){
+    _sigChipOn = show;
+    el.classList.toggle('off', !show);
+    if(show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
+  }
+  if(!show){ if(_sigChipKey){ _sigChipKey = ''; el.removeAttribute('data-state'); el.removeAttribute('data-axis'); el.removeAttribute('aria-label'); } return; }
+  const ico = info.state === 'green' ? '🟢' : info.state === 'yellow' ? '🟡' : '🔴';
+  const nm = info.state === 'green' ? '초록' : info.state === 'yellow' ? '노랑' : '빨강';
+  const key = info.axis + '|' + info.state + '|' + info.sec + '|' + info.ix + ',' + info.iz;
+  if(key !== _sigChipKey){
+    _sigChipKey = key;
+    $('sigIco').textContent = ico; $('sigSec').textContent = info.sec;
+    el.dataset.state = info.state; el.dataset.axis = info.axis;
+    el.setAttribute('aria-label', '앞 교차로 신호등 ' + nm + ' · ' + info.sec + '초 남음');
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(info.remain / Math.max(0.1, info.total) * 100)));
+  if(pct !== _sigChipPct){ _sigChipPct = pct; const f = $('sigFill'); if(f) f.style.width = pct + '%'; }
+}
 function updateHUD(){
   const tm = Math.floor(G.timeMin) % 1440;
   hudEls.clock.textContent = String(Math.floor(tm/60)).padStart(2,'0') + ':' + String(tm%60).padStart(2,'0');
@@ -1648,6 +1678,7 @@ function updateHUD(){
       naviStep.classList.add('hidden'); naviDest.classList.add('hidden');
     }
   }
+  updateSigChip();   // v86 — 🚦 접근 중 교차로 신호등 남은 시간 칩 (내비 바로 아래)
   // 콜 카드가 뜬 상태면 네비 칩·버프를 아래로 내려 겹침 방지
   const callOn = !hudEls.call.classList.contains('hidden');
   if(document.body.classList.contains('call-on') !== callOn) document.body.classList.toggle('call-on', callOn);
@@ -9480,6 +9511,32 @@ function nearestSigAhead(x, z, fx, fz, t){
   }
   return best;
 }
+/* v86 — 🚦 신호등이 있는 교차로에 전방 ≤45m 접근 중일 때: 그 교차로(내 진행 축)의 신호 상태·남은 시간·거리
+   · 진행 방향 축(NS: z축 주행/EW: x축 주행)을 먼저 정하고, 내가 달리고 있는 도로 근처(lane · roadHalf+1)일 때만
+   · 교차로 상자(±5.6m) 안에 들어오면 그 교차로는 제외(− 이미 통과) → 다음 교차로 또는 null
+   · 선호하는 순서: 전방 진행 거리(along)가 가장 가까운 W.hasSignal 교차로 · 남은 시간은 W.sigRemain */
+const SIG_CHIP_RANGE = 45;
+function sigAheadInfo(x, z, fx, fz, t){
+  const ns = Math.abs(fz) >= Math.abs(fx);
+  let lane = null, best = 1e9;
+  if(ns){ for(const r of D.roads){ const d = Math.abs(x - r); if(d < best){ best = d; lane = r; } } }
+  else { for(const r of D.roads){ const d = Math.abs(z - r); if(d < best){ best = d; lane = r; } } }
+  if(lane == null || best > D.roadHalf + 1.0) return null;   // 도로 밖(건물·인도)
+  let ix = null, iz = null, bd = 1e9;
+  for(const r of D.roads){
+    const ixT = ns ? lane : r, izT = ns ? r : lane;
+    if(!W.hasSignal(ixT, izT)) continue;
+    const along = ns ? (r - z) * (fz >= 0 ? 1 : -1) : (r - x) * (fx >= 0 ? 1 : -1);   // 전방 진행 거리(m)
+    if(along < 5.6 || along > SIG_CHIP_RANGE) continue;                                  // 교차로 상자 안·사거리 밖 제외
+    const dist = Math.hypot(ixT - x, izT - z);
+    if(dist > SIG_CHIP_RANGE) continue;
+    if(along < bd){ bd = along; ix = ixT; iz = izT; }
+  }
+  if(ix == null) return null;
+  const sr = W.sigRemain ? W.sigRemain(ix, iz, ns ? 'NS' : 'EW', t) : null;
+  if(!sr) return null;
+  return { ix:ix, iz:iz, axis: ns ? 'NS' : 'EW', state:sr.state, remain:sr.remain, total:sr.total, sec:sr.sec, dist:Math.hypot(ix - x, iz - z) };
+}
 function redLightViolation(){
   const DL = D.delivery;
   G.stats.violations++;
@@ -11536,6 +11593,8 @@ function boot(){
     navGroup:navGroup, navChevrons:navChevrons, navRibbon:navRibbon, navRibbonGlow:navRibbonGlow, navRibbonCore:navRibbonCore,
     navBeacon:navBeacon, navBeam:navBeam, navRing:navRing, navRing2:navRing2, navTex:navTex,
     navTune:{max:NAV_MAX, lineMax:NAV_LINE_MAX, flow:NAV_FLOW_SPEED, spacing:NAV_SPACING, arriveR:NAV_ARRIVE_R},
+    // v86 — QA 훅: 신호등 남은 시간 칩(전방 신호 교차로 탐색 · 남은 시간 · 칩 상태)
+    sigAheadInfo:sigAheadInfo, sigRemain:(ix,iz,axis,t)=>W.sigRemain(ix,iz,axis,t), sigChipRange:SIG_CHIP_RANGE, updateSigChip:updateSigChip,
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
     quickGoto:quickGoto, toggleHandleView:toggleHandleView, showZoneBanner:showZoneBanner, callPayBreakdown:callPayBreakdown,
