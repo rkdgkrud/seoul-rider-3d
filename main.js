@@ -1110,7 +1110,7 @@ function wrSheetHtml(){
             const recPop = safeRecordPopNow() > 0 && safeRecordPopNow() === sb;   // 🏆 v92 — 신기록 직후 1회성 축하 연출
             const recHint = recPop ? ' · 🎉 신기록!' : '';
             const ba = '안전운전 최고 기록 ' + sb + '연속' + recHint + (bt ? ' · ' + bt : '');
-            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span><span class="wr-safe-best' + (recPop ? ' is-record' : '') + '" data-wr-safe-best="' + sb + '"' + (recPop ? ' data-wr-record="1"' : '') + (btg ? ' data-wr-safe-target="' + btg.at + '" data-wr-safe-left="' + btg.left + '"' : '') + ' role="status" aria-label="' + wrEsc(ba) + '"' + (bt || recPop ? ' title="' + wrEsc('최고 ' + sb + '연속' + recHint + (bt ? ' · ' + bt : '')) + '"' : '') + '><span aria-hidden="true">🏆</span> 최고 <b data-wr-safe-best-count="1">' + sb + '</b>연속</span></div>'; })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑) · 🏆 v90 최고 기록 · v91 다음 목표 툴팁 · v92 신기록 축하 연출
+            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span><span class="wr-safe-best' + (recPop ? ' is-record' : '') + '" data-wr-safe-best="' + sb + '"' + (recPop ? ' data-wr-record="1"' : '') + (btg ? ' data-wr-safe-target="' + btg.at + '" data-wr-safe-left="' + btg.left + '"' : '') + ' role="status" aria-label="' + wrEsc(ba) + '"' + (bt || recPop ? ' title="' + wrEsc('최고 ' + sb + '연속' + recHint + (bt ? ' · ' + bt : '')) + '"' : '') + '><span aria-hidden="true">🏆</span> 최고 <b data-wr-safe-best-count="1">' + sb + '</b>연속</span></div>' + (()=>{ const sp = safeProgInfo(sn); const spTxt = sp.cur + '/' + sp.next + ' · 다음 ' + sp.bonus.title + ' +' + U.won(sp.bonus.cash) + (sp.bonus.gems ? ' · 💎' + sp.bonus.gems : ''); const spAria = '안전운전 다음 보너스까지 ' + sp.cur + '/' + sp.next + ' (' + sp.pct + '%) · ' + spTxt; return '<div class="wr-safe-prog" data-safe-cur="' + sp.cur + '" data-safe-next="' + sp.next + '" data-safe-pct="' + sp.pct + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + sp.next + '" aria-valuenow="' + sp.cur + '" aria-valuetext="' + wrEsc(spTxt) + '" aria-label="' + wrEsc(spAria) + '" title="' + wrEsc(spTxt) + '"><span class="wr-safe-prog-txt" data-safe-prog-txt="1">' + wrEsc(spTxt) + '</span><span class="wr-safe-prog-track" aria-hidden="true"><i class="wr-safe-prog-fill" style="width:' + sp.pct + '%"></i></span></div>'; })(); })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑) · 🏆 v90 최고 기록 · v91 다음 목표 툴팁 · v92 신기록 축하 연출 · 🔔 v93 다음 보너스 미니 진행 바(.wr-safe-prog)
     +   '<div class="wr-rewards" role="list" aria-label="주간 보상: 1위 50 다이아, 2위 30 다이아, 3위 10 다이아">'
     +     '<span class="wr-rw gold" role="listitem"><i>🥇</i>1위 <b>50💎</b></span>'
     +     '<span class="wr-rw silver" role="listitem"><i>🥈</i>2위 <b>30💎</b></span>'
@@ -9345,6 +9345,57 @@ function safeBestTargetText(best){
   const nx = safeBestNextTarget(best);
   return nx ? ('다음 보너스 목표: ' + nx.at + '연속 ' + nx.bonus.title + ' +' + U.won(nx.bonus.cash) + (nx.bonus.gems ? ' + 다이아 ' + nx.bonus.gems : '') + ' (' + nx.left + '건 남음)') : '';
 }
+/* 🔔 v93 — 다음 안전운전 보너스 마일스톤(3 / 5 / 10 · 10 이상은 다음 10의 배수)까지의 미니 진행 바 정보 */
+function safeProgInfo(n){
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  let next;
+  if(n < SAFE_TIER.tipAt) next = SAFE_TIER.tipAt;
+  else if(n < SAFE_TIER.modelAt) next = SAFE_TIER.modelAt;
+  else if(n < SAFE_TIER.masterAt) next = SAFE_TIER.masterAt;
+  else next = (Math.floor(n / SAFE_TIER.masterAt) + 1) * SAFE_TIER.masterAt;
+  let bonus = safeStreakBonus(next);
+  if(!bonus){ const nx = safeStreakNext(n); next = nx ? nx.at : next; bonus = nx ? nx.bonus : {kind:'tip', title:'안전운전 팁', cash:0, gems:0}; }
+  const pct = Math.max(0, Math.min(100, Math.round(n / next * 100)));
+  return { cur:n, next:next, pct:pct, bonus:bonus };
+}
+/* 🔔 v93 — 안전운전 신기록·마일스톤 사운드/햅틱 (외부 오디오 파일 0 · 기존 SR.Audio WebAudio 컨텍스트/톤 재사용 · 메모리 기록만 · 새 localStorage 키 0)
+   kind 'record'    : 신기록 달성(safeN > safeBestPrev && safeBestPrev >= 3) → 맑은 상승 3음 아르페지오 + 🎉 가벼운 햅틱 [18,30,28]
+   kind 'milestone' : 3/5/10연속 보너스 달성 → 따뜻한 2음 벨 + 햅틱 22ms (신기록과 동시면 record 1회만 재생해 겹침 방지)
+   음소거·SFX 꺼짐·오디오 컨텍스트 잠김 시 에러 없이 조용히 스킵 */
+let safeSfxLast = null;
+function safeHapticPattern(kind){
+  if(!G.settings || G.settings.haptics === false) return false;
+  const rec = kind === 'record';
+  try{ if(SR.Native && typeof SR.Native.isNative === 'function' && SR.Native.isNative() && typeof SR.Native.haptic === 'function') return !!SR.Native.haptic(rec ? 28 : 22); }catch(e){}
+  try{ if(typeof navigator !== 'undefined' && navigator.vibrate){ const r = navigator.vibrate(rec ? [18, 30, 28] : 22); return r !== false; } }catch(e){}
+  return false;
+}
+function playSafeChime(kind){
+  kind = kind === 'record' ? 'record' : 'milestone';
+  const nowMs = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : Date.now();
+  const rec = { kind:kind, seq:(safeSfxLast ? (safeSfxLast.seq || 0) + 1 : 1), t:nowMs, played:false, reason:'', haptic:false };
+  try{
+    const A = SR.Audio;
+    if(!A || !A.ready || !A.ctx || A.ctx.state !== 'running'){ rec.reason = 'locked'; }
+    else if(A.muted || A.sfxOn === false || (G.settings && G.settings.sfxVol === 0)){ rec.reason = 'muted'; }
+    else {
+      const c = A.ctx.currentTime + 0.004;
+      if(kind === 'record'){
+        [784, 987.8, 1318.5].forEach((f, i)=> A.tone(f, c + i * 0.085, 0.30, 'triangle', 0.11));
+        A.tone(1975.5, c + 0.255, 0.45, 'sine', 0.05);
+      } else {
+        A.tone(1046.5, c, 0.22, 'sine', 0.11);
+        A.tone(1318.5, c + 0.13, 0.42, 'sine', 0.10);
+      }
+      rec.played = true;
+    }
+  }catch(e){ rec.reason = 'error'; }
+  if(rec.played){
+    try{ rec.haptic = safeHapticPattern(kind); }catch(e){ rec.haptic = false; }
+  }
+  safeSfxLast = rec;
+  return rec;
+}
 function completeDelivery(){
   const d = G.delivery; if(!d) return;
   const DL = D.delivery;
@@ -9417,6 +9468,9 @@ function completeDelivery(){
   toast('🧾 배달 완료! <b>' + U.won(netPay) + '</b> 입금' + (withhold > 0 ? ' · 원천징수 3.3% −' + U.won(withhold) : '') + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : '') + (sigOk ? ' · 🛡️ ' + safeN + '연속' : ' · 🛡️ 연속 초기화'), 'gold');
   if(safeBonus) toast('🛡️ ' + safeBonus.title + '! <b>' + safeN + '연속</b> 보너스 <b>+' + U.won(safeCash) + '</b>' + (safeGems ? ' · 💎 +' + safeGems : ''), 'gold', 3200);   // 🛡️ v89 연속 달성 보너스 안내
   if(safeNewRecord && safeBestPrev >= 3) toast('🏆 안전운전 신기록! <b>' + safeN + '연속</b> 달성', 'gold', 2800, {keep:true});   // 🏆 v91 — 이전 최고 3연속 이상을 경신했을 때만 1줄 신기록 안내 · v92 보호 토스트
+  // 🔔 v93 — 안전운전 신기록·마일스톤 사운드/햅틱 (동시 달성이면 record 1회만 재생해 겹침 방지)
+  if(safeNewRecord && safeBestPrev >= 3) playSafeChime('record');
+  else if(sigOk && safeBonus) playSafeChime('milestone');
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
 }
 function updateDelivery(dt, t){
@@ -11805,6 +11859,7 @@ function boot(){
     safeStreakNow:safeStreakNow, safeBestNow:safeBestNow, safeStreakBonus:safeStreakBonus, safeStreakNext:safeStreakNext, safeStreakNextText:safeStreakNextText, safeTier:SAFE_TIER,
     safeBestNextTarget:safeBestNextTarget, safeBestTargetText:safeBestTargetText,   // 🏆 v91 — 최고 기록 다음 보너스 목표 훅
     safeRecordPopNow:safeRecordPopNow, safeRecordPopReset:()=>{ safeRecordPopN = 0; safeRecordPopDone = false; },   // 🏆 v92 — 신기록 축하 연출 상태 훅(메모리 전용)
+    lastSafeSfx:()=>safeSfxLast, safeSfxReset:()=>{ safeSfxLast = null; }, safeProgInfo:safeProgInfo, playSafeChime:playSafeChime,   // 🔔 v93 — 안전운전 사운드/햅틱·진행 바 QA 훅(메모리 전용)
     // v87 — QA 훅: 소프트 핸들링(조향 곡선·중앙 복귀 감쇠·약한 방향 보정)
     softSteerCurve:softSteerCurve, softAssist:softAssistCalc, softRoadInfo:softRoadInfo, softTune:SOFT_TUNE,
     softState:()=>({ on:!!G.settings.softSteer, steerSm:+(Number(G.steerSm)||0).toFixed(4), t:+nowT.toFixed(4), simT:+simT.toFixed(4),
