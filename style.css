@@ -1154,6 +1154,20 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .home-card .h-btns .btn.refund{flex:1 1 100%; color:#ffc2cb; border-color:rgba(255,90,110,.35);}
 .home-card .h-btns .btn.refund.armed{background:rgba(255,90,110,.2); color:#ffe1e5; border-color:rgba(255,90,110,.7);}
 .lg-hnote{font-size:10px; color:var(--muted); line-height:1.45; padding:0 6px 2px; word-break:keep-all;}
+/* v99 — 📊 오늘의 장부 안전운전 요약 메타(연속 · 최고 · 오늘 신호위반 1줄 pill · 골드=연속 중 / 회색=0연속) */
+.lg-row.lg-safe-row.zero b{color:var(--muted);}
+.lg-safe-meta{display:block; box-sizing:border-box; width:100%; max-width:100%; margin:1px 0 2px; padding:5px 6px; border-radius:10px;
+  background:rgba(255,209,102,.10); border:1px solid rgba(255,209,102,.30); color:#ffe6a8;
+  font-size:10.5px; font-weight:700; line-height:1.25; letter-spacing:-.02em; text-align:center;
+  white-space:nowrap; word-break:keep-all; font-variant-numeric:tabular-nums;}
+.lg-safe-meta .lg-safe-seg{display:inline; white-space:nowrap;}
+.lg-safe-meta .lg-safe-dot{opacity:.55;}
+.lg-safe-meta b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px; font-weight:800; color:#fff3d0; letter-spacing:.02em;}
+.lg-safe-meta .lg-safe-seg[data-zero="1"]{opacity:.62;}
+.lg-safe-meta .lg-safe-seg[data-vio-warn="1"]{color:#ffb3a8; opacity:1;}
+.lg-safe-meta .lg-safe-seg[data-vio-warn="1"] b{color:#ff8a9a;}
+.lg-safe-meta[data-safe-zero="1"]{background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.16); color:rgba(232,238,255,.74);}
+.lg-safe-meta[data-safe-zero="1"] b{color:rgba(232,238,255,.9);}
 .lg-nw .lg-net{margin-top:0; padding-top:2px; border-top:0;}
 .lg-nw-parts{font-size:10.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
 .lg-nw-peak{font-size:10px; color:#bfeff5; font-weight:600;}

@@ -8495,7 +8495,18 @@ function openLedger(){
   if(t.peakPay > 0) h += row('⏰ 피크타임 할증 (+15%)', '+' + U.won(t.peakPay), 'sub');
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
-  if(t.safePay > 0) h += row('🛡️ 안전운전 연속 보너스', '+' + U.won(t.safePay), 'sub');
+  // 🛡️ v99 — 📊 오늘의 장부 안전운전 요약: 연속 보너스 합계 행(0원도 표시) + 연속·최고·오늘 신호위반 1줄 메타(기존 safePay 행 흡수 · 중복 0)
+  {
+    const spPay = Math.max(0, Math.round(Number(t.safePay) || 0));
+    const spCur = safeStreakNow(), spBest = safeBestNow(), spVio = Math.max(0, Math.floor(Number(t.violations) || 0));
+    const spAria = '안전운전 ' + spCur + '연속 · 최고 ' + spBest + '연속 · 오늘 신호위반 ' + spVio + '회 · 오늘 보너스 ' + U.won(spPay);
+    h += '<div class="lg-row sub lg-safe-row' + (spPay > 0 ? '' : ' zero') + '" data-safe-sum="1" data-safe-pay="' + spPay + '" data-safe-streak="' + spCur + '" data-safe-best="' + spBest + '" data-safe-vio="' + spVio + '"><span>🛡️ 안전운전 연속 보너스</span><b data-safe-pay-txt="1">' + (spPay > 0 ? '+' : '') + U.won(spPay) + '</b></div>';
+    h += '<div class="lg-safe-meta" data-safe-meta="1"' + (spCur > 0 ? '' : ' data-safe-zero="1"') + ' role="status" aria-label="' + wrEsc(spAria) + '" title="' + wrEsc(spAria) + '">'
+      + '<span class="lg-safe-seg" data-safe-seg="cur"' + (spCur > 0 ? '' : ' data-zero="1"') + '><span aria-hidden="true">🛡️</span> <b data-safe-cur-txt="1">' + spCur + '</b>연속<span class="lg-safe-dot" aria-hidden="true"> · </span></span>'
+      + '<span class="lg-safe-seg" data-safe-seg="best"' + (spBest > 0 ? '' : ' data-zero="1"') + '><span aria-hidden="true">🏆</span> 최고 <b data-safe-best-txt="1">' + spBest + '</b>연속<span class="lg-safe-dot" aria-hidden="true"> · </span></span>'
+      + '<span class="lg-safe-seg" data-safe-seg="vio"' + (spVio > 0 ? ' data-vio-warn="1"' : ' data-zero="1"') + '><span aria-hidden="true">🚨</span> 오늘 신호위반 <b data-safe-vio-txt="1">' + spVio + '</b>회</span>'
+      + '</div>';
+  }
   if(tot.eventGain > 0) h += row('🎭 현실 이벤트 수입', '+' + U.won(tot.eventGain), 'sub');
   if(tot.interest > 0) h += row('🏦 예적금 이자 (파킹·적금)', '+' + U.won(tot.interest), 'sub');
   const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
