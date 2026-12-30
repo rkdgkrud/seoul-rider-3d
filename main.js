@@ -79,6 +79,7 @@ function loadState(){
   G.attendDay = clamp(Math.floor(Number(S.get('attendDay', 0)) || 0), 0, 7);
   G.attendLastDate = S.get('attendLastDate', '') || '';
   const st = S.get('stats', null); if(st) Object.assign(G.stats, st);
+  G.stats.safeStreak = Math.max(0, Math.floor(Number(G.stats.safeStreak) || 0));   // 🛡️ v89 안전운전 연속(무위반 연속 배달 · 기존 sr3d.stats 안 · 새 키 0)
   const bf = S.get('buffs', null); if(bf){ G.buffs.cine = bf.cine||0; G.buffs.rest = bf.rest||0; G.buffs.meal = bf.meal||0; G.buffs.date = bf.date||0; }
   G.sound = S.get('sound', true);
   G.gender = S.get('gender', 'male') === 'female' ? 'female' : 'male';
@@ -1102,6 +1103,8 @@ function wrSheetHtml(){
     +   '<div class="wr-hero-top"><span class="wr-week" data-wr-week="' + wrEsc(info.key) + '">' + wrEsc(info.key) + '</span>'
     +     '<span class="wr-period" data-wr-period="1">' + wrEsc(info.label) + '</span></div>'
     +   '<div class="wr-hero-sub">이번 주 내 배달 <b data-wr-mycount="1">' + myCount + '</b>건 · 참여 라이더 <b data-wr-participants="1">' + active + '</b>명 · ⏳ 일요일 23:59 마감</div>'
+    +   (()=>{ const sn = safeStreakNow(); const sa = '안전운전 ' + sn + '연속' + (safeStreakNext(sn) ? ' · ' + safeStreakNextText(sn) : '');
+            return '<div class="wr-safe-row"><span class="wr-safe" data-wr-safe="1" data-wr-safe-n="' + sn + '" role="status" aria-label="' + wrEsc(sa) + '" title="' + wrEsc(safeStreakNextText(sn)) + '"><span class="wr-safe-ico" aria-hidden="true">🛡️</span> 안전운전 <b data-wr-safe-count="1">' + sn + '</b>연속</span></div>'; })()   // 🛡️ v89 안전운전 연속 배지(신규 HUD 버튼 0 · 비버튼 44px↑)
     +   '<div class="wr-rewards" role="list" aria-label="주간 보상: 1위 50 다이아, 2위 30 다이아, 3위 10 다이아">'
     +     '<span class="wr-rw gold" role="listitem"><i>🥇</i>1위 <b>50💎</b></span>'
     +     '<span class="wr-rw silver" role="listitem"><i>🥈</i>2위 <b>30💎</b></span>'
@@ -7895,7 +7898,7 @@ function r100(v){ return Math.round(v / 100) * 100; }
 function wonS(v){ return (v < 0 ? '−' : '') + U.won(Math.abs(v)); }
 function ledgerBlankToday(){
   return { gross:0, base:0, distPay:0, longPay:0, superPay:0, cakePay:0, zonePay:0, signalPay:0, boxPay:0,
-    weatherPay:0, peakPay:0, tipPay:0, adBonus:0, withheld:0,
+    weatherPay:0, peakPay:0, tipPay:0, adBonus:0, safePay:0, withheld:0,
     kmRaw:0, fuelRaw:0, food:0, foodPaid:0, investFee:0, tax:0, eventPay:0, eventGain:0, interest:0, odInterest:0,
     fuelPaid:0, repairPaid:0, insurance:0, autoLoanPaid:0, carTax:0, capTax:0, refiFee:0, jlConv:[], jlRenew:[],
     moveCost:0, moveOut:[], moveBroker:[], checklistCost:0, checklist:[], mcDispute:[], moveBooking:[], jlDelinqPay:0, jlDelinqCredit:0, jlWorkoutPay:0,
@@ -8478,6 +8481,7 @@ function openLedger(){
   if(t.peakPay > 0) h += row('⏰ 피크타임 할증 (+15%)', '+' + U.won(t.peakPay), 'sub');
   if(t.tipPay > 0) h += row('🙏 고객 팁', '+' + U.won(t.tipPay), 'sub');
   if(t.adBonus > 0) h += row('📺 광고 보상 2배', '+' + U.won(t.adBonus), 'sub');
+  if(t.safePay > 0) h += row('🛡️ 안전운전 연속 보너스', '+' + U.won(t.safePay), 'sub');
   if(tot.eventGain > 0) h += row('🎭 현실 이벤트 수입', '+' + U.won(tot.eventGain), 'sub');
   if(tot.interest > 0) h += row('🏦 예적금 이자 (파킹·적금)', '+' + U.won(tot.interest), 'sub');
   const fuelRate = (D.ledger.fuelPerKm[kind] != null ? D.ledger.fuelPerKm[kind] : D.ledger.fuelPerKm.scooter) * newsFx().fuelMul;
@@ -9286,25 +9290,62 @@ function acceptCall(){
   SR.Audio.sfx('ok');
   if(G.mode === 'interior') toast('건물 밖으로 나가서 출발하세요!', 'gold');
 }
+/* ============ 🛡️ v89 안전운전 연속 보너스(무사고·신호 준수 콤보) ============
+   · 저장: 기존 G.stats.safeStreak (sr3d.stats 안 · 새 localStorage 키 0)
+   · completeDelivery(): 이번 배달 신호위반 0회면 safeStreak +1, 1회 이상이면 0으로 리셋
+   · 단계 보너스(단계 배타 — 10배수 > 5배수 > 3배수 중 하나만):
+       3의 배수(5·10 배수 제외) 안전운전 팁        +₩15,000
+       5의 배수(10 배수 제외)   모범 라이더 보너스  +₩30,000 + 💎2 (SR.gems.add · 'safe_streak_5')
+       10의 배수               무사고 마스터        +₩60,000 + 💎5 (SR.gems.add · 'safe_streak_10') — 이후 매 10배수마다 반복
+   · 보너스 현금은 팁처럼 원천징수 대상 밖(받은 금액 그대로) · 완료 영수증·토스트에 표시
+   · 신호위반(redLightViolation) 시 즉시 초기화 + '⚠️ 신호위반 — 연속 안전운전 초기화' 토스트 1줄 */
+const SAFE_TIER = { tipAt:3, tipCash:15000, modelAt:5, modelCash:30000, modelGems:2, masterAt:10, masterCash:60000, masterGems:5 };
+function safeStreakNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeStreak) || 0)); }
+function safeStreakBonus(n){
+  n = Math.floor(Number(n) || 0);
+  if(n <= 0) return null;
+  if(n % SAFE_TIER.masterAt === 0) return {kind:'master', title:'무사고 마스터', cash:SAFE_TIER.masterCash, gems:SAFE_TIER.masterGems, reason:'safe_streak_10'};
+  if(n % SAFE_TIER.modelAt === 0) return {kind:'model', title:'모범 라이더 보너스', cash:SAFE_TIER.modelCash, gems:SAFE_TIER.modelGems, reason:'safe_streak_5'};
+  if(n % SAFE_TIER.tipAt === 0) return {kind:'tip', title:'안전운전 팁', cash:SAFE_TIER.tipCash, gems:0, reason:'safe_streak_3'};
+  return null;
+}
+function safeStreakNext(n){
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  for(let k=1;k<=SAFE_TIER.masterAt;k++){ const b = safeStreakBonus(n + k); if(b) return {left:k, at:n + k, bonus:b}; }
+  return null;
+}
+function safeStreakNextText(n){
+  const nx = safeStreakNext(n);
+  return nx ? ('다음 보너스: ' + nx.at + '연속 ' + nx.bonus.title + ' +' + U.won(nx.bonus.cash) + (nx.bonus.gems ? ' + 다이아 ' + nx.bonus.gems : '') + ' (' + nx.left + '건 남음)') : '';
+}
 function completeDelivery(){
   const d = G.delivery; if(!d) return;
   const DL = D.delivery;
   const pay = callPayBreakdown(d.dist, d.cake, d.late, d.store && d.store.zone);   // v21 — 구역 단가 반영
   const sigOk = d.violations === 0;
   const sigPay = sigOk ? DL.signalBonus : 0;
+  // 🛡️ v89 안전운전 연속 — 무위반이면 +1, 이번 배달에 위반이 1회 이상이면 0으로 리셋 후 다시 시작
+  const safePrev = safeStreakNow();
+  G.stats.safeStreak = sigOk ? (safePrev + 1) : 0;
+  const safeN = safeStreakNow();
+  const safeBonus = sigOk ? safeStreakBonus(safeN) : null;
+  const safeCash = safeBonus ? safeBonus.cash : 0;
+  const safeGems = safeBonus ? safeBonus.gems : 0;
   const boxMul = D.boxLevels[G.boxLv-1].mul;
   const preTotal = pay.total + sigPay;
   const boxPay = Math.round(preTotal * (boxMul - 1) / 100) * 100;
   const tip = rollTip(d, sigOk, pay.rain);          // 🙏 팁은 배달통 배수 밖 · 마지막에 가산
-  const total = preTotal + boxPay + tip;
-  const feePay = total - tip;                        // 🧾 v28 원천징수 대상 = 팁 제외 배달 수수료(기본+거리+할증+보너스·배달통)
+  const total = preTotal + boxPay + tip + safeCash;   // 🛡️ v89 안전운전 연속 보너스 가산
+  const feePay = total - tip - safeCash;              // 🧾 v28 원천징수 대상 = 팁·연속 보너스 제외 배달 수수료(기본+거리+할증+보너스·배달통)
   const withhold = taxWithholdDelivery(feePay);      // 3.3% 원천징수 · withheldYtd/grossYtd/monthGross 누적 · today.withheld
   const netPay = total - withhold;                   // 실제 입금액 (세후)
   const stars = reviewStars(d);
   G.cash += netPay;
   G.stats.deliveries++; G.stats.earned += total; if(d.cake && !d.late) G.stats.cake++;
+  if(safeGems > 0) SR.gems.add(safeGems, safeBonus.reason);   // 🛡️ v89 연속 보너스 다이아 — SR.gems 단일 지갑 경유
   wrOnDelivery();   // 🏆 v83 주간 배달 건수 +1 (sr3d.weeklyRank · 주가 바뀜 시 롤오버 · rank_sync 즉시 송신)
   ledgerOnDelivery(pay, sigPay, boxPay, tip, d, stars, total);
+  if(G.ledger && safeCash > 0) G.ledger.today.safePay = (G.ledger.today.safePay || 0) + safeCash;   // 🛡️ v89 가계부 — 매출 합계 포함 · 항목 별도 표기
   questEvent('delivery'); if(d.store && d.store.spot) questEvent('hotplace');
   // 📺 전면 광고 피로도 카운터: "배달 완료" 성공 1건만 기록 (실패·오락실 직후는 기록/노출 안 함)
   if(SR.Ads && SR.Ads.noteDelivery) SR.Ads.noteDelivery();
@@ -9317,6 +9358,10 @@ function completeDelivery(){
     + (sigOk
         ? '<div class="row"><span>신호 준수 보너스</span><b>+' + U.won(sigPay) + '</b></div>'
         : '<div class="row neg"><span>신호위반 ' + d.violations + '회 (보너스 없음)</span><b>-</b></div>')
+    + (sigOk
+        ? '<div class="row" data-safe-row="streak"><span>🛡️ 안전운전 연속</span><b data-safe-streak="' + safeN + '">' + safeN + '연속</b></div>'
+          + (safeBonus ? '<div class="row plus" data-safe-bonus="' + safeBonus.kind + '" data-safe-cash="' + safeCash + '" data-safe-gems="' + safeGems + '"><span>🛡️ ' + safeBonus.title + ' (' + safeN + '연속)</span><b>+' + U.won(safeCash) + (safeGems ? ' · 💎 +' + safeGems : '') + '</b></div>' : '')
+        : '<div class="row neg" data-safe-row="reset"><span>🛡️ 안전운전 연속 초기화 (신호위반 ' + d.violations + '회)</span><b>0연속</b></div>')
     + (d.cake ? (d.late ? '<div class="row neg"><span>🎂 케이크 시간 초과</span><b>₩0</b></div>' : '<div class="row"><span>🎂 케이크 보너스</span><b>+' + U.won(pay.cakePay) + '</b></div>') : '')
     + (pay.zonePay ? '<div class="row"><span>🏷️ ' + pay.zoneName + ' 구역 단가 (' + (pay.zoneMul >= 1 ? '+' : '−') + Math.round(Math.abs(pay.zoneMul - 1) * 100) + '%)</span><b>' + wonS(pay.zonePay) + '</b></div>' : '')
     + (boxPay > 0 ? '<div class="row"><span>배달통 Lv.' + G.boxLv + ' 보너스</span><b>+' + U.won(boxPay) + '</b></div>' : '')
@@ -9336,7 +9381,8 @@ function completeDelivery(){
   G.delivery = null; G.callTimer = 11;
   W.setBeacon(null);
   SR.Audio.sfx('complete'); SR.Audio.sfx('cash');
-  toast('🧾 배달 완료! <b>' + U.won(netPay) + '</b> 입금' + (withhold > 0 ? ' · 원천징수 3.3% −' + U.won(withhold) : '') + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : ''), 'gold');
+  toast('🧾 배달 완료! <b>' + U.won(netPay) + '</b> 입금' + (withhold > 0 ? ' · 원천징수 3.3% −' + U.won(withhold) : '') + (pay.longPay > 0 ? ' · 🚀 장거리 할증 포함' : '') + (sigOk ? ' · 🛡️ ' + safeN + '연속' : ' · 🛡️ 연속 초기화'), 'gold');
+  if(safeBonus) toast('🛡️ ' + safeBonus.title + '! <b>' + safeN + '연속</b> 보너스 <b>+' + U.won(safeCash) + '</b>' + (safeGems ? ' · 💎 +' + safeGems : ''), 'gold', 3200);   // 🛡️ v89 연속 달성 보너스 안내
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
 }
 function updateDelivery(dt, t){
@@ -9555,6 +9601,7 @@ function sigAheadInfo(x, z, fx, fz, t){
 }
 function redLightViolation(){
   const DL = D.delivery;
+  const hadSafe = safeStreakNow();   // 🛡️ v89 — 위반 시 연속 안전운전 초기화 안내용
   G.stats.violations++;
   G.cash = Math.max(0, G.cash - DL.violationFine);
   if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
@@ -9562,6 +9609,10 @@ function redLightViolation(){
   flash(); SR.Audio.sfx('buzz');
   if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - 1, 0, 100); G.life.cond = clamp(G.life.cond - D.vehicleUpkeep.violationCond, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
   toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감 · ⭐ 평판 −1 · 🔧 정비 −' + D.vehicleUpkeep.violationCond, 'warn', 2800);
+  if(hadSafe > 0){   // 🛡️ v89 — 현재 연속이 있었으면 즉시 0으로 초기화 + 1줄 안내
+    G.stats.safeStreak = 0;
+    toast('⚠️ 신호위반 — 연속 안전운전 초기화 (🛡️ ' + hadSafe + '연속 → 0)', 'warn', 2600);
+  }
   saveProfile();
 }
 /* v85 — 신호위반 판정 단일 규칙(3D 신호등 상태·유예·저속 오탐·쿨다운 · v82 기반 대폭 완화)
@@ -11716,6 +11767,8 @@ function boot(){
     navTune:{max:NAV_MAX, lineMax:NAV_LINE_MAX, flow:NAV_FLOW_SPEED, spacing:NAV_SPACING, arriveR:NAV_ARRIVE_R},
     // v86 — QA 훅: 신호등 남은 시간 칩(전방 신호 교차로 탐색 · 남은 시간 · 칩 상태)
     sigAheadInfo:sigAheadInfo, sigRemain:(ix,iz,axis,t)=>W.sigRemain(ix,iz,axis,t), sigChipRange:SIG_CHIP_RANGE, updateSigChip:updateSigChip, sigWarnState:sigWarnState,
+    // 🛡️ v89 — QA 훅: 안전운전 연속 보너스(무위반 연속 배달 · 3/5/10연속 단계 · 신호위반 초기화)
+    safeStreakNow:safeStreakNow, safeStreakBonus:safeStreakBonus, safeStreakNext:safeStreakNext, safeStreakNextText:safeStreakNextText, safeTier:SAFE_TIER,
     // v87 — QA 훅: 소프트 핸들링(조향 곡선·중앙 복귀 감쇠·약한 방향 보정)
     softSteerCurve:softSteerCurve, softAssist:softAssistCalc, softRoadInfo:softRoadInfo, softTune:SOFT_TUNE,
     softState:()=>({ on:!!G.settings.softSteer, steerSm:+(Number(G.steerSm)||0).toFixed(4), t:+nowT.toFixed(4), simT:+simT.toFixed(4),

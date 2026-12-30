@@ -2873,6 +2873,15 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .wr-rw.gold{color:#fff3d0; background:rgba(255,209,102,.2); border:1px solid rgba(255,209,102,.7);}
 .wr-rw.silver{color:#eef2fb; background:rgba(206,216,236,.16); border:1px solid rgba(206,216,236,.62);}
 .wr-rw.bronze{color:#ffe1c7; background:rgba(214,138,86,.18); border:1px solid rgba(214,138,86,.62);}
+/* ---- 🛡️ v89 안전운전 연속 배지 (주간 랭킹 시트 상단 요약 바 · 비버튼 · 44px↑ · 신규 HUD 버튼 0) ---- */
+.wr-safe-row{display:flex; align-items:center; margin-top:8px;}
+.wr-safe{display:inline-flex; align-items:center; gap:5px; min-height:44px; padding:6px 13px; border-radius:999px;
+  font-size:12.5px; font-weight:800; line-height:1.1; color:#d9f7ea; white-space:nowrap;
+  background:rgba(94,230,168,.14); border:1px solid rgba(94,230,168,.62); max-width:100%; box-sizing:border-box;}
+.wr-safe b{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:17px; font-weight:800; color:#fff; letter-spacing:.02em;}
+.wr-safe-ico{font-size:15px; line-height:1; flex:0 0 auto;}
+.wr-safe[data-wr-safe-n="0"]{color:var(--muted); background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.16);}
+.wr-safe[data-wr-safe-n="0"] b{color:var(--muted);}
 .wr-list{display:flex; flex-direction:column; gap:7px;}
 .wr-row{display:flex; align-items:center; gap:9px; min-height:54px; padding:8px 10px; border-radius:15px;
   background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.09);}
