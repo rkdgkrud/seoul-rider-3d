@@ -9215,7 +9215,8 @@ function onAccident(){
   G.cash = Math.max(0, G.cash - I.accidentFine);
   L.rep = clamp(L.rep - I.accidentRep, 0, 100);
   L.cond = clamp(L.cond - D.vehicleUpkeep.accidentCond, 0, 100);
-  toast('💥 접촉사고! 합의금 ' + U.won(I.accidentFine) + ' · 평판 −' + I.accidentRep + ' · 정비 −' + D.vehicleUpkeep.accidentCond + ' · 무사고 기록 리셋', 'warn', 3200);
+  // 🚨 v96 — 수치 블록(합의금·평판·정비)을 `·` 구분자와 함께 nowrap span 으로 보호 → 부호/숫자 고아 줄바꿈 0(390px 2줄 · 좁아지면 `·` 뒤에서만 줄바꿈)
+  toast('<span style="white-space:nowrap">💥 접촉사고! 합의금 ' + U.won(I.accidentFine) + ' ·</span> <span style="white-space:nowrap">평판 −' + I.accidentRep + ' ·</span> <span style="white-space:nowrap">정비 −' + D.vehicleUpkeep.accidentCond + ' ·</span> <span style="white-space:nowrap">무사고 기록 리셋</span>', 'warn', 3200);
   saveProfile(); updateHUD();
 }
 /* ⛽🔧 연료 · 정비 경고 토스트 (1회씩) — frame()에서 호출 */
@@ -9705,13 +9706,15 @@ function sigAheadInfo(x, z, fx, fz, t){
 function redLightViolation(){
   const DL = D.delivery;
   const hadSafe = safeStreakNow();   // 🛡️ v89 — 위반 시 연속 안전운전 초기화 안내용
+  const fine = DL.violationFine, repLoss = 1, maintLoss = D.vehicleUpkeep.violationCond;   // 🚨 v96 — 실제 차감값과 토스트 수치가 같은 변수를 쓰도록 단일화(하드코딩 0)
   G.stats.violations++;
-  G.cash = Math.max(0, G.cash - DL.violationFine);
+  G.cash = Math.max(0, G.cash - fine);
   if(G.delivery){ G.delivery.violations++; G.delivery.compliant = false; }
   G.sigCool = Math.max(0, Number(D.traffic && D.traffic.cool) || 0);   // v85 — 연쇄 벌금 방지 쿨다운(4.0초)
   flash(); SR.Audio.sfx('buzz');
-  if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - 1, 0, 100); G.life.cond = clamp(G.life.cond - D.vehicleUpkeep.violationCond, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
-  toast('🚨 신호위반! 벌금 <b>' + U.won(DL.violationFine) + '</b> 차감 · ⭐ 평판 −1 · 🔧 정비 −' + D.vehicleUpkeep.violationCond, 'warn', 2800);
+  if(G.life){ G.life.ins.cleanToday = false; G.life.rep = clamp(G.life.rep - repLoss, 0, 100); G.life.cond = clamp(G.life.cond - maintLoss, 0, 100); }   // v20 신호위반 → 무사고 기록 리셋 · 평판 −1 · 정비 −2
+  // 🚨 v96 — 주행 중 한눈에 읽히는 1줄 문구 + 수치 블록(−₩30,000 · ⭐ −1 · 🔧 −2)을 구분자 `·` 와 함께 nowrap span 으로 묶어 부호/숫자 고아 줄바꿈 0(넓은 화면 1줄 · 좁아지면 `·` 뒤에서만 줄바꿈)
+  toast('<span style="white-space:nowrap">🚨 신호위반 ·</span> <span style="white-space:nowrap">−' + U.won(fine) + ' ·</span> <span style="white-space:nowrap">⭐ −' + repLoss + ' ·</span> <span style="white-space:nowrap">🔧 −' + maintLoss + '</span>', 'warn', 2800);
   if(hadSafe > 0){   // 🛡️ v89 — 현재 연속이 있었으면 즉시 0으로 초기화 + 1줄 안내 · v94 — 2연속 이상은 잃은 연속 수와 재도전 보너스 힌트
     G.stats.safeStreak = 0;
     if(hadSafe >= 2){
@@ -9867,7 +9870,8 @@ function updateDrive(dt, t){
     G.overT = 0; G.overCool = 120;
     G.cash = Math.max(0, G.cash - D.insurance.overspeedFine);
     const oL = lifeOf(); oL.rep = clamp(oL.rep - D.insurance.overspeedRep, 0, 100); oL.ins.cleanToday = false;
-    toast('📸 과속 단속! 범칙금 ' + U.won(D.insurance.overspeedFine) + ' · 평판 −' + D.insurance.overspeedRep, 'warn', 2800);
+    // 🚨 v96 — 범칙금·평판 수치 블록 nowrap 보호(390px 1줄 · 좁아지면 `·` 뒤에서만 줄바꿈)
+    toast('<span style="white-space:nowrap">📸 과속 단속! 범칙금 ' + U.won(D.insurance.overspeedFine) + ' ·</span> <span style="white-space:nowrap">평판 −' + D.insurance.overspeedRep + '</span>', 'warn', 2800);
     saveProfile(); updateHUD();
   }
 
