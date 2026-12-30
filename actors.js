@@ -967,7 +967,7 @@ SR.Actors.applyVehicleVariant = function(g, v){
         stripe.scale.set(0.025, 0.05, 1.2); stripe.position.set(s*0.315, 0.62, 0.15); grp.add(stripe);
       }
     } else if(want === 'royal' && kind === 'heli'){
-      const crystals = [[0, 2.02, 0.85, 0.2], [0.28, 1.86, 0.5, 0.12], [-0.28, 1.86, 0.5, 0.12]];
+      const crystals = [[0, 2.08, 0.38, 0.2], [0.26, 2.00, 0.38, 0.12], [-0.26, 2.00, 0.38, 0.12]];   // v80 — 새 캐노피 지붕(y 2.04/1.97) 바로 위로 재배치(유리 밖)
       for(const c of crystals){
         const cr = new THREE.Mesh(G.octa, neon(0xffe066));
         cr.scale.setScalar(c[3]); cr.position.set(c[0], c[1], c[2]); grp.add(cr);
@@ -978,7 +978,7 @@ SR.Actors.applyVehicleVariant = function(g, v){
       for(const s of [-1, 1]){
         const sk = SR.glowSprite(T.glow('#ffd700'), 0xffd700, 1.1, 0.7); sk.position.set(s*0.82, 0.22, 1.2); grp.add(sk);
         const wing = new THREE.Mesh(G.box, neon(0xffe066));
-        wing.scale.set(0.03, 0.06, 2.1); wing.position.set(s*0.95, 1.06, 0.05); grp.add(wing);
+        wing.scale.set(0.03, 0.06, 2.3); wing.position.set(s*0.675, 0.60, -0.42); grp.add(wing);   // v80 — 하부 동체(x ±0.65) 측면 사이드 레일로 밀착
       }
     }
     g.add(grp); ex[want] = grp;
@@ -2430,21 +2430,58 @@ SR.Actors.buildSupercar = function(color, accent){
   SR.Actors.applyRiderOutfit(g, SR.DATA.defaultOutfit);
   return g;
 };
-/* ---------- 헬리콥터 (스카이원 H1) — 정면 +z ---------- */
+/* ---------- 헬리콥터 (스카이원 H1) — 정면 +z ----------
+   v80 — 조종석 개방 리모델링: 동체 전면(불투명 타원체)을 낮은 엔진 하우징으로 물리고
+     캐노피(반투명 유리 버블 · 중심 (0,1.30,0.38) · 반경 x0.62 y0.74 z0.82) 아래에
+     좌석·계기판·조종간(cyclic)·콜렉티브·사이드 콘솔을 구성해 3D 파일럿(여/남 · Sitting · y0.72/z0.15)
+     이 유리 너머로 선명하게 보이도록 개편. 파일럿 bbox x ±0.27 · y 0.712~1.852 · z -0.013~0.631
+     → 캐노피 안쪽 여유(머리 정점 ~0.13m · 발끝 ~0.02m) + 바깥 돌출 0. 프레임(실·아치 3 + 스파인)은
+     캐노피 단면 타원에 정확히 밀착. ------------------------------------------------------------ */
 SR.Actors.buildHeli = function(color, accent){
   color = color || 0x1d2436; accent = accent || 0xffd166;
   const g = new THREE.Group(); g.rotation.order = 'YXZ';
   const bodyMat = new THREE.MeshStandardMaterial({color:color, roughness:0.32, metalness:0.68});
   const accentMat = new THREE.MeshStandardMaterial({color:accent, roughness:0.3, metalness:0.6});
   const darkMat = SR.mat(0x0c0e14);
-  const glassMat = new THREE.MeshStandardMaterial({color:0x8fd6ff, roughness:0.05, metalness:0.85, transparent:true, opacity:0.38});
-  // 동체
-  const body = new THREE.Mesh(G.sphereLo, bodyMat); body.scale.set(0.92, 0.86, 1.55); body.position.set(0, 1.22, 0.1); g.add(body);
-  const belly = new THREE.Mesh(G.box, bodyMat); belly.scale.set(1.3, 0.5, 2.4); belly.position.set(0, 0.82, 0.1); g.add(belly);
-  const stripe = new THREE.Mesh(G.box, accentMat); stripe.scale.set(1.36, 0.12, 2.5); stripe.position.set(0, 1.02, 0.1); g.add(stripe);
-  // 유리 콕핏 (앞쪽 둥근 버블)
-  const cockpit = new THREE.Mesh(G.sphereLo, glassMat); cockpit.scale.set(0.82, 0.74, 1.0); cockpit.position.set(0, 1.42, 1.02); g.add(cockpit);
-  const cockpitRim = new THREE.Mesh(G.torus, darkMat); cockpitRim.scale.set(0.8, 0.62, 0.3); cockpitRim.position.set(0, 1.3, 1.02); g.add(cockpitRim);
+  /* v80 — 캐노피 유리: 반투명(0.26) · depthWrite off(뒤 파일럿 가림 0) · 양면 */
+  const glassMat = new THREE.MeshStandardMaterial({color:0x9cdeff, roughness:0.04, metalness:0.42, transparent:true, opacity:0.26, depthWrite:false, side:THREE.DoubleSide});
+  const seatMat = SR.mat(0x2b3448);                // 조종석 좌석(짙은 슬레이트 가죽 · Lambert — envCube 반사 없음)
+  const panelMat = SR.mat(0x1c2230);               // 계기판·콘솔
+  const deckMat = SR.mat(0x151922);                 // 캐빈 플로어
+  const CANOPY = { cx:0, cy:1.30, cz:0.38, rx:0.62, ry:0.74, rz:0.82 };
+  // 후방 동체(엔진 하우징) — 앞은 z -0.06 에서 끝나 좌석 뒤에 붙고, 상면 y 1.62 로 낮아 추격 카메라에서 파일럿 머리·어깨가 보임
+  const body = new THREE.Mesh(G.sphereLo, bodyMat); body.scale.set(0.90, 0.50, 0.94); body.position.set(0, 1.12, -1.00); g.add(body);
+  // 하부 동체(캐빈 플로어 일체) — 상면 y 0.695 (3D 아바타 발바닥 0.712 아래)
+  const belly = new THREE.Mesh(G.box, bodyMat); belly.scale.set(1.30, 0.26, 2.56); belly.position.set(0, 0.565, -0.42); g.add(belly);
+  const stripe = new THREE.Mesh(G.box, accentMat); stripe.scale.set(1.32, 0.05, 2.44); stripe.position.set(0, 0.56, -0.42); g.add(stripe);
+  const cowlBand = new THREE.Mesh(G.box, accentMat); cowlBand.scale.set(1.64, 0.08, 0.14); cowlBand.position.set(0, 1.08, -1.42); g.add(cowlBand);
+  // 전방 노즈(캐노피 앞·아래 페어링) — 꼬리 z 0.75~1.85 · 상면 y 1.00 (앞발 z 0.631 과 겹침 0)
+  const nose = new THREE.Mesh(G.sphereLo, bodyMat); nose.scale.set(0.48, 0.30, 0.55); nose.position.set(0, 0.70, 1.30); g.add(nose);
+  // 캐노피 유리 버블
+  const canopy = new THREE.Mesh(G.sphereLo, glassMat); canopy.name = 'canopyGlass'; canopy.scale.set(CANOPY.rx, CANOPY.ry, CANOPY.rz); canopy.position.set(CANOPY.cx, CANOPY.cy, CANOPY.cz); canopy.renderOrder = 2; g.add(canopy);
+  // 캐노피 프레임 (실 링 · 윈드실드 아치 · 후방 아치 · 종방향 스파인) — 모두 캐노피 단면 타원에 밀착
+  const sillRing = new THREE.Mesh(G.torus, darkMat); sillRing.rotation.x = Math.PI/2; sillRing.scale.set(0.379, 0.502, 1.2); sillRing.position.set(0, 0.715, 0.38); g.add(sillRing);
+  const archF = new THREE.Mesh(G.torus, darkMat); archF.scale.set(0.541, 0.646, 0.45); archF.position.set(0, 1.30, 0.78); g.add(archF);
+  const archR = new THREE.Mesh(G.torus, darkMat); archR.scale.set(0.528, 0.630, 0.45); archR.position.set(0, 1.30, -0.05); g.add(archR);
+  const spine = new THREE.Mesh(G.torus, darkMat); spine.rotation.y = Math.PI/2; spine.scale.set(0.82, 0.74, 0.45); spine.position.set(0, 1.30, 0.38); g.add(spine);
+  // ── 조종석 내부 ──
+  const floorPlate = new THREE.Mesh(G.box, deckMat); floorPlate.scale.set(0.84, 0.03, 1.15); floorPlate.position.set(0, 0.697, 0.42); g.add(floorPlate);   // 상면 y 0.712 = 발바닥
+  const seatBase = new THREE.Mesh(G.box, panelMat); seatBase.scale.set(0.34, 0.26, 0.26); seatBase.position.set(0, 0.83, 0.15); g.add(seatBase);
+  const seatPan = new THREE.Mesh(G.box, seatMat); seatPan.scale.set(0.50, 0.09, 0.34); seatPan.position.set(0, 1.01, 0.16); g.add(seatPan);      // 상면 1.055 (엉덩이 하단 1.06)
+  const seatBack = new THREE.Mesh(G.box, seatMat); seatBack.scale.set(0.50, 0.52, 0.07); seatBack.position.set(0, 1.29, -0.045); g.add(seatBack); // 앞면 z -0.01 (등 뒤 -0.013) · 상단 1.55(어깨 아래 — 추격 뷰 시야 확보)
+  const headrest = new THREE.Mesh(G.box, seatMat); headrest.scale.set(0.24, 0.09, 0.06); headrest.position.set(0, 1.585, -0.05); g.add(headrest);
+  const panelG = new THREE.Group(); panelG.position.set(0, 1.02, 0.845); panelG.rotation.x = 0.24; g.add(panelG);
+  const panel = new THREE.Mesh(G.box, panelMat); panel.scale.set(0.60, 0.30, 0.09); panelG.add(panel);
+  const gauge1 = new THREE.Mesh(G.cyl, SR.matBasic(0x66e3ff, {fog:false})); gauge1.rotation.x = Math.PI/2; gauge1.scale.set(0.050, 0.012, 0.050); gauge1.position.set(-0.18, 0.02, -0.052); panelG.add(gauge1);
+  const gauge2 = new THREE.Mesh(G.cyl, SR.matBasic(0xffc45c, {fog:false})); gauge2.rotation.x = Math.PI/2; gauge2.scale.set(0.050, 0.012, 0.050); gauge2.position.set(-0.05, 0.02, -0.052); panelG.add(gauge2);
+  const radar = new THREE.Mesh(G.box, SR.matBasic(0x7dff9a, {fog:false})); radar.scale.set(0.18, 0.10, 0.01); radar.position.set(0.14, 0.02, -0.05); panelG.add(radar);
+  const centerConsole = new THREE.Mesh(G.box, panelMat); centerConsole.scale.set(0.50, 0.20, 0.16); centerConsole.position.set(0, 0.80, 0.80); g.add(centerConsole);
+  const cyclic = new THREE.Mesh(G.cyl8, darkMat); cyclic.scale.set(0.014, 0.449, 0.014); cyclic.position.set(0, 0.931, 0.47); cyclic.rotation.x = -0.224; g.add(cyclic);   // 조종간(무릎 사이 x0 · 하단 0.712 → 상단 1.15)
+  const cyclicGrip = new THREE.Mesh(G.box, accentMat); cyclicGrip.scale.set(0.036, 0.10, 0.036); cyclicGrip.position.set(0, 1.135, 0.423); cyclicGrip.rotation.x = -0.224; g.add(cyclicGrip);
+  const collective = new THREE.Mesh(G.cyl8, darkMat); collective.scale.set(0.013, 0.372, 0.013); collective.position.set(0.31, 0.87, 0.19); collective.rotation.x = 0.633; g.add(collective);   // 콜렉티브(좌측 +x)
+  const collectiveKnob = new THREE.Mesh(G.sphereLo, accentMat); collectiveKnob.scale.setScalar(0.035); collectiveKnob.position.set(0.31, 1.03, 0.305); g.add(collectiveKnob);
+  const consoleL = new THREE.Mesh(G.box, panelMat); consoleL.scale.set(0.10, 0.15, 0.44); consoleL.position.set(0.34, 0.78, 0.14); g.add(consoleL);
+  const consoleR = new THREE.Mesh(G.box, panelMat); consoleR.scale.set(0.10, 0.15, 0.44); consoleR.position.set(-0.34, 0.78, 0.14); g.add(consoleR);
   // 테일 붐 + 수직핀 + 테일로터
   const boom = new THREE.Mesh(G.cyl, bodyMat); boom.scale.set(0.24, 3.4, 0.24); boom.rotation.x = Math.PI/2; boom.position.set(0, 1.34, -2.6); g.add(boom);
   const boom2 = new THREE.Mesh(G.cyl, bodyMat); boom2.scale.set(0.13, 1.2, 0.13); boom2.rotation.x = Math.PI/2; boom2.position.set(0, 1.42, -4.7); g.add(boom2);
@@ -2453,14 +2490,14 @@ SR.Actors.buildHeli = function(color, accent){
   const tailRotor = new THREE.Group(); tailRotor.position.set(0.16, 1.76, -5.02); g.add(tailRotor);
   for(let i=0;i<2;i++){ const bl = new THREE.Mesh(G.box, darkMat); bl.scale.set(0.03, 0.66, 0.08); bl.rotation.x = i*Math.PI/2; bl.rotation.z = 0.2; tailRotor.add(bl); }
   const tailDisc = new THREE.Mesh(G.cyl, new THREE.MeshBasicMaterial({color:0xcfe6ff, transparent:true, opacity:0.16, depthWrite:false, fog:false})); tailDisc.scale.set(0.36, 0.01, 0.36); tailDisc.rotation.z = Math.PI/2; tailDisc.position.set(0.16, 1.76, -5.02); g.add(tailDisc);
-  // 스키드 (착륙 발)
+  // 스키드 (착륙 발) — 스트럿 상단은 하부 동체(y 0.68)에 접속
   for(const s of [-1, 1]){
     const skid = new THREE.Mesh(G.cyl, darkMat); skid.scale.set(0.055, 2.5, 0.055); skid.rotation.x = Math.PI/2; skid.position.set(s*0.82, 0.14, 0.1); g.add(skid);
     const skidTip = new THREE.Mesh(G.sphereLo, darkMat); skidTip.scale.set(0.08, 0.08, 0.12); skidTip.position.set(s*0.82, 0.2, 1.38); g.add(skidTip);
-    for(const z of [-0.6, 0.8]){ const strut = new THREE.Mesh(G.cyl, darkMat); strut.scale.set(0.04, 0.6, 0.04); strut.position.set(s*0.7, 0.46, z); strut.rotation.z = s*0.28; g.add(strut); }
+    for(const z of [-0.6, 0.8]){ const strut = new THREE.Mesh(G.cyl, darkMat); strut.scale.set(0.04, 0.52, 0.04); strut.position.set(s*0.7, 0.42, z); strut.rotation.z = s*0.28; g.add(strut); }
   }
-  // 메인 로터 (마스트 + 4블레이드 + 회전 디스크)
-  const mast = new THREE.Mesh(G.cyl, darkMat); mast.scale.set(0.1, 0.42, 0.1); mast.position.set(0, 2.2, 0.05); g.add(mast);
+  // 메인 로터 (마스트 + 4블레이드 + 회전 디스크) — 마스트 하단이 캐노피 지붕(y 1.95)에 접속
+  const mast = new THREE.Mesh(G.cyl, darkMat); mast.scale.set(0.1, 0.44, 0.1); mast.position.set(0, 2.17, 0.05); g.add(mast);
   const hub = new THREE.Mesh(G.cyl, accentMat); hub.scale.set(0.22, 0.1, 0.22); hub.position.set(0, 2.42, 0.05); g.add(hub);
   const mainRotor = new THREE.Group(); mainRotor.position.set(0, 2.45, 0.05); g.add(mainRotor);
   for(let i=0;i<4;i++){
@@ -2470,26 +2507,29 @@ SR.Actors.buildHeli = function(color, accent){
   }
   const rotorDisc = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({color:0xcfe6ff, transparent:true, opacity:0.14, depthWrite:false, side:THREE.DoubleSide, fog:false, blending:THREE.AdditiveBlending}));
   rotorDisc.rotation.x = -Math.PI/2; rotorDisc.scale.set(5.6, 5.6, 1); rotorDisc.position.set(0, 2.47, 0.05); g.add(rotorDisc);
-  // 항공등 (좌 적 · 우 녹 · 꼬리 스트로브) + 서치라이트
-  const navL = new THREE.Mesh(G.sphereLo, new THREE.MeshBasicMaterial({color:0xff3b3b, fog:false})); navL.scale.setScalar(0.09); navL.position.set(-0.94, 1.3, 0.1); g.add(navL);
-  const navR = new THREE.Mesh(G.sphereLo, new THREE.MeshBasicMaterial({color:0x3bff6b, fog:false})); navR.scale.setScalar(0.09); navR.position.set(0.94, 1.3, 0.1); g.add(navR);
+  // 항공등 (좌 적 · 우 녹 · 꼬리 스트로브) + 서치라이트 — 항공등은 후방 동체 측면(y 1.20 · z -0.85)
+  const navL = new THREE.Mesh(G.sphereLo, new THREE.MeshBasicMaterial({color:0xff3b3b, fog:false})); navL.scale.setScalar(0.09); navL.position.set(-0.885, 1.20, -0.85); g.add(navL);
+  const navR = new THREE.Mesh(G.sphereLo, new THREE.MeshBasicMaterial({color:0x3bff6b, fog:false})); navR.scale.setScalar(0.09); navR.position.set(0.885, 1.20, -0.85); g.add(navR);
   const navLg = SR.glowSprite(T.glow('#ff3b3b'), 0xff3b3b, 0.8, 0.9); navLg.position.copy(navL.position); g.add(navLg);
   const navRg = SR.glowSprite(T.glow('#3bff6b'), 0x3bff6b, 0.8, 0.9); navRg.position.copy(navR.position); g.add(navRg);
   const tailMat = new THREE.MeshBasicMaterial({color:0xffffff, fog:false});
   const strobe = new THREE.Mesh(G.sphereLo, tailMat); strobe.scale.setScalar(0.1); strobe.position.set(0, 2.3, -4.95); g.add(strobe);
   const tailGlow = SR.glowSprite(T.glow('#ffffff'), 0xffffff, 1.0, 0.75); tailGlow.position.copy(strobe.position); g.add(tailGlow);
   const landingMat = new THREE.MeshBasicMaterial({color:0xfff2c8, fog:false});
-  for(const s of [-1, 1]){ const lg = new THREE.Mesh(G.sphereLo, landingMat); lg.scale.setScalar(0.085); lg.position.set(s*0.55, 0.82, 1.38); g.add(lg); }
-  const spot = new THREE.SpotLight(0xfff0cf, 2.8, 70, 0.6, 0.65, 1.2); spot.position.set(0, 0.85, 1.3);
+  for(const s of [-1, 1]){ const lg = new THREE.Mesh(G.sphereLo, landingMat); lg.scale.setScalar(0.085); lg.position.set(s*0.325, 0.70, 1.72); g.add(lg); }
+  const spot = new THREE.SpotLight(0xfff0cf, 2.8, 70, 0.6, 0.65, 1.2); spot.position.set(0, 0.60, 1.65);
   const st = new THREE.Object3D(); st.position.set(0, -9, 16); g.add(st); spot.target = st; g.add(spot);
   const searchPool = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({map:T.pool('#fff0c8'), color:0xfff0c8, transparent:true, opacity:0.36, depthWrite:false, blending:THREE.AdditiveBlending, fog:false}));
   searchPool.rotation.x = -Math.PI/2; searchPool.scale.set(8, 14, 1); searchPool.position.set(0, 0.05, 9); g.add(searchPool);
-  // 조종사
+  // 조종사(2D 박스 라이더 · 3D 미로드 폴백용 — 평소 숨김)
   const rk = mkRiderCore('seat'); rk.rider.position.set(0, 0.72, 0.15); g.add(rk.rider);
   // 그림자 (비행 고도에 따라 지면에 남도록 updateFlight에서 위치·투명도 조정)
   const shadow = contactShadow(2.6, 4.4, 0.9); shadow.position.y = 0.04; g.add(shadow);
-  const refs = { g:g, bodyMat:bodyMat, accentMat:accentMat, wheels:[], frontWheel:null, mainRotor:mainRotor, rotorDisc:rotorDisc, tailRotor:tailRotor, tailDisc:tailDisc,
-    tailMat:tailMat, tailGlow:tailGlow, navLg:navLg, navRg:navRg, strobe:strobe, searchPool:searchPool, spot:spot, shadow:shadow, rider:rk.refs, isHeli:true };
+  const refs = { g:g, bodyMat:bodyMat, accentMat:accentMat, glassMat:glassMat, wheels:[], frontWheel:null, mainRotor:mainRotor, rotorDisc:rotorDisc, tailRotor:tailRotor, tailDisc:tailDisc,
+    tailMat:tailMat, tailGlow:tailGlow, navLg:navLg, navRg:navRg, strobe:strobe, searchPool:searchPool, spot:spot, shadow:shadow, rider:rk.refs, isHeli:true,
+    /* v80 — 캐노피·조종석 QA 훅 */ canopy:{ spec:CANOPY, glass:canopy, sill:sillRing, archF:archF, archR:archR, spine:spine },
+    cockpit:{ floor:floorPlate, seatBase:seatBase, seatPan:seatPan, seatBack:seatBack, headrest:headrest, panelG:panelG, panel:panel, gauges:[gauge1, gauge2], radar:radar,
+      centerConsole:centerConsole, cyclic:cyclic, cyclicGrip:cyclicGrip, collective:collective, collectiveKnob:collectiveKnob, consoleL:consoleL, consoleR:consoleR } };
   g.userData.refs = refs;
   SR.Actors.applyRiderOutfit(g, SR.DATA.defaultOutfit);
   return g;
