@@ -6305,6 +6305,10 @@ function enterInteriorCommon(meta){
   const sp = meta.spawn;
   charG.position.set(sp.x, 0, sp.z); charG.rotation.y = sp.yaw;
   G.char.x = sp.x; G.char.z = sp.z; G.char.yaw = sp.yaw;
+  // v79 — 입장 스폰 안전 보정: 구조물/배치 가구/실내 NPC 몸과 겹쳐 시작하지 않도록(정상 스폰은 변화 0)
+  if(I.resolve){ const rs0 = I.resolve(meta, G.char.x, G.char.z, I.COL_R); G.char.x = rs0.x; G.char.z = rs0.z; }
+  if(I.npcSep){ const ns0 = I.npcSep(meta, G.char.x, G.char.z, I.COL_R, null); G.char.x = ns0.x; G.char.z = ns0.z; }
+  charG.position.set(G.char.x, 0, G.char.z);
   icam.init = false; icam.yaw = sp.yaw + Math.PI; icam.lastDrag = -9;
   setFaceView(false);
   orbit.yaw = 0;
@@ -9554,7 +9558,10 @@ function updateInterior(dt, t){
     // v48 — 실내 장애물 충돌: 방 경계 클램프 + 원/회전 박스 충돌체(반경 0.30m push-out 슬라이딩)
     const nx = G.char.x + vx*speed*mag*dt, nz = G.char.z + vz*speed*mag*dt;
     const cres = I.resolve ? I.resolve(a, nx, nz, I.COL_R) : {x:clamp(nx, a.bounds.x1, a.bounds.x2), z:clamp(nz, a.bounds.z1, a.bounds.z2)};
-    G.char.x = cres.x; G.char.z = cres.z;
+    // v79 — resolve 가 배치 가구(meta.furCols)까지 처리 · 실내 NPC 몸 겹침은 소프트 분리(벽에 막히면 밀지 않고 탈출 여유 보장)
+    let chx = cres.x, chz = cres.z;
+    if(I.npcSep){ const nres = I.npcSep(a, chx, chz, I.COL_R, {x:G.char.x, z:G.char.z}); chx = nres.x; chz = nres.z; }
+    G.char.x = chx; G.char.z = chz;
   }
   charG.position.set(G.char.x, 0, G.char.z);
   charG.rotation.y = G.char.yaw;
@@ -10971,6 +10978,8 @@ function boot(){
     restAtHome:restAtHome, tradeStock:tradeStock, showDock:showDock, renderStocks:renderStocks, enterInteriorCommon:enterInteriorCommon, quickEnter:quickEnter,
     stockFee:stockFee, stockTax:stockTax, stockMent:stockMent, newsById:newsById, newsFx:newsFx, newsBias:newsBias, spawnNews:spawnNews, updateMarketTicks:updateMarketTicks, tickStocks:tickStocks, getQty:getQty,
     quickArcade:quickArcade, quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,
+    // v79 — QA 훅: 현재 실내의 NPC 분리·가구 충돌체 조회
+    npcSep:(x,z,r,prev)=>I.active ? I.npcSep(I.active, x, z, r, prev) : null, furnCols:()=>I.active ? (I.active.furCols || []) : [],
     cam:cam, camInt:camInt, titleCam:titleCam, renderer:renderer, saveAll:saveAll, nav:nav, navUpdate:navUpdate, toggleNav:toggleNav, navPath:navPath,
     openLook:openLook, openTryOn:openTryOn, openNavSheet:openNavSheet, openInfo:openInfo, openOrderSheet:openOrderSheet,
     startDining:startDining, standUp:standUp, buySnack:buySnack, openStocksSheet:openStocks, drawRadar:drawRadar, navGuide:navGuide,
