@@ -668,6 +668,7 @@ function adminEcho(kind, val){
     } else if(kind === 'afterChat' && st.after && st.screen === 'after'){
       st.after.msgs.push({ id:newMsgId(), mine:false, nick: st.after.nick, body: lines[Math.floor(Math.random() * lines.length)], ts: Date.now() });
       if(st.after.msgs.length > 80) st.after.msgs.splice(0, st.after.msgs.length - 80);
+      saveAfterMsgs();   // v76 — 지난 대화 보관함에 저장
       renderAfterMsgs(); sfx('chime');
     } else if(kind === 'afterGift' && st.after && st.screen === 'after'){
       pushAfterSys('🙏 ' + st.after.nick + ': 와 감사해요! 정말 고마워요 💕');
@@ -688,7 +689,7 @@ function loadP(){
     if(o.reports && typeof o.reports === 'object') P.reports = o.reports;
     if(Array.isArray(o.bonds)) P.bonds = o.bonds.slice(-DT.bondsMax);
     if(Array.isArray(o.memoLast)) P.memoLast = o.memoLast.slice(-DT.memoSaveMax);
-    if(Array.isArray(o.matches)) P.matches = o.matches.filter(m=>m && m.uid && m.id && m.exp).slice(-DT.after.max);
+    if(Array.isArray(o.matches)) P.matches = o.matches.filter(m=>m && m.uid && m.id && m.exp).slice(-DT.after.max).map(m=>{ if(Array.isArray(m.msgs)) m.msgs = matchMsgsOf(m); else delete m.msgs; return m; });
     if(o.stats && typeof o.stats === 'object'){ P.stats.sessions = Number(o.stats.sessions)||0; P.stats.matches = Number(o.stats.matches)||0; P.stats.dates = Number(o.stats.dates)||0; P.stats.giftsSent = Number(o.stats.giftsSent)||0; P.stats.giftsReceived = Number(o.stats.giftsReceived)||0; }
     if(o.rewardDay && typeof o.rewardDay === 'object') P.rewardDay = {date:o.rewardDay.date || '', count:Number(o.rewardDay.count)||0, penalized:!!o.rewardDay.penalized};
   }
@@ -2191,6 +2192,33 @@ function afterAll(){
 function afterList(){ return afterAll().filter(m=> m.exp > Date.now()); }
 function activeMatches(){ return afterList().slice().sort((a, b)=> (b.ts || 0) - (a.ts || 0)); }
 function expiredMatches(){ const now = Date.now(); return afterAll().filter(m=> m.exp <= now).sort((a, b)=> (b.ts || 0) - (a.ts || 0)); }
+/* v76 — 지난 매칭 읽기 전용 대화 보관: 애프터 톡 메시지를 매칭 레코드(P.matches[i].msgs)에 최대 80건 보관(새 localStorage 키 0 · sr3d.dating 그대로)
+   · 만료된 매칭 카드의 '📖 대화 보기' → 저장된 대화만 읽기 전용으로 재열람(AI 봇 0 · 가짜 대화 생성 0) */
+const PAST_CHAT_MAX = 80;
+function matchMsgsOf(m){
+  const out = [];
+  if(!m || !Array.isArray(m.msgs)) return out;
+  for(const x of m.msgs.slice(-PAST_CHAT_MAX)){
+    if(!x || typeof x.body !== 'string' || !x.body) continue;
+    out.push({ id: x.id || '', mine: !!x.mine, sys: !!x.sys, nick: x.nick || m.nick || '상대', body: String(x.body).slice(0, 240), ts: Number(x.ts) || 0 });
+  }
+  return out;
+}
+function saveAfterMsgs(){
+  const a = st.after; if(!a) return false;
+  const m = (P.matches || []).find(x=> x && x.uid === a.uid); if(!m) return false;
+  m.msgs = (a.msgs || []).slice(-PAST_CHAT_MAX).filter(x=> x && typeof x.body === 'string' && x.body).map(x=>({
+    id: x.id || '', mine: !!x.mine, sys: !!x.sys, nick: x.nick || m.nick || '', body: String(x.body).slice(0, 240), ts: Number(x.ts) || Date.now()
+  }));
+  saveP();
+  return true;
+}
+function fmtPastDate(ts){
+  try{ const d = new Date(Number(ts) || 0); if(!isFinite(d.getTime())) return '';
+    const p = (n)=>String(n).padStart(2, '0');
+    return d.getFullYear() + '.' + p(d.getMonth() + 1) + '.' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }catch(e){ return ''; }
+}
 function fmtLeft(exp){
   const s = Math.max(0, Math.round((exp - Date.now()) / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -2209,7 +2237,9 @@ function rememberMatch(uid, p){
     age: (p && p.age) || '', mbti: (p && p.mbti) || '', job: (p && p.job) || '', appeal: (p && p.appeal) || '', kw: ((p && p.kw) || []).slice(0, 3),
     ts: now, exp: now + DT.after.ttlMs
   };
-  if(m){ Object.assign(m, rec); } else { P.matches.push(rec); }
+  /* v76 — 신규 매칭·만료 매칭 재매칭이면 이전 대화 보관함을 비운다 · 진행 중 매칭 재기록은 msgs 보존 */
+  if(m){ if((m.exp || 0) <= now) m.msgs = []; Object.assign(m, rec); if(!Array.isArray(m.msgs)) m.msgs = []; }
+  else { rec.msgs = []; P.matches.push(rec); }
   afterAll();                     // v62 — 넘침 정리는 만료분 우선(afterAll)
   saveP();
   return rec;
@@ -2251,7 +2281,10 @@ function showMatches(){
              '<div class="dt-mcard-top"><span class="dt-mcard-pair">' + avThumbHtml(m.avatarId, m.gender, 'dt-mcard-av', m.nick) + '</span>' +
              '<div class="dt-mcard-nm"><b>' + esc(m.nick) + '</b><i>' + esc([m.age, m.mbti, m.job].filter(Boolean).join(' · ') || '프로필') + '</i></div>' +
              '<span class="dt-mcard-expired">⌛ 만료</span></div>' +
-             '<div class="dt-mcard-btns dt-past-btns"><button class="dt-btn ghost dt-past-del" type="button" data-dt="pastDel" data-uid="' + esc(m.uid) + '" aria-label="' + esc(m.nick) + ' 지난 매칭 삭제">× 삭제</button></div></div>';
+             '<div class="dt-mcard-btns dt-past-btns">' +
+             '<button class="dt-btn ghost dt-past-read" type="button" data-dt="pastRead" data-uid="' + esc(m.uid) + '" aria-label="' + esc(m.nick) + ' 지난 대화 보기 · 총 ' + matchMsgsOf(m).length + '건">📖 대화 보기</button>' +
+             '<button class="dt-btn ghost dt-past-del" type="button" data-dt="pastDel" data-uid="' + esc(m.uid) + '" aria-label="' + esc(m.nick) + ' 지난 매칭 삭제">× 삭제</button>' +
+             '</div></div>';
       }
       h += '</div>';
       h += '<button class="dt-btn ghost big dt-m-past-clean" type="button" data-dt="matchesPastClean">🧹 지난 매칭 ' + past.length + '개 정리</button>';
@@ -2281,7 +2314,7 @@ function openAfter(uid){
   if(sess) cleanupRoom();
   if(isAdminPreview()){
     const topic = afterTopicOf(m.id);
-    st.after = { uid: m.uid, id: m.id, nick: m.nick, profile: m, exp: m.exp, ts: m.ts || Date.now(), topic: topic, msgs: [], joined: true, peer: false, admin:true, lastAt: 0, lockUntil: 0, contactHits: 0, presRaw: {} };
+    st.after = { uid: m.uid, id: m.id, nick: m.nick, profile: m, exp: m.exp, ts: m.ts || Date.now(), topic: topic, msgs: matchMsgsOf(m), joined: true, peer: false, admin:true, lastAt: 0, lockUntil: 0, contactHits: 0, presRaw: {} };
     st.screen = 'after'; setWrapMode('dt-opaque');
     renderAfter();
     updateAfterDom();
@@ -2289,7 +2322,7 @@ function openAfter(uid){
   }
   sock.leave(LOBBY); st.inLobby = false; st.lobbyRaw = {}; st.lobbyNorm = {};
   const topic = afterTopicOf(m.id);
-  st.after = { uid: m.uid, id: m.id, nick: m.nick, profile: m, exp: m.exp, ts: m.ts || Date.now(), topic: topic, msgs: [], joined: false, peer: false, lastAt: 0, lockUntil: 0, contactHits: 0, presRaw: {} };
+  st.after = { uid: m.uid, id: m.id, nick: m.nick, profile: m, exp: m.exp, ts: m.ts || Date.now(), topic: topic, msgs: matchMsgsOf(m), joined: false, peer: false, lastAt: 0, lockUntil: 0, contactHits: 0, presRaw: {} };
   st.screen = 'after'; setWrapMode('dt-opaque');
   renderAfter();
   sock.connect();
@@ -2341,6 +2374,7 @@ function onAfterEvent(evt, p){
     st.after.inTs.push(now);
     st.after.msgs.push({id: p.id || newMsgId(), mine: false, nick: st.after.nick, body: fin, ts: Number(p.ts) || now});
     if(st.after.msgs.length > 80) st.after.msgs.splice(0, st.after.msgs.length - 80);
+    saveAfterMsgs();   // v76 — 지난 대화 보관함에 저장
     renderAfterMsgs();
     sfx('chime');
     return;
@@ -2423,6 +2457,7 @@ function sendAfterChat(raw){
   const msg = {id: newMsgId(), uid: myUid(), nick: myNick(), body: f.text.slice(0, DT.after.chatMax), ts: now};
   a.msgs.push({id: msg.id, mine: true, nick: myNick(), body: msg.body, ts: now});
   if(a.msgs.length > 80) a.msgs.splice(0, a.msgs.length - 80);
+  saveAfterMsgs();   // v76 — 지난 대화 보관함에 저장
   renderAfterMsgs();
   sock.send(a.topic, 'chat', msg);
   if(isAdminPreview()) adminEcho('afterChat', f.text);
@@ -2436,6 +2471,7 @@ function leaveAfterTopic(){
 }
 function expireAfter(){
   const a = st.after; if(!a) return;
+  try{ saveAfterMsgs(); }catch(e){}   // v76 — 만료 직전 마지막 대화 저장
   leaveAfterTopic();
   // v62 — 만료된 매칭은 자동으로 지우지 않고 '지난 매칭'에 남긴다 (사용자가 2단계 확인으로 정리)
   saveP();
@@ -2444,7 +2480,7 @@ function expireAfter(){
   if(st.open){ showMatches(); }
 }
 function closeAfterToList(){
-  if(st.after){ leaveAfterTopic(); st.after = null; }
+  if(st.after){ try{ saveAfterMsgs(); }catch(e){} leaveAfterTopic(); st.after = null; }
   if(st.open) showMatches();
 }
 function dropMatch(uid){
@@ -2493,6 +2529,79 @@ function removePastMatch(uid){
   if(removed > 0){ sfx('ok'); toast('🗑️ 지난 매칭 1건 삭제 완료 — 진행 중 매칭은 그대로예요', 'good', 2200); }
   if(st.open && st.screen === 'matches') showMatches();
   return removed;
+}
+/* v76 — 지난 매칭 읽기 전용 대화 보관·재열람 UX
+   · 만료 카드 '📖 대화 보기' → #dtModal 읽기 전용 보관 모달(dtModalStack {key:'pastChat', label:'지난 대화'} · Esc 1회 닫힘)
+   · 입력창·선물·연장 없음 · 저장된 대화(matchMsgsOf)만 표시 · 빈 대화는 "남긴 대화가 없어요" */
+function pastChatText(m, msgs){
+  const nick = (m && m.nick) || '라이더';
+  const list = msgs || matchMsgsOf(m);
+  const lines = ['💌 ' + nick + '님과의 지난 대화 · ⌛ 만료 · 읽기 전용'];
+  const ed = fmtPastDate(m && m.exp);
+  if(ed) lines.push('만료: ' + ed);
+  lines.push('총 ' + list.length + '건', '');
+  if(!list.length){ lines.push('남긴 대화가 없어요'); return lines.join('\n'); }
+  for(const x of list){
+    const who = x.sys ? '안내' : (x.mine ? '나' : nick);
+    lines.push('[' + who + '] ' + x.body);
+  }
+  return lines.join('\n');
+}
+function pastChatMsgHtml(m, x){
+  if(x.sys) return '<div class="dt-pc-msg sys"><span>' + esc(x.body) + '</span></div>';
+  return '<div class="dt-pc-msg ' + (x.mine ? 'mine' : 'them') + '"><b>' + esc(x.mine ? '나' : ((m && m.nick) || '상대')) + '</b><span>' + esc(x.body) + '</span></div>';
+}
+function pastChatHtml(uid){
+  const m = expiredMatches().find(x=> x.uid === uid); if(!m) return '';
+  const msgs = matchMsgsOf(m), ed = fmtPastDate(m.exp), nick = m.nick || '라이더';
+  let h = '<div class="dt-pc-head">' + avThumbHtml(m.avatarId, m.gender, 'dt-pc-av', nick) +
+          '<div class="dt-pc-who"><b>' + esc(nick) + '</b>' +
+          '<span class="dt-pc-badge">⌛ 만료 · 읽기 전용</span>' +
+          '<i class="dt-pc-meta">' + (ed ? '만료 ' + esc(ed) + ' · ' : '') + '총 ' + msgs.length + '건</i></div></div>';
+  h += '<div class="dt-pc-list" id="dtPastChatList" role="log" aria-label="' + esc(nick) + '님과의 지난 대화 내역">';
+  if(!msgs.length) h += '<div class="dt-pc-empty" id="dtPastChatEmpty">💭 남긴 대화가 없어요<br><span>애프터 톡에서 나눈 메시지가 없어요 · 이 매칭은 그대로 보관돼 있어요</span></div>';
+  else h += msgs.map(x=> pastChatMsgHtml(m, x)).join('');
+  h += '</div>';
+  h += '<div class="dt-pc-note">🔒 읽기 전용 보관함 — 새 메시지·선물·연장은 할 수 없어요</div>';
+  h += '<div class="dt-modal-row">' +
+       '<button class="dt-btn ghost dt-pc-copy" type="button" data-dt="pastChatCopy" data-uid="' + esc(m.uid) + '" aria-label="' + esc(nick) + ' 지난 대화 텍스트 복사">📋 대화 복사</button>' +
+       '<button class="dt-btn pink dt-pc-close" type="button" data-dt="closeModal">닫기</button>' +
+       '</div>';
+  return h;
+}
+function openPastChat(uid){
+  const m = expiredMatches().find(x=> x.uid === uid); if(!m) return false;
+  openModal(pastChatHtml(uid), {key:'pastChat', label:'지난 대화'});
+  sfx('tap');
+  return true;
+}
+/* v76 — 📋 대화 복사: clipboard → textarea 폴백 → 실패 시 안전 토스트 */
+function copyPastChat(uid){
+  const m = expiredMatches().find(x=> x.uid === uid); if(!m) return Promise.resolve(false);
+  const msgs = matchMsgsOf(m), text = pastChatText(m, msgs), nick = m.nick || '라이더';
+  const doneTxt = '📋 <b>지난 대화 복사 완료</b> · ' + esc(nick) + '님 · 총 ' + msgs.length + '건';
+  const failTxt = '📋 <b>텍스트 복사 실패</b> — 클립보드 권한이 없어요<br><small>대화 목록을 길게 눌러 직접 복사해 주세요</small>';
+  const fallback = ()=>{
+    let ok = false;
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '1');
+      ta.style.cssText = 'position:fixed; left:-9999px; top:0; width:1px; height:1px; opacity:0;';
+      document.body.appendChild(ta);
+      try{ ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); }catch(e){}
+      ok = !!(document.execCommand && document.execCommand('copy'));
+      if(ta.parentNode) ta.parentNode.removeChild(ta);
+    }catch(e){ ok = false; }
+    if(ok){ toast(doneTxt, 'good', 2600); return true; }
+    toast(failTxt, 'warn', 3400);
+    return false;
+  };
+  try{
+    if(navigator.clipboard && typeof navigator.clipboard.writeText === 'function'){
+      return navigator.clipboard.writeText(text).then(()=>{ toast(doneTxt, 'good', 2600); return true; }, ()=> fallback());
+    }
+  }catch(e){}
+  try{ return Promise.resolve(fallback()); }catch(e){ return Promise.resolve(false); }
 }
 /* ====================================================================
  *  v31 P2 — 매너 선물 4종 (내 다이아(공용) · 현금 환전 불가 · 매너/연출 전용)
@@ -2583,6 +2692,7 @@ function pushAfterSys(body){
   const a = st.after; if(!a) return;
   a.msgs.push({ id:newMsgId(), sys:true, body:body, ts:Date.now() });
   if(a.msgs.length > 80) a.msgs.splice(0, a.msgs.length - 80);
+  saveAfterMsgs();   // v76 — 지난 대화 보관함에 저장
   renderAfterMsgs();
 }
 /* v75 — 선물 시트 HTML 빌더: dtModalPop() 복원 시 최신 잔액·부족 상태·광고 남은 횟수로 다시 그린다 */
@@ -5340,6 +5450,8 @@ function onClick(e){
     case 'pastCleanYes': { closeModal(); cleanPastMatches(); return; }
     case 'pastDel': { openPastDelConfirm(el.dataset.uid); return; }
     case 'pastDelYes': { closeModal(); removePastMatch(el.dataset.uid); return; }
+    case 'pastRead': { openPastChat(el.dataset.uid); return; }
+    case 'pastChatCopy': { copyPastChat(el.dataset.uid); return; }
     case 'exitDating': closeDating(); return;
     default: return;
   }
@@ -5680,6 +5792,10 @@ SR.Dating = {
     matchesDump: ()=>({ active: activeMatches().map(m=>({uid:m.uid, nick:m.nick, exp:m.exp, left:m.exp - Date.now()})), past: expiredMatches().map(m=>({uid:m.uid, nick:m.nick, exp:m.exp})), pastOpen: matchesPastOpen, raw: (P.matches || []).length }),   // v62 QA — 활성/지난 매칭 분리 확인
     cleanPast: cleanPastMatches,   // v62 QA — 지난 매칭 안전 정리(활성 보호)
     delPast: removePastMatch,      // v70 QA — 지난 매칭 개별 삭제(만료 1건 · 활성 보호)
+    openPastChat: openPastChat,     // v76 QA — 지난 매칭 읽기 전용 대화 보관 모달
+    copyPastChat: copyPastChat,     // v76 QA — 지난 대화 복사(clipboard → textarea 폴백 → 실패 토스트)
+    pastChatText: (uid)=>{ const m = expiredMatches().find(x=> x.uid === uid); return m ? pastChatText(m) : ''; },
+    pastMsgs: (uid)=>{ const m = expiredMatches().find(x=> x.uid === uid); return m ? matchMsgsOf(m) : []; },
     wallet: ()=>W,
     saveW: saveW,
     walletAdd: (n)=>{ const v = Number(n) || 0; const cur = v < 0 ? (wSpend(-v, 'debug_walletAdd') ? wBal() : wBal()) : wAdd(v, 'debug_walletAdd'); return cur; },
