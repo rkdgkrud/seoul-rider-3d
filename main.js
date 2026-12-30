@@ -9311,7 +9311,7 @@ function acceptCall(){
        5의 배수(10 배수 제외)   모범 라이더 보너스  +₩30,000 + 💎2 (SR.gems.add · 'safe_streak_5')
        10의 배수               무사고 마스터        +₩60,000 + 💎5 (SR.gems.add · 'safe_streak_10') — 이후 매 10배수마다 반복
    · 보너스 현금은 팁처럼 원천징수 대상 밖(받은 금액 그대로) · 완료 영수증·토스트에 표시
-   · 신호위반(redLightViolation) 시 즉시 초기화 + v94 '🚦 신호 위반! 안전운전 N연속 초기화 · 3연속 시 +₩15,000' 토스트 1줄(prev 1은 간결 · prev 0은 생략) */
+   · 신호위반(redLightViolation) 시 즉시 초기화 + v94 '🚦 신호 위반! 안전운전 N연속 초기화 · 3연속 시 +₩15,000' 토스트 1줄(prev 1은 간결 · prev 0은 생략) → v95 '🚦 N연속 초기화 · 다시 3연속 시 +₩15,000' 1줄(390px 에서 금액 고아 줄바꿈 0) */
 const SAFE_TIER = { tipAt:3, tipCash:15000, modelAt:5, modelCash:30000, modelGems:2, masterAt:10, masterCash:60000, masterGems:5 };
 function safeStreakNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeStreak) || 0)); }
 function safeBestNow(){ return Math.max(0, Math.floor(Number(G.stats && G.stats.safeBest) || 0)); }   // 🏆 v90 최고 연속 기록(위반 초기화에도 유지)
@@ -9716,7 +9716,8 @@ function redLightViolation(){
     G.stats.safeStreak = 0;
     if(hadSafe >= 2){
       const tipB = safeStreakBonus(SAFE_TIER.tipAt) || {cash:SAFE_TIER.tipCash};
-      toast('🚦 신호 위반! 안전운전 ' + hadSafe + '연속 초기화 · ' + SAFE_TIER.tipAt + '연속 시 <span style="white-space:nowrap">+' + U.won(tipB.cash) + '</span>', 'warn', 2600);
+      // 🧾 v95 — 390px 토스트(내용 폭 ~311px)에서 금액만 다음 줄에 고아로 떨어지지 않도록 짧은 1줄 문구로 압축 · 재도전 구절은 한 덩어리 nowrap(넓은 화면 1줄 · 좁아지면 구절 단위 줄바꿈)
+      toast('🚦 ' + hadSafe + '연속 초기화 · <span style="white-space:nowrap">다시 ' + SAFE_TIER.tipAt + '연속 시 +' + U.won(tipB.cash) + '</span>', 'warn', 2600);
     } else {
       toast('🚦 신호 위반! 안전운전 연속 초기화', 'warn', 2600);
     }

@@ -225,7 +225,7 @@ body.filming .speedo{opacity:0;}
 
 .receipt{pointer-events:auto; position:absolute; left:50%; transform:translateX(-50%); bottom:calc(var(--safe-b) + 196px);
   width:min(300px, 82vw); background:rgba(16,18,38,.94); border:1px solid rgba(255,209,102,.5); border-radius:20px;
-  padding:14px 16px 13px; box-shadow:0 14px 44px rgba(0,0,0,.55), 0 0 34px rgba(255,180,80,.18); animation:popIn .3s cubic-bezier(.2,.9,.3,1.25);}
+  padding:14px 16px 13px; box-shadow:0 14px 44px rgba(0,0,0,.55), 0 0 34px rgba(255,180,80,.18); animation:rcPopIn .3s cubic-bezier(.2,.9,.3,1.25);}
 .rc-title{font-family:Jua, Pretendard, sans-serif; font-size:20px; text-align:center; margin-bottom:8px;}
 .rc-rows{display:flex; flex-direction:column; gap:5px; font-size:12px;}
 .rc-rows .row{display:flex; justify-content:space-between; align-items:baseline; gap:6px; color:var(--muted);}
@@ -518,12 +518,15 @@ canvas.spark{width:64px; height:30px; flex:0 0 auto;}
 
 /* ---------- animations ---------- */
 @keyframes popIn{from{opacity:0; transform:translateY(-6px) scale(.96);} to{opacity:1; transform:translateY(0) scale(1);}}
+/* 🧾 v95 — 영수증 등장 전용 키프레임: left:50% 중앙 고정(translateX(-50%))을 유지한 채 scale 만 — 공용 popIn 의 transform 이 translateX(-50%)를 덮어써 첫 0.3초 오른쪽으로 치우치던 버그 수정 */
+@keyframes rcPopIn{from{opacity:0; transform:translateX(-50%) scale(.96);} to{opacity:1; transform:translateX(-50%) scale(1);}}
 @keyframes sheetUp{from{transform:translateY(100%);} to{transform:translateY(0);}}
 @keyframes toastIn{from{opacity:0; transform:translateY(10px) scale(.94);} to{opacity:1; transform:translateY(0) scale(1);}}
 @keyframes riseIn{from{opacity:0; transform:translateY(26px);} to{opacity:1; transform:translateY(0);}}
 @keyframes blink{0%,100%{opacity:1;} 50%{opacity:.25;}}
 @keyframes pulseGold{0%,100%{box-shadow:0 0 18px rgba(255,190,80,.35), 0 6px 16px rgba(0,0,0,.35);} 50%{box-shadow:0 0 34px rgba(255,190,80,.72), 0 6px 16px rgba(0,0,0,.35);}}
 @media (prefers-reduced-motion: reduce){ *{animation-duration:.01s !important;} }
+@media (prefers-reduced-motion: reduce){ .receipt{animation:none;} }
 
 /* ==========================================================================
    실시간 채팅 — 💬 초슬림 버튼 · 미니 티커 · 반투명 서랍
