@@ -1042,11 +1042,49 @@ function wrClaimLastReward(){
   st.claimedWeeks[L.weekKey] = true;
   L.claimed = true; L.claimedAt = Date.now();
   wrSave();
+  updateWeeklyRankBadge();   // v84 — 수령 즉시 ☰ 메뉴 '🏆 주간 랭킹' 타일 미수령 보상 배지 숨김
   const bal = GEMS_API.add(reward, 'weekly_rank:' + L.weekKey);
   try{ SR.Audio.sfx('coin'); }catch(e){}
   toast('🏆 지난주 ' + rank + '위 보상 <b>+' + reward + '💎</b> 수령 완료! (보유 💎 ' + bal + ')', 'gold', 3200);
   wrRefreshNow();   // 수령 직후 시트를 즉시 다시 그려 버튼 → 수령 완료 카드로 바꿈
   return {ok:true, reward:reward, rank:rank, weekKey:L.weekKey, bal:bal};
+}
+/* ============ 🏆 v84 주간 랭킹 지난주 미수령 보상 알림 배지 ============
+   · hasUnclaimed() — lastWeekResult 가 있고 · 지난주 1·2·3위이고 · claimedWeeks[lastWeekKey] 가 아직 false 일 때만 true
+   · ☰ 메뉴 '🏆 주간 랭킹' 타일 우상단에 +50💎/+30💎/+10💎 작은 골드·레드 배지 — 수령 즉시 사라짐 (신규 HUD 버튼 0) */
+function wrUnclaimedInfo(){
+  wrEnsureWeek();
+  const st = wrState(), L = st.lastWeekResult;
+  if(!L || !L.weekKey) return null;
+  if((st.claimedWeeks && st.claimedWeeks[L.weekKey]) || L.claimed) return null;
+  const rank = Math.max(0, Math.floor(Number(L.meRank) || 0));
+  if(rank < 1 || rank > 3) return null;
+  return {rank:rank, reward:WR_REWARDS[rank - 1], weekKey:L.weekKey};
+}
+function wrHasUnclaimed(){ return !!wrUnclaimedInfo(); }
+const WR_TILE_ARIA = '주간 배달 랭킹 · 이번 주 배달 건수 1·2·3위 다이아 50·30·10 보상';
+function updateWeeklyRankBadge(){
+  const el = $('weeklyRankBadge'), tile = $('bWeeklyRank');
+  const u = wrUnclaimedInfo();
+  if(el){
+    if(u){
+      const txt = '+' + u.reward + '💎';
+      if(el.textContent !== txt) el.textContent = txt;
+      el.setAttribute('data-wr-reward', String(u.reward));
+      el.setAttribute('data-wr-rank', String(u.rank));
+      el.setAttribute('data-wr-week', u.weekKey);
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+      if(el.textContent) el.textContent = '';
+      el.removeAttribute('data-wr-reward'); el.removeAttribute('data-wr-rank'); el.removeAttribute('data-wr-week');
+    }
+  }
+  if(tile){
+    const aria = u ? (WR_TILE_ARIA + ' · 지난주 ' + u.rank + '위 보상 +' + u.reward + ' 다이아 미수령') : WR_TILE_ARIA;
+    if(tile.getAttribute('aria-label') !== aria) tile.setAttribute('aria-label', aria);
+  }
+  return u;
 }
 function wrMedal(rank){ return rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : (rank + '위'); }
 function wrSheetHtml(){
@@ -1144,7 +1182,8 @@ SR.WeekRank = {
   myCount: ()=>wrState().weeklyDeliveries || 0,
   myUpdatedAt: ()=>wrState().weeklyUpdatedAt || 0,
   onPeer: wrOnPeer, onDelivery: wrOnDelivery, rows: wrRows, lastResult: ()=>wrState().lastWeekResult,
-  claim: wrClaimLastReward, sheetHtml: wrSheetHtml, open: openWeeklyRank, refreshIfOpen: wrRefreshSheetIfOpen
+  claim: wrClaimLastReward, sheetHtml: wrSheetHtml, open: openWeeklyRank, refreshIfOpen: wrRefreshSheetIfOpen,
+  hasUnclaimed: wrHasUnclaimed, unclaimed: wrUnclaimedInfo, updateBadge: updateWeeklyRankBadge
 };
 
 /* ============ 렌더러 · 씬 ============ */
@@ -1501,7 +1540,7 @@ function updateSoundState(){
   const bs = $('bSound'); if(bs) bs.classList.toggle('on', !on);
   const st = $('sndState'); if(st) st.textContent = on ? '켜짐 · 탭해서 끄기' : '꺼짐 · 탭해서 켜기';
 }
-function updateMenuSheetState(){ updateSoundState(); }
+function updateMenuSheetState(){ updateSoundState(); updateWeeklyRankBadge(); }   // v84 — 메뉴 열 때마다 지난주 미수령 보상 배지 갱신
 function updateMoveSheetState(){
   for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb) nb.classList.toggle('on', G.navTarget === id); }
 }
@@ -11335,6 +11374,7 @@ function boot(){
   charG.visible = false;
   $('loading').style.display = 'none';
   updateHUD();
+  try{ updateWeeklyRankBadge(); }catch(e){}   // v84 — 부팅 시 지난주 미수령 보상 배지 반영(롤오버 직후 포함)
   try{ if(SR.Phone && SR.Phone.draw) SR.Phone.draw(); }catch(e){}
   // 🎮 미니게임(오락실) 보상·차감 연동 API
   SR.GameAPI = {
@@ -11373,6 +11413,7 @@ function boot(){
     weeklyRank:SR.WeekRank, weeklyRankOpen:openWeeklyRank, weeklyRankClaim:wrClaimLastReward, weeklyRankOnPeer:wrOnPeer, weeklyRankOnDelivery:wrOnDelivery,
     weeklyRankRows:wrRows, weeklyRankSheetHtml:wrSheetHtml, weeklyRankEnsureWeek:wrEnsureWeek, weeklyRankIsoWeek:wrIsoWeek, weeklyRankWeekInfo:wrWeekInfo,
     weeklyRankState:()=>wrState(), weeklyRankMyEntry:wrMyEntry,
+    weeklyRankHasUnclaimed:wrHasUnclaimed, weeklyRankUnclaimed:wrUnclaimedInfo, weeklyRankBadge:updateWeeklyRankBadge,
     quickArcade:quickArcade, quickHome:quickHome, openMyHome:openMyHome, setFaceView:setFaceView, toggleFaceView:()=>setFaceView(), setHomeId:setHomeId, orbit:orbit, icam:icam, chase:chase, input:input,
     // v79 — QA 훅: 현재 실내의 NPC 분리·가구 충돌체 조회
     npcSep:(x,z,r,prev)=>I.active ? I.npcSep(I.active, x, z, r, prev) : null, furnCols:()=>I.active ? (I.active.furCols || []) : [],
