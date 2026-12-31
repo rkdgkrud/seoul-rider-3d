@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v118';
+const APP_VER = 'v119';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8701,15 +8701,20 @@ function ledgerMsInfo(m, nwp, HM){
   const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
   return {done:done, pct:pct, head:m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' ', width:(done ? 100 : Math.max(0, pct)) + '%'};
 }
-/* 📅 v109 — 최근 7일 막대 title/aria-label 단일 헬퍼: 'Day N 순수익' + 실제 기록된 비용 항목(>0 인 항목만 · 0원 생략 · 구세이브 필드 없음 → 안전 폴백 · 하드코딩 0) */
-function ledgerBarTitle(rec){
-  let s = 'Day ' + rec.day + ' ' + wonS(rec.net || 0);
+/* 📅 v109 — 최근 7일 막대 title/aria-label 단일 헬퍼: 'Day N 순수익' + 실제 기록된 비용 항목(>0 인 항목만 · 0원 생략 · 구세이브 필드 없음 → 안전 폴백 · 하드코딩 0)
+   ♿ v119 — isToday(기본 false) 인자 추가: 오늘 막대 1개에만 앞에 '오늘 · ' 접두(인자 없이 호출하면 v118 출력과 byte-identical) */
+function ledgerBarTitle(rec, isToday){
+  let s = (isToday ? '오늘 · ' : '') + 'Day ' + rec.day + ' ' + wonS(rec.net || 0);
   const parts = [['주유', rec.fuelPaid], ['정비', rec.repairPaid], ['벌금', rec.fines], ['처리비', rec.accidentFines]];
   for(const [label, v] of parts){
     const amt = Math.max(0, Math.round(Number(v) || 0));
     if(amt > 0) s += ' · ' + label + ' ' + U.won(amt);
   }
   return s;
+}
+/* 📈 v119 — 최근 7일 막대 높이(px) 단일 스케일 함수: 막대(.lg-bar)와 일평균 점선(.lg-bar-avg) 공용 · 64px 박스 · 최소 3px */
+function ledgerBarHpx(net, maxAbs){
+  return Math.max(3, Math.round(Math.abs(net) / maxAbs * 64));
 }
 /* 📊 v110 — 최근 7일 막대 선택 상태(모듈 지역 · 새 localStorage 키 0) + 선택한 날 정산 요약 1~2줄 계산 단일 헬퍼
    · Day N · 매출 · 현실 비용 · 순수익 + 주유·정비·벌금·처리비(>0 인 항목만 · 1줄에 들어가게 이모지 없이 · 실제 기록값만 · 하드코딩 0 · 구세이브 필드 없음 0 폴백)
@@ -9201,17 +9206,23 @@ function ledgerSheetHtml(){
   h += '<div class="lg-sec">📅 최근 7일</div><div class="lg-receipt">';
   if(L.history.length === 0) h += '<div class="note" style="padding:2px 0">아직 기록이 없어요 — 첫 배달을 완료해 보세요</div>';
   const maxAbs = Math.max(1, arr.reduce((a, d) => Math.max(a, Math.abs(d.net || 0)), 0));
+  // 📈 v119 — 최근 7일 막대 일평균 순수익(0원 포함) + 막대와 같은 스케일 함수(ledgerBarHpx)로 점선 위치 계산
+  const avgNet = arr.length ? Math.round(arr.reduce((a, d) => a + (Number(d.net) || 0), 0) / arr.length) : 0;
+  const showAvg = (arr.length >= 2 && arr.some(d => (Number(d.net) || 0) !== 0));
+  const avgPx = (avgNet === 0) ? 0 : ledgerBarHpx(avgNet, maxAbs);
+  const avgPos = (avgNet < 0 ? 'top:' : 'bottom:') + avgPx + 'px';
   h += '<div class="lg-bars">' + arr.map((d, di) => {
     const n = d.net || 0;
-    const hpx = Math.max(3, Math.round(Math.abs(n) / maxAbs * 64));
-    const bt = ledgerBarTitle(d);   // 📅 v109 — 비용 >0 항목만 요약 덧붙임(읽기 전용 · 레이아웃 변화 0)
+    const hpx = ledgerBarHpx(n, maxAbs);
     // 📊 v110 — 막대별 role=button · tabindex=0 · aria-pressed(선택) · 44px↑ 터치 영역(.lg-bar-col) · 시각 막대(.lg-bar)는 그대로
     // 💸 v118 — 최근 7일 막대의 마지막(오늘) 칸에만 .is-today + 작은 '오늘' 라벨(data-lg-bar-today · aria-hidden · 44px↑ 터치 영역 유지)
+    // ♿ v119 — 오늘 막대 1개에만 title/aria-label 앞에 '오늘 · ' 접두(정산 후 막대가 이동하면 새 오늘 1개로 접두 이동 · 나머지 접두 제거)
     const isToday = (di === arr.length - 1);
+    const bt = ledgerBarTitle(d, isToday);   // 📅 v109 — 비용 >0 항목만 요약 덧붙임(읽기 전용 · 레이아웃 변화 0)
     const sel = (ledgerBarSelDay != null && Number(d.day) === ledgerBarSelDay);
     const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약');
     return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + (isToday ? ' is-today' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1"' + (isToday ? ' data-bar-today="1"' : '') + ' data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div>' + (isToday ? '<span class="lg-bar-today" data-lg-bar-today="1" aria-hidden="true">오늘</span>' : '') + '</div>';
-  }).join('') + '</div>';
+  }).join('') + (showAvg ? '<div class="lg-bar-avg" data-lg-bar-avg="1" aria-hidden="true" style="' + avgPos + '" title="최근 ' + arr.length + '일 일평균 순수익 ' + wonS(avgNet) + '"></div>' : '') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map((d, di) => '<span class="lg-daylbl' + (di === arr.length - 1 ? ' is-today' : '') + '"' + (di === arr.length - 1 ? ' data-day-today="1"' : '') + '>' + dateOf(d.day) + '</span>').join('') + '</div>';
   // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
   if(ledgerBarSelDay != null){
@@ -12435,6 +12446,7 @@ function boot(){
     refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
+    ledgerBarHpx:ledgerBarHpx,   // 📈 v119 — 막대·일평균 점선 공용 64px 스케일 함수 QA 훅
     ledgerBarDetailInfo:ledgerBarDetailInfo, ledgerBarSelect:ledgerBarSelect, ledgerBarSel:()=>ledgerBarSelDay,   // 📊 v110 — 최근 7일 막대 선택/요약 헬퍼 QA 훅
     ledgerBarMove:ledgerBarMove,   // ⌨️ v111 — 최근 7일 막대 ArrowLeft/ArrowRight 이동 헬퍼 QA 훅
     ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅
