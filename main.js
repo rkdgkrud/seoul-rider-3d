@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v124';
+const APP_VER = 'v125';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8529,7 +8529,9 @@ function ledgerPerDelInfo(t, tot){
     const pAriaAmt = pOne ? (pSegs[0][1] + ' −' + U.won(pSegs[0][2])) : (pLbl + ' −' + U.won(pPen) + ' (' + pSegs.map(x => x[1] + ' ' + U.won(x[2])).join(' · ') + ')');
     const txt = '🚨 배달 0건 · ' + pLbl + ' −' + U.won(pPen);
     const aria = '오늘 배달 0건 · ' + pAriaAmt + ' · 배달 없이 나간 돈';
-    return {on:true, del:0, net:pNet, per:0, gross:0, perGross:0, penalty:pPen, dir:'penalty', txt:txt, aria:aria};
+    // 🛵 v125 — 2개 이상 항목이면 항목별 미니 내역(주유 ₩7,680 · 정비 ₩16,000)을 compact 2번째 줄로 분해 표시(1개 단독은 기존 1줄 유지 · aria 는 괄호 내역 그대로)
+    const pSub = (pSegs.length >= 2) ? pSegs.map(x => x[0] + ' ' + U.won(x[2])).join(' · ') : '';
+    return {on:true, del:0, net:pNet, per:0, gross:0, perGross:0, penalty:pPen, dir:'penalty', txt:txt, aria:aria, hasSub:(pSub !== ''), subTxt:pSub, subN:(pSub ? pSegs.length : 0)};
   }
   const per = Math.round(pNet / pDel);
   const perGross = (pGross > 0) ? Math.round(pGross / pDel) : 0;
@@ -8541,7 +8543,12 @@ function ledgerPerDelInfo(t, tot){
 }
 function ledgerPerDelHtml(p){
   if(!p || !p.on) return '';
-  return '<div data-lg-per-del="1" data-lg-per-dir="' + p.dir + '" data-lg-per="' + p.per + '" data-lg-per-n="' + p.del + '" data-lg-per-gross="' + p.perGross + '" role="note" aria-label="' + wrEsc(p.aria) + '" title="' + wrEsc(p.aria) + '">' + p.txt + '</div>';
+  return '<div data-lg-per-del="1" data-lg-per-dir="' + p.dir + '" data-lg-per="' + p.per + '" data-lg-per-n="' + p.del + '" data-lg-per-gross="' + p.perGross + '" role="note" aria-label="' + wrEsc(p.aria) + '" title="' + wrEsc(p.aria) + '">' + p.txt + '</div>' + ledgerPerDelSubHtml(p);
+}
+/* 🛵 v125 — 배달 0건 선불 경고의 항목별 미니 내역(2번째 줄 · 2개 이상 항목일 때만 · class 없는 리프 span + aria-hidden → 바로 위 정보 줄의 aria-label 괄호 내역으로 이미 낭독) */
+function ledgerPerDelSubHtml(p){
+  if(!p || !p.on || !p.hasSub || !p.subTxt) return '';
+  return '<span data-lg-per-del-sub="1" data-lg-per-del-sub-n="' + (p.subN || 0) + '" aria-hidden="true">' + p.subTxt + '</span>';
 }
 /* 🛡️ v99 — 📊 오늘의 장부 안전운전 요약: 연속 보너스 합계 행(0원도 표시) + 연속·최고·오늘 신호위반 1줄 메타 계산·마크업(기존 safePay 행 흡수 · 중복 0) */
 function ledgerSafeInfo(t){
@@ -8563,18 +8570,28 @@ function ledgerSafeMetaHtml(s){
 /* 🛵 v124 — 건당 실수령/배달 0건 경고 1줄 in-place 동기화(등장: 델타 서브 뒤 insertAdjacentHTML · 갱신·penalty↔up|down|zero 전환: 텍스트/속성만 · 소멸: remove · 전체 재렌더 0 · refreshLedgerKpi · refreshLedgerUpkeep 공용 단일 소스) */
 function ledgerPerDelSync(body, pd){
   if(!body) return false;
-  const pdEl = body.querySelector('[data-lg-per-del="1"]');
+  const setAttr = (el, name, val) => { const v = String(val); if(el.getAttribute(name) !== v) el.setAttribute(name, v); };
+  const setTxt = (el, val) => { if(el.textContent !== val) el.textContent = val; };
+  let pdEl = body.querySelector('[data-lg-per-del="1"]');
+  let subEl = body.querySelector('[data-lg-per-del-sub="1"]');
   if(pd && pd.on){
     if(pdEl){
-      const setAttr = (el, name, val) => { const v = String(val); if(el.getAttribute(name) !== v) el.setAttribute(name, v); };
-      const setTxt = (el, val) => { if(el.textContent !== val) el.textContent = val; };
       setAttr(pdEl, 'data-lg-per-dir', pd.dir); setAttr(pdEl, 'data-lg-per', pd.per); setAttr(pdEl, 'data-lg-per-n', pd.del); setAttr(pdEl, 'data-lg-per-gross', pd.perGross);
       setAttr(pdEl, 'aria-label', pd.aria); setAttr(pdEl, 'title', pd.aria); setTxt(pdEl, pd.txt);
     } else {
       const sub = body.querySelector('[data-lg-kpi-sub="1"]');
       if(sub) sub.insertAdjacentHTML('afterend', ledgerPerDelHtml(pd));
+      pdEl = body.querySelector('[data-lg-per-del="1"]'); subEl = body.querySelector('[data-lg-per-del-sub="1"]');
     }
-  } else if(pdEl){ pdEl.remove(); }
+    // 🛵 v125 — 2개 이상 항목 penalty 의 항목별 미니 내역 2번째 줄: 등장(바로 뒤 삽입) · 갱신(텍스트/속성만) · 1개로 줄면 제거(노드 교체 0)
+    if(pd.hasSub && pd.subTxt){
+      if(subEl){ setAttr(subEl, 'data-lg-per-del-sub-n', pd.subN || 0); setTxt(subEl, pd.subTxt); }
+      else if(pdEl) pdEl.insertAdjacentHTML('afterend', ledgerPerDelSubHtml(pd));
+    } else if(subEl){ subEl.remove(); }
+  } else {
+    if(pdEl) pdEl.remove();
+    if(subEl) subEl.remove();
+  }
   return true;
 }
 /* 🔄 v104 — 가계부 시트가 열려 있을 때만 KPI 3칸 · 서브 힌트 · 안전운전 요약을 in-place 갱신(전체 재렌더 0 · 스크롤 보존 · 닫혀 있으면 첫 줄 return) */
@@ -8725,7 +8742,7 @@ function ledgerNodeKey(n){
   if(n.nodeType === 3) return '#t';
   if(n.nodeType !== 1) return '#' + n.nodeType;
   let mark = '';
-  for(const a of ['data-lg-kpi-strip', 'data-lg-kpi-sub', 'data-lg-kpi', 'data-safe-sum', 'data-safe-meta', 'data-refuel', 'data-repair', 'data-lg-bd-perdel']) if(n.hasAttribute(a)) mark += '[' + a + '=' + n.getAttribute(a) + ']';
+  for(const a of ['data-lg-kpi-strip', 'data-lg-kpi-sub', 'data-lg-kpi', 'data-safe-sum', 'data-safe-meta', 'data-refuel', 'data-repair', 'data-lg-bd-perdel', 'data-lg-bd-perdel-avg', 'data-lg-per-del-sub']) if(n.hasAttribute(a)) mark += '[' + a + '=' + n.getAttribute(a) + ']';
   const cls = String(n.className || '').split(/\s+/).filter(c => c && !/^(zero|neg|warn|done|on|rain|active|is-record|is-today)$/.test(c)).join(' ');   // 톤 클래스(zero/neg/warn/done/is-today)는 키에서 제외 → 값이 바뀌어도 같은 노드 유지
   let own = '';
   for(let c = n.firstChild; c; c = c.nextSibling) if(c.nodeType === 3) own += c.nodeValue;
@@ -8839,6 +8856,13 @@ function ledgerBarDetailInfo(rec, avgInfo){
     out.perDelDir = (dPer > 0) ? 'up' : (dPer < 0 ? 'down' : 'zero');
     const dAmt = (dPer > 0) ? '+' + U.won(dPer) : (dPer < 0 ? '−' + U.won(-dPer) : '₩0');
     out.perDelText = '🛵 건당 실수령 ' + dAmt + (dPerGross > 0 ? ' (단가 ' + U.won(dPerGross) + ')' : '') + (dPer < 0 ? ' · 뛴 만큼 손해' : '');
+  }
+  // 🛵 v125 — 주간 건당 평균(최근 7일 표시 대상 중 deliveries > 0 기록만 가중 Σnet / Σdeliveries · 배달 기록 2일 이상일 때만) 대비 델타 · 선택적 avgInfo.weekPerDel + showWeekPerDel === true 일 때만(인자 없으면 v124 출력 그대로 = 하위호환)
+  if(out.hasPerDel && avgInfo && avgInfo.showWeekPerDel === true && typeof avgInfo.weekPerDel === 'number' && isFinite(avgInfo.weekPerDel)){
+    const wR = Math.round(avgInfo.weekPerDel), wDlt = out.perDel - wR;
+    out.weekPerDel = wR; out.hasWeekPerDelDelta = true;
+    out.weekPerDelTone = (wDlt > 0) ? 'up' : (wDlt < 0 ? 'down' : 'same');
+    out.weekPerDelText = (wDlt > 0) ? '▲ 주간 건당 평균 +' + U.won(wDlt) : (wDlt < 0 ? '▼ 주간 건당 평균 −' + U.won(Math.abs(wDlt)) : '주간 건당 평균 동일');
   }
   return out;
 }
@@ -9317,6 +9341,11 @@ function ledgerSheetHtml(){
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN:t.starN,
     fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines };
   const arr = L.history.slice(-6).concat([todayRec]);
+  // 🛵 v125 — 최근 7일 표시 대상(arr) 중 deliveries > 0 인 기록만 가중 집계한 주간 건당 평균(Σnet / Σdeliveries · Math.round · 배달 기록 2일 이상일 때만 비교)
+  let wdNet = 0, wdDel = 0, wdDays = 0;
+  for(const d of arr){ const wdd = Math.max(0, Math.floor(Number(d.deliveries) || 0)); if(wdd > 0){ wdNet += Math.round(Number(d.net) || 0); wdDel += wdd; wdDays++; } }
+  const showWdAvg = (wdDays >= 2 && wdDel > 0);
+  const wdAvg = showWdAvg ? Math.round(wdNet / wdDel) : 0;
   h += '<div class="lg-sec">📅 최근 7일</div><div class="lg-receipt">';
   if(L.history.length === 0) h += '<div class="note" style="padding:2px 0">아직 기록이 없어요 — 첫 배달을 완료해 보세요</div>';
   const maxAbs = Math.max(1, arr.reduce((a, d) => Math.max(a, Math.abs(d.net || 0)), 0));
@@ -9347,7 +9376,7 @@ function ledgerSheetHtml(){
   // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
   if(ledgerBarSelDay != null){
     const selRec = arr.find(x => Number(x.day) === ledgerBarSelDay);
-    const sdi = ledgerBarDetailInfo(selRec, {avgNet: avgNet, show: showAvg});
+    const sdi = ledgerBarDetailInfo(selRec, {avgNet: avgNet, show: showAvg, weekPerDel: wdAvg, showWeekPerDel: showWdAvg});
     if(sdi){
       // 🔢 v113 — 요약 패널 하단에 위치(n/total) + ‹ › 이전/다음 날 버튼(44px↑ · 양끝 disabled · 짧은 탭 = ledgerBarSwipeMove 재사용)
       const selIdx = arr.findIndex(x => Number(x.day) === ledgerBarSelDay);
@@ -9357,6 +9386,7 @@ function ledgerSheetHtml(){
         + (sdi.hasLine2 ? '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>' : '')
         + (sdi.hasDelta ? '<span data-lg-bd-delta="' + sdi.deltaTone + '">' + sdi.deltaText + '</span>' : '')
         + (sdi.hasPerDel ? '<span data-lg-bd-perdel="1" data-lg-bd-perdel-dir="' + sdi.perDelDir + '">' + sdi.perDelText + '</span>' : '')
+        + (sdi.hasWeekPerDelDelta ? '<span data-lg-bd-perdel-avg="1" data-lg-bd-perdel-avg-dir="' + sdi.weekPerDelTone + '">' + sdi.weekPerDelText + '</span>' : '')
         + '<div class="lg-bar-nav" data-lg-bar-nav="1">'
         + '<button type="button" class="lg-bn-btn" data-bar-nav="-1" aria-label="이전 날"' + (selIdx <= 0 ? ' disabled aria-disabled="true"' : '') + '>‹</button>'
         + '<span class="lg-bar-pos" data-lg-bar-pos="1"><b>' + posN + '/' + totN + '</b></span>'
@@ -12569,7 +12599,7 @@ function boot(){
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     ledgerBarHpx:ledgerBarHpx,   // 📈 v119 — 막대·일평균 점선 공용 64px 스케일 함수 QA 훅
-    ledgerPerDelInfo:ledgerPerDelInfo, ledgerPerDelHtml:ledgerPerDelHtml, ledgerPerDelSync:ledgerPerDelSync,   // 🛵 v123/v124 — 오늘 건당 실수령·건당 단가·배달 0건 비용(벌금·사고·주유·정비) 경고 헬퍼 QA 훅
+    ledgerPerDelInfo:ledgerPerDelInfo, ledgerPerDelHtml:ledgerPerDelHtml, ledgerPerDelSubHtml:ledgerPerDelSubHtml, ledgerPerDelSync:ledgerPerDelSync,   // 🛵 v123~v125 — 오늘 건당 실수령·건당 단가·배달 0건 비용(벌금·사고·주유·정비) 경고 헬퍼 QA 훅
     ledgerBarDetailInfo:ledgerBarDetailInfo, ledgerBarSelect:ledgerBarSelect, ledgerBarSel:()=>ledgerBarSelDay,   // 📊 v110 — 최근 7일 막대 선택/요약 헬퍼 QA 훅
     ledgerBarMove:ledgerBarMove,   // ⌨️ v111 — 최근 7일 막대 ArrowLeft/ArrowRight 이동 헬퍼 QA 훅
     ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅
