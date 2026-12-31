@@ -1125,6 +1125,8 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-bar-col.active{background:rgba(255,224,138,.14); box-shadow:inset 0 0 0 1px rgba(255,224,138,.55);}
 .lg-bar-col.active .lg-bar{filter:brightness(1.12);}
 .lg-bar-detail{margin:6px 4px 0; padding:6px 8px; border-radius:10px; background:rgba(255,209,102,.10); border:1px solid rgba(255,209,102,.30); display:flex; flex-direction:column; gap:2px; color:#ffeec2; box-sizing:border-box; max-width:100%;}
+/* 👆 v112 — 요약 패널 좌우 스와이프: 가로 제스처만 받고 세로 스크롤(pan-y)은 그대로 통과 */
+.lg-bar-detail{touch-action:pan-y;}
 .lg-bar-detail .lg-bd-line{display:block; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; line-height:1.5; font-variant-numeric:tabular-nums; word-break:keep-all;}
 .lg-bar-detail .lg-bd-line.sub{font-size:9.5px; color:#ffd98a;}
 .lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}

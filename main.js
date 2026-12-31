@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v111';
+const APP_VER = 'v112';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8744,6 +8744,38 @@ function ledgerBarMove(barEl, dir){
   if(nb) { try { nb.focus(); } catch(e){} }
   return true;
 }
+/* ⏮️⏭️ v112 — 최근 7일 막대 Home/End 점프: 첫(Home)/마지막(End) 날짜 막대로 즉시 이동·선택 고정·포커스(이미 그 끝에 선택·포커스면 무시)
+   · ledgerBarSelect(day, true) → refreshLedgerDetail() in-place morph · 새 노드/저장 키 0 */
+function ledgerBarJump(barEl, end){
+  const sb = document.getElementById('sheetBody');
+  if(!sb || !barEl) return false;
+  const cols = Array.from(sb.querySelectorAll('.lg-bars .lg-bar-col[data-bar-day]'));
+  const i = cols.indexOf(barEl);
+  if(!cols.length || i < 0) return false;
+  const j = end ? cols.length - 1 : 0;
+  const day = cols[j].getAttribute('data-bar-day');
+  if(j === i && ledgerBarSelDay === Number(day)) return false;   // 이미 그 끝 막대에 선택·포커스 — 변화 없음
+  ledgerBarSelect(day, true);
+  const nb = sb.querySelector('.lg-bars .lg-bar-col[data-bar-day="' + day + '"]');
+  if(nb) { try { nb.focus(); } catch(e){} }
+  return true;
+}
+/* 👆 v112 — 요약 패널 좌우 스와이프 이동: 선택된 날 기준 ±1 날(좌 스와이프=다음 · 우 스와이프=이전 · 선택 없음/끝단 clamp 면 무동작 · 저장 키 0) */
+function ledgerBarSwipeMove(dir){
+  const sb = document.getElementById('sheetBody');
+  if(!sb || ledgerBarSelDay == null) return false;
+  const cols = Array.from(sb.querySelectorAll('.lg-bars .lg-bar-col[data-bar-day]'));
+  const i = cols.findIndex(c => Number(c.getAttribute('data-bar-day')) === ledgerBarSelDay);
+  if(i < 0) return false;
+  const j = Math.max(0, Math.min(cols.length - 1, i + (dir < 0 ? -1 : 1)));
+  if(j === i) return false;   // 끝단 clamp — 변화 없음
+  const day = cols[j].getAttribute('data-bar-day');
+  ledgerBarSelect(day, true);
+  const nb = sb.querySelector('.lg-bars .lg-bar-col[data-bar-day="' + day + '"]');
+  if(nb) { try { nb.focus({preventScroll:true}); } catch(e){ try { nb.focus(); } catch(e2){} } }   // v112 — 새 날짜 막대로 포커스도 이동(스크롤 점프 0)
+  return true;
+}
+let ledgerBarSwipe = null;
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function ledgerSheetHtml(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
@@ -11162,9 +11194,21 @@ function setupUI(){
   $('sheetBody').addEventListener('keydown', e=>{
     const b = e.target && e.target.closest ? e.target.closest('[data-lg-bar-hit]') : null; if(!b) return;
     if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ e.preventDefault(); ledgerBarMove(b, e.key === 'ArrowLeft' ? -1 : 1); return; }
+    if(e.key === 'Home' || e.key === 'End'){ e.preventDefault(); ledgerBarJump(b, e.key === 'End'); return; }
     if(e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar' && e.code !== 'Space') return;
     e.preventDefault(); ledgerBarSelect(b.dataset.barDay);
   });
+  // 👆 v112 최근 7일 막대 요약 패널(.lg-bar-detail) 좌우 스와이프 — 가로 |dx| ≥ 40 && |dx| > |dy| * 1.4 일 때만 날짜 이동(좌=다음 · 우=이전 · 세로 스크롤/짧은 이동/선택 없음/끝단 무시 · 저장 0)
+  $('sheetBody').addEventListener('pointerdown', e=>{
+    const d = e.target && e.target.closest ? e.target.closest('[data-lg-bar-detail]') : null; if(!d) return;
+    ledgerBarSwipe = {id:e.pointerId, x:e.clientX, y:e.clientY};
+  });
+  $('sheetBody').addEventListener('pointerup', e=>{
+    const s = ledgerBarSwipe; if(!s || s.id !== e.pointerId) return; ledgerBarSwipe = null;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if(Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.4) ledgerBarSwipeMove(dx < 0 ? 1 : -1);
+  });
+  $('sheetBody').addEventListener('pointercancel', e=>{ if(ledgerBarSwipe && ledgerBarSwipe.id === e.pointerId) ledgerBarSwipe = null; });
   // ⚙️ 설정 슬라이더 (BGM · SFX 볼륨)
   $('sheetBody').addEventListener('input', e=>{
     const r = e.target && e.target.closest ? e.target.closest('[data-range]') : null; if(!r) return;
@@ -12245,6 +12289,7 @@ function boot(){
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     ledgerBarDetailInfo:ledgerBarDetailInfo, ledgerBarSelect:ledgerBarSelect, ledgerBarSel:()=>ledgerBarSelDay,   // 📊 v110 — 최근 7일 막대 선택/요약 헬퍼 QA 훅
     ledgerBarMove:ledgerBarMove,   // ⌨️ v111 — 최근 7일 막대 ArrowLeft/ArrowRight 이동 헬퍼 QA 훅
+    ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
