@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v112';
+const APP_VER = 'v113';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -9128,9 +9128,17 @@ function ledgerSheetHtml(){
     const selRec = arr.find(x => Number(x.day) === ledgerBarSelDay);
     const sdi = ledgerBarDetailInfo(selRec);
     if(sdi){
+      // 🔢 v113 — 요약 패널 하단에 위치(n/total) + ‹ › 이전/다음 날 버튼(44px↑ · 양끝 disabled · 짧은 탭 = ledgerBarSwipeMove 재사용)
+      const selIdx = arr.findIndex(x => Number(x.day) === ledgerBarSelDay);
+      const posN = selIdx >= 0 ? selIdx + 1 : 0, totN = arr.length;
       h += '<div class="lg-bar-detail" role="status" aria-live="polite" data-lg-bar-detail="1" data-bar-day="' + sdi.day + '">'
         + '<span class="lg-bd-line" data-lg-bd-line="1">' + sdi.line1 + '</span>'
         + (sdi.hasLine2 ? '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>' : '')
+        + '<div class="lg-bar-nav" data-lg-bar-nav="1">'
+        + '<button type="button" class="lg-bn-btn" data-bar-nav="-1" aria-label="이전 날"' + (selIdx <= 0 ? ' disabled aria-disabled="true"' : '') + '>‹</button>'
+        + '<span class="lg-bar-pos" data-lg-bar-pos="1"><b>' + posN + '/' + totN + '</b></span>'
+        + '<button type="button" class="lg-bn-btn" data-bar-nav="1" aria-label="다음 날"' + (selIdx >= totN - 1 ? ' disabled aria-disabled="true"' : '') + '>›</button>'
+        + '</div>'
         + '</div>';
     }
   }
@@ -11025,6 +11033,8 @@ function setupUI(){
     const wrc = t.closest('[data-wr-claim]'); if(wrc){ if(wrc.disabled) return; wrClaimLastReward(); return; }
     // 📊 v110 최근 7일 막대 탭 — 그날 정산 요약 토글(같은 막대 다시 누르면 해제 · in-place)
     const lgbar = t.closest('[data-lg-bar-hit]'); if(lgbar){ ledgerBarSelect(lgbar.dataset.barDay); return; }
+    // 🔢 v113 최근 7일 막대 요약 패널 ‹ › 이전/다음 날 버튼 — 짧은 탭 = ledgerBarSwipeMove 재사용(양끝 disabled · 스와이프와 무충돌)
+    const lbn = t.closest('[data-bar-nav]'); if(lbn){ if(lbn.disabled) return; ledgerBarSwipeMove(parseInt(lbn.dataset.barNav, 10)); return; }
     // 🏦 v23 예적금 탭 · 파킹통장 입출금 · 적금 가입 / 중도해지(2단계 확인)
     const ftb = t.closest('[data-fin-tab]'); if(ftb){ setStocksTab(ftb.dataset.finTab); return; }
     const sdp = t.closest('[data-sv-dep]'); if(sdp){ savingsDeposit(sdp.dataset.svDep === 'all' ? 'all' : parseInt(sdp.dataset.svDep, 10)); return; }
@@ -11192,6 +11202,9 @@ function setupUI(){
 
   // 📊 v110 최근 7일 막대 키보드 접근성 — 포커스된 막대에서 Enter/Space 로 선택·해제 토글 · ⌨️ v111 ArrowLeft/ArrowRight 로 이전/다음 날짜 막대 이동
   $('sheetBody').addEventListener('keydown', e=>{
+    // 🔢 v113 — ‹ › 버튼 키보드 활성(전역 window Space preventDefault 보다 먼저 처리 · disabled 무시 · ledgerBarSwipeMove 재사용)
+    const lbnk = e.target && e.target.closest ? e.target.closest('[data-bar-nav]') : null;
+    if(lbnk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); if(!lbnk.disabled) ledgerBarSwipeMove(parseInt(lbnk.dataset.barNav, 10)); } return; }
     const b = e.target && e.target.closest ? e.target.closest('[data-lg-bar-hit]') : null; if(!b) return;
     if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ e.preventDefault(); ledgerBarMove(b, e.key === 'ArrowLeft' ? -1 : 1); return; }
     if(e.key === 'Home' || e.key === 'End'){ e.preventDefault(); ledgerBarJump(b, e.key === 'End'); return; }
@@ -11201,6 +11214,7 @@ function setupUI(){
   // 👆 v112 최근 7일 막대 요약 패널(.lg-bar-detail) 좌우 스와이프 — 가로 |dx| ≥ 40 && |dx| > |dy| * 1.4 일 때만 날짜 이동(좌=다음 · 우=이전 · 세로 스크롤/짧은 이동/선택 없음/끝단 무시 · 저장 0)
   $('sheetBody').addEventListener('pointerdown', e=>{
     const d = e.target && e.target.closest ? e.target.closest('[data-lg-bar-detail]') : null; if(!d) return;
+    if(e.target.closest('[data-bar-nav]')) return;   // 🔢 v113 — ‹ › 버튼 위 터치는 스와이프 시작점으로 잡지 않음(짧은 탭=버튼 · 스와이프 무충돌)
     ledgerBarSwipe = {id:e.pointerId, x:e.clientX, y:e.clientY};
   });
   $('sheetBody').addEventListener('pointerup', e=>{

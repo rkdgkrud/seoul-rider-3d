@@ -1129,6 +1129,13 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-bar-detail{touch-action:pan-y;}
 .lg-bar-detail .lg-bd-line{display:block; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; line-height:1.5; font-variant-numeric:tabular-nums; word-break:keep-all;}
 .lg-bar-detail .lg-bd-line.sub{font-size:9.5px; color:#ffd98a;}
+/* 🔢 v113 — 요약 패널 하단 ‹ n/total › 이전/다음 날 네비(44px↑ 터치 타깃 · 양끝 disabled · 스와이프 무충돌) */
+.lg-bar-nav{display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:2px; padding-top:3px; border-top:1px solid rgba(255,209,102,.22);}
+.lg-bn-btn{flex:0 0 auto; min-width:44px; min-height:44px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:10px; background:rgba(255,209,102,.14); border:1px solid rgba(255,209,102,.38); color:#ffeec2; font-size:20px; line-height:1; cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation;}
+.lg-bn-btn:disabled{opacity:.32; cursor:default;}
+.lg-bn-btn:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+.lg-bar-pos{font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:11px; letter-spacing:.4px; color:#ffd98a; font-variant-numeric:tabular-nums; white-space:nowrap;}
+.lg-bar-pos b{font-weight:700; color:#ffeec2;}
 .lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
 .lg-week b{color:var(--txt); font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
 /* v73 — 📊 가계부 주간 영수증 구상권 상환 합계 1줄(0원이면 숨김) */
