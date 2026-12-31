@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v109';
+const APP_VER = 'v110';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8702,6 +8702,31 @@ function ledgerBarTitle(rec){
   }
   return s;
 }
+/* 📊 v110 — 최근 7일 막대 선택 상태(모듈 지역 · 새 localStorage 키 0) + 선택한 날 정산 요약 1~2줄 계산 단일 헬퍼
+   · Day N · 매출 · 현실 비용 · 순수익 + 주유·정비·벌금·처리비(>0 인 항목만 · 1줄에 들어가게 이모지 없이 · 실제 기록값만 · 하드코딩 0 · 구세이브 필드 없음 0 폴백)
+   · 막대와 같은 rec(정산 스냅샷 · 오늘은 todayRec)만 사용 → v107 refuel/repair 경로(refreshLedgerDetail 미호출)에서도 live==fresh 유지 */
+let ledgerBarSelDay = null;
+function ledgerBarDetailInfo(rec){
+  if(!rec || rec.day == null) return null;
+  const g = Math.max(0, Math.round(Number(rec.gross) || 0));
+  const c = Math.max(0, Math.round(Number(rec.cost) || 0));
+  const n = Math.round(Number(rec.net) || 0);
+  const parts = [];
+  for(const [label, v] of [['주유', rec.fuelPaid], ['정비', rec.repairPaid], ['벌금', rec.fines], ['처리비', rec.accidentFines]]){
+    const amt = Math.max(0, Math.round(Number(v) || 0));
+    if(amt > 0) parts.push(label + ' ' + U.won(amt));
+  }
+  return {day:rec.day, line1:'Day ' + rec.day + ' · 매출 ' + U.won(g) + ' · 현실 비용 ' + U.won(c) + ' · 순수익 ' + wonS(n), line2:parts.join(' · '), hasLine2:parts.length > 0};
+}
+/* 📊 v110 — 막대 탭/키보드(Enter·Space) 선택 토글(같은 막대 다시 누르면 해제) · 시트 연 채 in-place 로만 갱신(전체 재렌더 0 · 스크롤 보존) */
+function ledgerBarSelect(day){
+  const n = Number(day);
+  if(!isFinite(n)) return false;
+  ledgerBarSelDay = (ledgerBarSelDay === n) ? null : n;
+  try { SR.Audio.sfx('tap'); } catch(e){}
+  if(G.sheetId === 'ledger' && baseSheetOpen()) return refreshLedgerDetail();
+  return true;
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function ledgerSheetHtml(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
@@ -9043,9 +9068,23 @@ function ledgerSheetHtml(){
     const n = d.net || 0;
     const hpx = Math.max(3, Math.round(Math.abs(n) / maxAbs * 64));
     const bt = ledgerBarTitle(d);   // 📅 v109 — 비용 >0 항목만 요약 덧붙임(읽기 전용 · 레이아웃 변화 0)
-    return '<div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" title="' + bt + '" aria-label="' + bt + '"></div>';
+    // 📊 v110 — 막대별 role=button · tabindex=0 · aria-pressed(선택) · 44px↑ 터치 영역(.lg-bar-col) · 시각 막대(.lg-bar)는 그대로
+    const sel = (ledgerBarSelDay != null && Number(d.day) === ledgerBarSelDay);
+    const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약');
+    return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1" data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div></div>';
   }).join('') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map(d => '<span class="lg-daylbl">' + dateOf(d.day) + '</span>').join('') + '</div>';
+  // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
+  if(ledgerBarSelDay != null){
+    const selRec = arr.find(x => Number(x.day) === ledgerBarSelDay);
+    const sdi = ledgerBarDetailInfo(selRec);
+    if(sdi){
+      h += '<div class="lg-bar-detail" role="status" aria-live="polite" data-lg-bar-detail="1" data-bar-day="' + sdi.day + '">'
+        + '<span class="lg-bd-line" data-lg-bd-line="1">' + sdi.line1 + '</span>'
+        + (sdi.hasLine2 ? '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>' : '')
+        + '</div>';
+    }
+  }
   const WS = weeklySummary();
   const wG = WS.gross, wC = WS.cost, wN = WS.net, wD = WS.deliveries, wR = WS.rainDeliveries;
   h += '<div class="lg-week"><span>합계 매출 <b>' + U.won(wG) + '</b> · 합계 비용 <b>' + U.won(wC) + '</b></span>'
@@ -9112,6 +9151,8 @@ function ledgerSheetHtml(){
     h += '<div class="lg-sec">🧾 어제 정산 영수증 (Day ' + last.day + ' · ' + dateOf(last.day) + ')</div><div class="lg-receipt">'
       + row('매출', U.won(last.gross || 0), 'sub')
       + row('현실 비용', U.won(last.cost || 0), 'sub')
+      + ((Number(last.fines) || 0) > 0 ? row('🚨 신호위반 벌금', U.won(last.fines), 'sub') : '')
+      + ((Number(last.accidentFines) || 0) > 0 ? row('💥 접촉사고 처리비', U.won(last.accidentFines), 'sub') : '')
       + ((last.zonePay || 0) !== 0 ? row('🏷️ 구역 단가 보정 (v21)', wonS(last.zonePay || 0), 'sub') : '')
       + ((last.investFee || 0) > 0 ? row('📈 주식 수수료', U.won(last.investFee), 'sub') : '')
       + ((last.tax || 0) > 0 ? row('📈 증권거래세', U.won(last.tax), 'sub') : '')
@@ -10931,6 +10972,8 @@ function setupUI(){
     const t = e.target;
     // 🏆 v83 주간 랭킹 — 지난주 1·2·3위 다이아 보상 수령 (1회 · SR.gems 단일 지갑)
     const wrc = t.closest('[data-wr-claim]'); if(wrc){ if(wrc.disabled) return; wrClaimLastReward(); return; }
+    // 📊 v110 최근 7일 막대 탭 — 그날 정산 요약 토글(같은 막대 다시 누르면 해제 · in-place)
+    const lgbar = t.closest('[data-lg-bar-hit]'); if(lgbar){ ledgerBarSelect(lgbar.dataset.barDay); return; }
     // 🏦 v23 예적금 탭 · 파킹통장 입출금 · 적금 가입 / 중도해지(2단계 확인)
     const ftb = t.closest('[data-fin-tab]'); if(ftb){ setStocksTab(ftb.dataset.finTab); return; }
     const sdp = t.closest('[data-sv-dep]'); if(sdp){ savingsDeposit(sdp.dataset.svDep === 'all' ? 'all' : parseInt(sdp.dataset.svDep, 10)); return; }
@@ -11096,6 +11139,12 @@ function setupUI(){
     const hsheet = t.closest('[data-home-sheet]'); if(hsheet){ SR.Audio.sfx('tap'); openHomes(); return; }
   });
 
+  // 📊 v110 최근 7일 막대 키보드 접근성 — 포커스된 막대에서 Enter/Space 로 선택·해제 토글
+  $('sheetBody').addEventListener('keydown', e=>{
+    if(e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar' && e.code !== 'Space') return;
+    const b = e.target && e.target.closest ? e.target.closest('[data-lg-bar-hit]') : null; if(!b) return;
+    e.preventDefault(); ledgerBarSelect(b.dataset.barDay);
+  });
   // ⚙️ 설정 슬라이더 (BGM · SFX 볼륨)
   $('sheetBody').addEventListener('input', e=>{
     const r = e.target && e.target.closest ? e.target.closest('[data-range]') : null; if(!r) return;
@@ -12174,6 +12223,7 @@ function boot(){
     refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
+    ledgerBarDetailInfo:ledgerBarDetailInfo, ledgerBarSelect:ledgerBarSelect, ledgerBarSel:()=>ledgerBarSelDay,   // 📊 v110 — 최근 7일 막대 선택/요약 헬퍼 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
