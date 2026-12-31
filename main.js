@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v115';
+const APP_VER = 'v116';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8819,6 +8819,22 @@ function ledgerWeekDetailInfo(arr, t, tot){
   }
   return {days:n, gross:gross, cost:cost, net:net, avg:(n ? Math.round(net / n) : 0), hi:hi, lo:lo, vio:vio, acc:acc, hasVio:(vio > 0), hasAcc:(acc > 0)};
 }
+/* 🏆 v116 — 주간 상세 🏆 최고 / 📉 최저 순수익 행 탭 → 해당 날 최근 7일 막대 즉시 선택·포커스
+   · ledgerBarSelect(day, true) — 시트 열려 있으면 refreshLedgerDetail() in-place morph 포함 · 이미 그 날이 선택돼 있어도 선택 고정
+   · 새 .lg-bar-col 로 scrollIntoView({block:'nearest'}) + focus({preventScroll:true}) · 최근 7일 밖(막대 없음)이면 무변화 · 저장 키 0 */
+function ledgerWeekJump(day){
+  const sb = document.getElementById('sheetBody');
+  const n = Number(day);
+  if(!sb || !isFinite(n)) return false;
+  const sel = '.lg-bars .lg-bar-col[data-bar-day="' + n + '"]';
+  if(!sb.querySelector(sel)) return false;   // 그 날 막대가 최근 7일에 없음 — 안전 무시
+  ledgerBarSelect(n, true);
+  const nb = sb.querySelector(sel);
+  if(!nb) return false;
+  try { nb.scrollIntoView({block:'nearest'}); } catch(e){}
+  try { nb.focus({preventScroll:true}); } catch(e){ try { nb.focus(); } catch(e2){} }
+  return true;
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function ledgerSheetHtml(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
@@ -9188,17 +9204,22 @@ function ledgerSheetHtml(){
   const WS = weeklySummary();
   const wG = WS.gross, wC = WS.cost, wN = WS.net, wD = WS.deliveries, wR = WS.rainDeliveries;
   const wOpen = !!ledgerWeekOpen, WK = ledgerWeekDetailInfo(arr, t, tot);
+  // 🏆 v116 — 접힌 주간 요약에 위반/사고 미니 배지(>0 일 때만 · 0이면 미노출 · 좌/우 요약 사이 별도 span 으로 두어 토글 노드 키 안정 유지)
+  const wkBadge = (WK.hasVio ? '<span class="lg-wk-badge vio" data-lg-wk-badge="vio" title="신호위반 ' + WK.vio + '회">🚨 ' + WK.vio + '</span>' : '')
+    + (WK.hasAcc ? '<span class="lg-wk-badge acc" data-lg-wk-badge="acc" title="접촉사고 ' + WK.acc + '건">💥 ' + WK.acc + '</span>' : '');
   // 📅 v115 — 최근 7일 합계 행 → 44px↑ 접기/펼치기 버튼(접혀도 주간 순수익 1줄 요약 유지) · 본문 .lg-week-body[hidden] 에 상세 2열 행
+  // 🏆 v116 — 최고/최저 순수익 행 → 44px↑ 탭 버튼(data-week-jump-day · aria-label) · 탭/Enter/Space = ledgerWeekJump → 해당 날 막대 선택·포커스
   h += '<button type="button" class="lg-week-toggle" id="lgWeekToggle" data-lg-week-toggle="1" aria-expanded="' + (wOpen ? 'true' : 'false') + '" aria-controls="lgWeekBody">'
     + '<span class="lg-wk-l"><span class="lg-wk-t">📅 최근 7일 합계</span> <span class="lg-wk-d">(Day ' + WS.fromDay + '~' + WS.toDay + ')</span></span>'
+    + wkBadge
     + '<span class="lg-wk-r">순수익 <b' + (wN < 0 ? ' class="neg"' : '') + '>' + wonS(wN) + '</b> <span data-lg-wk-chev="1" aria-hidden="true">' + (wOpen ? '▴' : '▾') + '</span></span>'
     + '</button><div class="lg-week-body" id="lgWeekBody" data-lg-week-body="1"' + (wOpen ? '' : ' hidden') + '>'
     + row('총매출', U.won(WK.gross), 'sub')
     + row('총 현실 비용', U.won(WK.cost), 'sub')
     + row('총 순수익', wonS(WK.net), WK.net < 0 ? 'minus' : 'plus')
     + row('일평균 순수익 (' + WK.days + '일)', wonS(WK.avg), 'sub')
-    + (WK.hi ? row('🏆 최고 순수익 · Day ' + WK.hi.day, wonS(WK.hi.net), 'sub') : '')
-    + (WK.lo ? row('📉 최저 순수익 · Day ' + WK.lo.day, wonS(WK.lo.net), 'sub') : '')
+    + (WK.hi ? '<button type="button" class="lg-row sub lg-week-jump" data-week-jump-day="' + WK.hi.day + '" aria-label="최고 순수익 Day ' + WK.hi.day + ' 막대 보기"><span>🏆 최고 순수익 · Day ' + WK.hi.day + '</span><b>' + wonS(WK.hi.net) + '</b></button>' : '')
+    + (WK.lo ? '<button type="button" class="lg-row sub lg-week-jump" data-week-jump-day="' + WK.lo.day + '" aria-label="최저 순수익 Day ' + WK.lo.day + ' 막대 보기"><span>📉 최저 순수익 · Day ' + WK.lo.day + '</span><b>' + wonS(WK.lo.net) + '</b></button>' : '')
     + (WK.hasVio ? row('🚨 신호위반', WK.vio + '회', 'sub') : '')
     + (WK.hasAcc ? row('💥 접촉사고', WK.acc + '건', 'sub') : '')
     + row('배달', wD + '건' + (wR > 0 ? ' · 폭우 ' + wR + '건' : '') + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : ''), 'sub')
@@ -11101,6 +11122,8 @@ function setupUI(){
     const lgp = t.closest('[data-lg-prev-toggle]'); if(lgp){ ledgerPrevToggle(); return; }
     // 📅 v115 최근 7일 합계 접기/펼치기 헤더 버튼 — 탭 = 상태 토글(in-place morph · 스크롤/노드 보존)
     const lgw = t.closest('[data-lg-week-toggle]'); if(lgw){ ledgerWeekToggle(); return; }
+    // 🏆 v116 주간 상세 최고/최저 순수익 행 탭 — 그 날 막대 선택·포커스(ledgerWeekJump → ledgerBarSelect(day, true) + refreshLedgerDetail + scroll/focus)
+    const wkj = t.closest('[data-week-jump-day]'); if(wkj){ ledgerWeekJump(wkj.dataset.weekJumpDay); return; }
     // 🏦 v23 예적금 탭 · 파킹통장 입출금 · 적금 가입 / 중도해지(2단계 확인)
     const ftb = t.closest('[data-fin-tab]'); if(ftb){ setStocksTab(ftb.dataset.finTab); return; }
     const sdp = t.closest('[data-sv-dep]'); if(sdp){ savingsDeposit(sdp.dataset.svDep === 'all' ? 'all' : parseInt(sdp.dataset.svDep, 10)); return; }
@@ -11272,6 +11295,9 @@ function setupUI(){
     const lgwk = e.target && e.target.closest ? e.target.closest('[data-lg-week-toggle]') : null;
     if(lgwk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerWeekToggle(); } return; }
     // 🧾 v114 — 어제 정산 영수증 접기/펼치기 헤더 버튼 Enter/Space 키보드 활성(전역 window Space preventDefault 보다 먼저 처리)
+    // 🏆 v116 — 주간 상세 최고/최저 순수익 행 버튼 Enter/Space 키보드 활성(전역 window Space preventDefault 보다 먼저 처리)
+    const wkj = e.target && e.target.closest ? e.target.closest('[data-week-jump-day]') : null;
+    if(wkj){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerWeekJump(wkj.dataset.weekJumpDay); } return; }
     const lgpk = e.target && e.target.closest ? e.target.closest('[data-lg-prev-toggle]') : null;
     if(lgpk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerPrevToggle(); } return; }
     // 🔢 v113 — ‹ › 버튼 키보드 활성(전역 window Space preventDefault 보다 먼저 처리 · disabled 무시 · ledgerBarSwipeMove 재사용)
@@ -12378,6 +12404,7 @@ function boot(){
     ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅
     ledgerPrevToggle:ledgerPrevToggle, ledgerPrevOpen:()=>ledgerPrevOpen,   // 🧾 v114 — 어제 정산 영수증 접기/펼치기 토글·상태 QA 훅
     ledgerWeekToggle:ledgerWeekToggle, ledgerWeekOpen:()=>ledgerWeekOpen, ledgerWeekDetailInfo:ledgerWeekDetailInfo,   // 📅 v115 — 최근 7일 합계 접기/펼치기 토글·상태·상세 계산 QA 훅
+    ledgerWeekJump:ledgerWeekJump,   // 🏆 v116 — 주간 상세 최고/최저 순수익 행 → 해당 날 막대 선택·포커스 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
