@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v117';
+const APP_VER = 'v118';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8610,6 +8610,15 @@ function refreshLedgerUpkeep(){
     }
   } else if(ppEl){ ppEl.remove(); }
   setTxt(body.querySelector('.lg-cashdue b'), U.won(tot.cashDue));
+  // 💸 v118 — 접힌 오늘 영수증 헤더 미니 칩(cashDue > 0 일 때만) — 주유·정비 선불로 cashDue 가 바뀔 때 in-place 등장/갱신/소멸(토글 노드·포커스 보존 · 전체 재렌더 0)
+  const tgDue = body.querySelector('[data-lg-today-toggle]');
+  if(tgDue){
+    const dueEl = tgDue.querySelector('[data-lg-td-due]');
+    if(tot.cashDue > 0){
+      if(dueEl) setTxt(dueEl.querySelector('b'), U.won(tot.cashDue));
+      else { const trEl = tgDue.querySelector('.lg-td-r'); if(trEl) trEl.insertAdjacentHTML('beforebegin', '<span class="lg-td-due" data-lg-td-due="1" title="정산 시 현금에서 나갈 돈">💸 <b>' + U.won(tot.cashDue) + '</b></span>'); }
+    } else if(dueEl){ dueEl.remove(); }
+  }
   // 🏆 인생 목표 — 순자산(현금 감소분 반영) · v107 단일 헬퍼
   const nw = body.querySelector('.lg-receipt.lg-nw');
   if(nw){
@@ -8634,7 +8643,7 @@ function ledgerNodeKey(n){
   if(n.nodeType !== 1) return '#' + n.nodeType;
   let mark = '';
   for(const a of ['data-lg-kpi-strip', 'data-lg-kpi-sub', 'data-lg-kpi', 'data-safe-sum', 'data-safe-meta', 'data-refuel', 'data-repair']) if(n.hasAttribute(a)) mark += '[' + a + '=' + n.getAttribute(a) + ']';
-  const cls = String(n.className || '').split(/\s+/).filter(c => c && !/^(zero|neg|warn|done|on|rain|active|is-record)$/.test(c)).join(' ');   // 톤 클래스(zero/neg/warn/done)는 키에서 제외 → 값이 바뀌어도 같은 노드 유지
+  const cls = String(n.className || '').split(/\s+/).filter(c => c && !/^(zero|neg|warn|done|on|rain|active|is-record|is-today)$/.test(c)).join(' ');   // 톤 클래스(zero/neg/warn/done/is-today)는 키에서 제외 → 값이 바뀌어도 같은 노드 유지
   let own = '';
   for(let c = n.firstChild; c; c = c.nextSibling) if(c.nodeType === 3) own += c.nodeValue;
   own = own.replace(/\s+/g, ' ').trim();
@@ -8880,8 +8889,11 @@ function ledgerSheetHtml(){
     + '<button class="btn sm mint" data-repair="1">🔧 정비</button></span></div>';
   // ── 💵 v117 오늘 영수증: 44px↑ 접기/펼치기 헤더 버튼(접혀도 순수익 1줄 요약 · 본문 .lg-today-body[hidden]) → 배달 매출 → 현실 비용 → 진짜 순수익
   const tOpen = !!ledgerTodayOpen;
+  // 💸 v118 — 접힌 오늘 영수증 헤더 미니 칩: 정산 때 현금으로 나갈 돈(cashDue) > 0 일 때만 '💸 ₩X' (0이면 미노출 · 좌/우 요약 밖 별도 자식 span → 등장/소멸에도 토글 노드·포커스 보존)
+  const tdDue = (tot.cashDue > 0) ? '<span class="lg-td-due" data-lg-td-due="1" title="정산 시 현금에서 나갈 돈">💸 <b>' + U.won(tot.cashDue) + '</b></span>' : '';
   h += '<button type="button" class="lg-today-toggle" id="lgTodayToggle" data-lg-today-toggle="1" aria-expanded="' + (tOpen ? 'true' : 'false') + '" aria-controls="lgTodayBody">'
     + '<span class="lg-td-l"><span class="lg-td-t">💵 오늘 영수증</span> <span class="lg-td-d">(Day ' + G.day + ')</span></span>'
+    + tdDue
     + '<span class="lg-td-r">순수익 <b' + (tot.net < 0 ? ' class="neg"' : '') + '>' + wonS(tot.net) + '</b> <span data-lg-td-chev="1" aria-hidden="true">' + (tOpen ? '▴' : '▾') + '</span></span>'
     + '</button><div class="lg-today-body" id="lgTodayBody" data-lg-today-body="1"' + (tOpen ? '' : ' hidden') + '><div class="lg-receipt">';
   h += row('<b>매출 합계</b>', U.won(tot.gross), 'plus');
@@ -9189,16 +9201,18 @@ function ledgerSheetHtml(){
   h += '<div class="lg-sec">📅 최근 7일</div><div class="lg-receipt">';
   if(L.history.length === 0) h += '<div class="note" style="padding:2px 0">아직 기록이 없어요 — 첫 배달을 완료해 보세요</div>';
   const maxAbs = Math.max(1, arr.reduce((a, d) => Math.max(a, Math.abs(d.net || 0)), 0));
-  h += '<div class="lg-bars">' + arr.map(d => {
+  h += '<div class="lg-bars">' + arr.map((d, di) => {
     const n = d.net || 0;
     const hpx = Math.max(3, Math.round(Math.abs(n) / maxAbs * 64));
     const bt = ledgerBarTitle(d);   // 📅 v109 — 비용 >0 항목만 요약 덧붙임(읽기 전용 · 레이아웃 변화 0)
     // 📊 v110 — 막대별 role=button · tabindex=0 · aria-pressed(선택) · 44px↑ 터치 영역(.lg-bar-col) · 시각 막대(.lg-bar)는 그대로
+    // 💸 v118 — 최근 7일 막대의 마지막(오늘) 칸에만 .is-today + 작은 '오늘' 라벨(data-lg-bar-today · aria-hidden · 44px↑ 터치 영역 유지)
+    const isToday = (di === arr.length - 1);
     const sel = (ledgerBarSelDay != null && Number(d.day) === ledgerBarSelDay);
     const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약');
-    return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1" data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div></div>';
+    return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + (isToday ? ' is-today' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1"' + (isToday ? ' data-bar-today="1"' : '') + ' data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div>' + (isToday ? '<span class="lg-bar-today" data-lg-bar-today="1" aria-hidden="true">오늘</span>' : '') + '</div>';
   }).join('') + '</div>';
-  h += '<div class="lg-daylbls">' + arr.map(d => '<span class="lg-daylbl">' + dateOf(d.day) + '</span>').join('') + '</div>';
+  h += '<div class="lg-daylbls">' + arr.map((d, di) => '<span class="lg-daylbl' + (di === arr.length - 1 ? ' is-today' : '') + '"' + (di === arr.length - 1 ? ' data-day-today="1"' : '') + '>' + dateOf(d.day) + '</span>').join('') + '</div>';
   // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
   if(ledgerBarSelDay != null){
     const selRec = arr.find(x => Number(x.day) === ledgerBarSelDay);
