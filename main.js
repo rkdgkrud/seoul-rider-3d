@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v127';
+const APP_VER = 'v128';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8893,6 +8893,8 @@ function ledgerBarDetailInfo(rec, avgInfo){
     out.weekPerDel = wR; out.hasWeekPerDelDelta = true;
     out.weekPerDelTone = (wDlt > 0) ? 'up' : (wDlt < 0 ? 'down' : 'same');
     out.weekPerDelText = (wDlt > 0) ? '▲ 주간 건당 평균 +' + U.won(wDlt) : (wDlt < 0 ? '▼ 주간 건당 평균 −' + U.won(Math.abs(wDlt)) : '주간 건당 평균 동일');
+    // 📊 v128 — 주간 평균 비교 줄에도 표본(N일 · M건) 병기(선택 필드 weekPerDelDays · weekPerDelCount 둘 다 양의 정수일 때만 · 없으면 v127 그대로 = 하위호환)
+    if(Number.isInteger(avgInfo.weekPerDelDays) && avgInfo.weekPerDelDays > 0 && Number.isInteger(avgInfo.weekPerDelCount) && avgInfo.weekPerDelCount > 0) out.weekPerDelText += ' (' + avgInfo.weekPerDelDays + '일 · ' + avgInfo.weekPerDelCount + '건)';
   }
   return out;
 }
@@ -9407,7 +9409,8 @@ function ledgerSheetHtml(){
   // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
   if(ledgerBarSelDay != null){
     const selRec = arr.find(x => Number(x.day) === ledgerBarSelDay);
-    const sdi = ledgerBarDetailInfo(selRec, {avgNet: avgNet, show: showAvg, weekPerDel: wdAvg, showWeekPerDel: showWdAvg});
+    // 📊 v128 — 주간 평균 비교 줄 표본(N일 · M건)으로 WPD.days·WPD.del 그대로 전달
+    const sdi = ledgerBarDetailInfo(selRec, {avgNet: avgNet, show: showAvg, weekPerDel: wdAvg, showWeekPerDel: showWdAvg, weekPerDelDays: WPD.days, weekPerDelCount: WPD.del});
     if(sdi){
       // 🔢 v113 — 요약 패널 하단에 위치(n/total) + ‹ › 이전/다음 날 버튼(44px↑ · 양끝 disabled · 짧은 탭 = ledgerBarSwipeMove 재사용)
       const selIdx = arr.findIndex(x => Number(x.day) === ledgerBarSelDay);
