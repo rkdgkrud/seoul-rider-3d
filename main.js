@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v114';
+const APP_VER = 'v115';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8788,6 +8788,37 @@ function ledgerPrevToggle(open){
   if(G.sheetId === 'ledger' && baseSheetOpen()) return refreshLedgerDetail();
   return true;
 }
+/* 📅 v115 — 최근 7일 합계 접기/펼치기 상태(모듈 지역 · 저장 키 0 · 기본 접힘)
+   · 시트를 새로 열 때만 false 로 리셋 · 시트가 열려 있는 동안의 in-place 갱신(refreshLedgerDetail/Kpi/Upkeep)·재렌더에서는 현재 상태 유지 */
+let ledgerWeekOpen = false;
+/* 📅 v115 — 최근 7일 합계 접기/펼치기: 상태 반전(또는 open 지정) → 시트 열려 있으면 refreshLedgerDetail() in-place morph(전체 재렌더 0 · 스크롤/노드 보존 · aria-expanded/▾▴/hidden 동기화) */
+function ledgerWeekToggle(open){
+  const cur = !!ledgerWeekOpen, want = (open === undefined) ? !cur : !!open;
+  if(want === cur) return false;
+  ledgerWeekOpen = want;
+  try { SR.Audio.sfx('tap'); } catch(e){}
+  if(G.sheetId === 'ledger' && baseSheetOpen()) return refreshLedgerDetail();
+  return true;
+}
+/* 📅 v115 — 최근 7일 상세 요약 계산 단일 순수 헬퍼(최근 7일 표시 대상 = 정산 스냅샷 최근 6일 + 오늘 · 하드코딩 0)
+   · 총매출 · 총 현실 비용 · 총 순수익 · 일평균 순수익 · 최고/최저 순수익 일 · 신호위반 합계 · 접촉사고 합계(건당 처리비 D.insurance.accidentFine 로 환산) */
+function ledgerWeekDetailInfo(arr, t, tot){
+  const a = Array.isArray(arr) ? arr : [];
+  const n = a.length;
+  let gross = 0, cost = 0, net = 0, hi = null, lo = null, vio = 0, acc = 0;
+  const accUnit = Math.max(1, Math.round(Number((D.insurance && D.insurance.accidentFine) || 0)));
+  for(let i = 0; i < n; i++){
+    const d = a[i] || {}, isToday = (i === n - 1);
+    const g = Math.max(0, Math.round(Number(d.gross) || 0)), c = Math.max(0, Math.round(Number(d.cost) || 0)), v = Math.round(Number(d.net) || 0);
+    gross += g; cost += c; net += v;
+    if(!hi || v > hi.net) hi = {day:d.day, net:v};
+    if(!lo || v < lo.net) lo = {day:d.day, net:v};
+    vio += Math.max(0, Math.floor(Number(isToday && t ? t.violations : d.violations) || 0));
+    const af = Math.max(0, Math.round(Number(isToday && tot ? tot.accidentFines : d.accidentFines) || 0));
+    acc += Math.round(af / accUnit);
+  }
+  return {days:n, gross:gross, cost:cost, net:net, avg:(n ? Math.round(net / n) : 0), hi:hi, lo:lo, vio:vio, acc:acc, hasVio:(vio > 0), hasAcc:(acc > 0)};
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function ledgerSheetHtml(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
@@ -9156,9 +9187,22 @@ function ledgerSheetHtml(){
   }
   const WS = weeklySummary();
   const wG = WS.gross, wC = WS.cost, wN = WS.net, wD = WS.deliveries, wR = WS.rainDeliveries;
-  h += '<div class="lg-week"><span>합계 매출 <b>' + U.won(wG) + '</b> · 합계 비용 <b>' + U.won(wC) + '</b></span>'
-    + '<span>주간 순수익 <b>' + wonS(wN) + '</b></span>'
-    + '<span>배달 ' + wD + '건 · 폭우 ' + wR + '건' + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : '') + '</span></div>';
+  const wOpen = !!ledgerWeekOpen, WK = ledgerWeekDetailInfo(arr, t, tot);
+  // 📅 v115 — 최근 7일 합계 행 → 44px↑ 접기/펼치기 버튼(접혀도 주간 순수익 1줄 요약 유지) · 본문 .lg-week-body[hidden] 에 상세 2열 행
+  h += '<button type="button" class="lg-week-toggle" id="lgWeekToggle" data-lg-week-toggle="1" aria-expanded="' + (wOpen ? 'true' : 'false') + '" aria-controls="lgWeekBody">'
+    + '<span class="lg-wk-l"><span class="lg-wk-t">📅 최근 7일 합계</span> <span class="lg-wk-d">(Day ' + WS.fromDay + '~' + WS.toDay + ')</span></span>'
+    + '<span class="lg-wk-r">순수익 <b' + (wN < 0 ? ' class="neg"' : '') + '>' + wonS(wN) + '</b> <span data-lg-wk-chev="1" aria-hidden="true">' + (wOpen ? '▴' : '▾') + '</span></span>'
+    + '</button><div class="lg-week-body" id="lgWeekBody" data-lg-week-body="1"' + (wOpen ? '' : ' hidden') + '>'
+    + row('총매출', U.won(WK.gross), 'sub')
+    + row('총 현실 비용', U.won(WK.cost), 'sub')
+    + row('총 순수익', wonS(WK.net), WK.net < 0 ? 'minus' : 'plus')
+    + row('일평균 순수익 (' + WK.days + '일)', wonS(WK.avg), 'sub')
+    + (WK.hi ? row('🏆 최고 순수익 · Day ' + WK.hi.day, wonS(WK.hi.net), 'sub') : '')
+    + (WK.lo ? row('📉 최저 순수익 · Day ' + WK.lo.day, wonS(WK.lo.net), 'sub') : '')
+    + (WK.hasVio ? row('🚨 신호위반', WK.vio + '회', 'sub') : '')
+    + (WK.hasAcc ? row('💥 접촉사고', WK.acc + '건', 'sub') : '')
+    + row('배달', wD + '건' + (wR > 0 ? ' · 폭우 ' + wR + '건' : '') + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : ''), 'sub')
+    + '</div>';
   /* v73 — 📊 구상권 주간 상환 합계 1줄(수동 조기 + 자동 월납 + 회수/즉시반환 자동 · 0원이면 숨김 · 이중 집계 0)
      v74 — ♿ 3분류를 v71 .jr-hs-kindtag 와 통일된 플렉스 랩 칩(.lg-jr-chip · white-space:nowrap)으로 — 라벨↔금액 분리 줄바꿈 0 · 0원 항목은 흐리게 컴팩트(.zero) */
   const wjr = WS.jr;
@@ -9296,7 +9340,7 @@ function ledgerSheetHtml(){
 /* 🧾 v108 — 가계부 시트 열기(단일 빌더 ledgerSheetHtml 재사용 · 출력 v107 과 byte-identical · 부수효과는 여기서만) */
 function openLedger(){
   if(!G.ledger) return;
-  if(G.sheetId !== 'ledger') ledgerPrevOpen = false;   // 🧾 v114 — 새로 열 때 어제 정산 영수증은 기본 접힘(닫힘→열림만 리셋 · 시트 열린 채 재렌더는 현재 상태 유지)
+  if(G.sheetId !== 'ledger'){ ledgerPrevOpen = false; ledgerWeekOpen = false; }   // 🧾 v114 · 📅 v115 — 새로 열 때 어제 정산 영수증·최근 7일 합계는 기본 접힘(닫힘→열림만 리셋 · 시트 열린 채 재렌더는 현재 상태 유지)
   SR.Audio.sfx('tap');
   const L = G.ledger;
   if(L.unseen != null){ L.unseen = null; saveProfile(); updateHUD(); }
@@ -11055,6 +11099,8 @@ function setupUI(){
     const lbn = t.closest('[data-bar-nav]'); if(lbn){ if(lbn.disabled) return; ledgerBarSwipeMove(parseInt(lbn.dataset.barNav, 10)); return; }
     // 🧾 v114 어제 정산 영수증 접기/펼치기 헤더 버튼 — 탭 = 상태 토글(in-place morph · 스크롤/노드 보존)
     const lgp = t.closest('[data-lg-prev-toggle]'); if(lgp){ ledgerPrevToggle(); return; }
+    // 📅 v115 최근 7일 합계 접기/펼치기 헤더 버튼 — 탭 = 상태 토글(in-place morph · 스크롤/노드 보존)
+    const lgw = t.closest('[data-lg-week-toggle]'); if(lgw){ ledgerWeekToggle(); return; }
     // 🏦 v23 예적금 탭 · 파킹통장 입출금 · 적금 가입 / 중도해지(2단계 확인)
     const ftb = t.closest('[data-fin-tab]'); if(ftb){ setStocksTab(ftb.dataset.finTab); return; }
     const sdp = t.closest('[data-sv-dep]'); if(sdp){ savingsDeposit(sdp.dataset.svDep === 'all' ? 'all' : parseInt(sdp.dataset.svDep, 10)); return; }
@@ -11222,6 +11268,9 @@ function setupUI(){
 
   // 📊 v110 최근 7일 막대 키보드 접근성 — 포커스된 막대에서 Enter/Space 로 선택·해제 토글 · ⌨️ v111 ArrowLeft/ArrowRight 로 이전/다음 날짜 막대 이동
   $('sheetBody').addEventListener('keydown', e=>{
+    // 📅 v115 — 최근 7일 합계 접기/펼치기 헤더 버튼 Enter/Space 키보드 활성(전역 window Space preventDefault 보다 먼저 처리)
+    const lgwk = e.target && e.target.closest ? e.target.closest('[data-lg-week-toggle]') : null;
+    if(lgwk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerWeekToggle(); } return; }
     // 🧾 v114 — 어제 정산 영수증 접기/펼치기 헤더 버튼 Enter/Space 키보드 활성(전역 window Space preventDefault 보다 먼저 처리)
     const lgpk = e.target && e.target.closest ? e.target.closest('[data-lg-prev-toggle]') : null;
     if(lgpk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerPrevToggle(); } return; }
@@ -12328,6 +12377,7 @@ function boot(){
     ledgerBarMove:ledgerBarMove,   // ⌨️ v111 — 최근 7일 막대 ArrowLeft/ArrowRight 이동 헬퍼 QA 훅
     ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅
     ledgerPrevToggle:ledgerPrevToggle, ledgerPrevOpen:()=>ledgerPrevOpen,   // 🧾 v114 — 어제 정산 영수증 접기/펼치기 토글·상태 QA 훅
+    ledgerWeekToggle:ledgerWeekToggle, ledgerWeekOpen:()=>ledgerWeekOpen, ledgerWeekDetailInfo:ledgerWeekDetailInfo,   // 📅 v115 — 최근 7일 합계 접기/펼치기 토글·상태·상세 계산 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
