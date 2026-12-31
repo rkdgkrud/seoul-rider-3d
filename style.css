@@ -3071,3 +3071,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 [data-lg-per-del][data-lg-per-dir="up"]{color:#7ef0b5;}
 [data-lg-per-del][data-lg-per-dir="down"]{color:#ff8a9a;}
 [data-lg-per-del][data-lg-per-dir="zero"]{color:var(--muted);}
+/* 🚨 v123 — 배달 0건 + 벌금·사고 처리비 경고 1줄 톤(살몬) */
+[data-lg-per-del][data-lg-per-dir="penalty"]{color:#ff8a9a;}
