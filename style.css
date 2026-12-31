@@ -1115,6 +1115,18 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-bar.neg{background:#ff6b81; align-self:flex-start; border-radius:0 0 4px 4px;}
 .lg-daylbls{display:flex; gap:5px; padding:3px 4px 0;}
 .lg-daylbl{flex:1; text-align:center; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9.5px; color:var(--muted); white-space:nowrap;}
+/* v110 — 📊 최근 7일 막대 탭/키보드 선택(role=button · 44px↑ 터치 영역 .lg-bar-col · active) + 막대 아래 1~2줄 정산 요약(.lg-bar-detail) */
+.lg-bars{gap:5px; padding:0; margin:0 -4px;}
+.lg-daylbls{margin:0 -4px; padding:3px 0 0;}
+.lg-bar-col{flex:1; min-width:44px; height:64px; box-sizing:border-box; display:flex; flex-direction:column; justify-content:flex-end; align-items:stretch; cursor:pointer; border-radius:8px; -webkit-tap-highlight-color:transparent; outline:none;}
+.lg-bar-col.neg{justify-content:flex-start;}
+.lg-bar-col .lg-bar{flex:none; align-self:stretch; width:100%;}
+.lg-bar-col:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+.lg-bar-col.active{background:rgba(255,224,138,.14); box-shadow:inset 0 0 0 1px rgba(255,224,138,.55);}
+.lg-bar-col.active .lg-bar{filter:brightness(1.12);}
+.lg-bar-detail{margin:6px 4px 0; padding:6px 8px; border-radius:10px; background:rgba(255,209,102,.10); border:1px solid rgba(255,209,102,.30); display:flex; flex-direction:column; gap:2px; color:#ffeec2; box-sizing:border-box; max-width:100%;}
+.lg-bar-detail .lg-bd-line{display:block; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; line-height:1.5; font-variant-numeric:tabular-nums; word-break:keep-all;}
+.lg-bar-detail .lg-bd-line.sub{font-size:9.5px; color:#ffd98a;}
 .lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
 .lg-week b{color:var(--txt); font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
 /* v73 — 📊 가계부 주간 영수증 구상권 상환 합계 1줄(0원이면 숨김) */
