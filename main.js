@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v123';
+const APP_VER = 'v124';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8507,19 +8507,26 @@ function ledgerDeltaInfo(kNet, hist, day){
 function ledgerSubHtml(d){
   return '<div class="lg-kpi-sub" data-lg-kpi-sub="1" data-lg-delta="' + d.delta + '" data-lg-delta-dir="' + d.dir + '" data-lg-ref-day="' + d.refDay + '" data-lg-ref-mode="' + d.refMode + '" role="note" aria-label="' + wrEsc(d.aria) + '" title="' + wrEsc(d.aria) + '">' + d.txt + '</div>';
 }
-/* 🛵 v123 — 오늘 '건당 실수령' 현실 체크 1줄: deliveries > 0 이면 per = Math.round(net / deliveries) + 매출 > 0 이면 건당 단가(perGross) 병기 · 0건은 나누기 방어
-   · 배달 0건인데 벌금/사고 처리비가 있으면 dir 'penalty' 경고 1줄(🚨 배달 0건 · 벌금/사고 처리비/벌금·사고 −₩X) · 0건·0원은 on:false 미노출
-   · dir up(민트)/down(살몬)/zero/penalty(살몬) — 마이너스면 '뛴 만큼 손해' 꼬리말 · DOM 무관 순수 헬퍼(openLedger · refreshLedgerKpi 공용 · 출력 단일 소스) */
+/* 🛵 v123/v124 — 오늘 '건당 실수령' 현실 체크 1줄: deliveries > 0 이면 per = Math.round(net / deliveries) + 매출 > 0 이면 건당 단가(perGross) 병기 · 0건은 나누기 방어
+   · 배달 0건인데 벌금/사고 처리비/주유/정비(선불)가 있으면 dir 'penalty' 경고 1줄(🚨 배달 0건 · 벌금/사고 처리비/주유/정비/병기 라벨 −₩X 합계) · 0건·0원은 on:false 미노출
+   · dir up(민트)/down(살몬)/zero/penalty(살몬) — 마이너스면 '뛴 만큼 손해' 꼬리말 · DOM 무관 순수 헬퍼(openLedger · refreshLedgerKpi · refreshLedgerUpkeep 공용 · 출력 단일 소스) */
 function ledgerPerDelInfo(t, tot){
   const pDel = Math.max(0, Math.floor(Number(t && t.deliveries) || 0));
   const pNet = Math.round(Number(tot && tot.net) || 0);
   const pGross = Math.round(Number(tot && tot.gross) || 0);
   if(pDel <= 0){
-    const pF = Math.max(0, Math.round(Number(tot && tot.fines) || 0)), pA = Math.max(0, Math.round(Number(tot && tot.accidentFines) || 0)), pPen = pF + pA;
+    const pF = Math.max(0, Math.round(Number(tot && tot.fines) || 0)), pA = Math.max(0, Math.round(Number(tot && tot.accidentFines) || 0));
+    const pFu = Math.max(0, Math.round(Number(tot && tot.fuelPaid) || 0)), pR = Math.max(0, Math.round(Number(tot && tot.repairPaid) || 0));
+    const pPen = pF + pA + pFu + pR;
     if(pPen <= 0) return {on:false, del:0, net:pNet, per:0, gross:0, perGross:0, dir:'none', txt:'', aria:''};
-    const pBoth = (pF > 0 && pA > 0);
-    const pLbl = pBoth ? '벌금·사고' : (pF > 0 ? '벌금' : '사고 처리비');
-    const pAriaAmt = pBoth ? ('벌금·사고 −' + U.won(pPen) + ' (신호위반 벌금 ' + U.won(pF) + ' · 접촉사고 처리비 ' + U.won(pA) + ')') : (pF > 0 ? ('신호위반 벌금 −' + U.won(pF)) : ('접촉사고 처리비 −' + U.won(pA)));
+    const pSegs = [];
+    if(pF > 0) pSegs.push(['벌금', '신호위반 벌금', pF]);
+    if(pA > 0) pSegs.push(['사고', '접촉사고 처리비', pA]);
+    if(pFu > 0) pSegs.push(['주유', '주유', pFu]);
+    if(pR > 0) pSegs.push(['정비', '정비', pR]);
+    const pOne = pSegs.length === 1;
+    const pLbl = pOne ? (pSegs[0][0] === '사고' ? '사고 처리비' : pSegs[0][0]) : pSegs.map(x => x[0]).join('·');
+    const pAriaAmt = pOne ? (pSegs[0][1] + ' −' + U.won(pSegs[0][2])) : (pLbl + ' −' + U.won(pPen) + ' (' + pSegs.map(x => x[1] + ' ' + U.won(x[2])).join(' · ') + ')');
     const txt = '🚨 배달 0건 · ' + pLbl + ' −' + U.won(pPen);
     const aria = '오늘 배달 0건 · ' + pAriaAmt + ' · 배달 없이 나간 돈';
     return {on:true, del:0, net:pNet, per:0, gross:0, perGross:0, penalty:pPen, dir:'penalty', txt:txt, aria:aria};
@@ -8553,6 +8560,23 @@ function ledgerSafeMetaHtml(s){
     + '<span class="lg-safe-seg" data-safe-seg="vio"' + (s.vio > 0 ? ' data-vio-warn="1"' : ' data-zero="1"') + '><span aria-hidden="true">🚨</span> 오늘 신호위반 <b data-safe-vio-txt="1">' + s.vio + '</b>회</span>'
     + '</div>';
 }
+/* 🛵 v124 — 건당 실수령/배달 0건 경고 1줄 in-place 동기화(등장: 델타 서브 뒤 insertAdjacentHTML · 갱신·penalty↔up|down|zero 전환: 텍스트/속성만 · 소멸: remove · 전체 재렌더 0 · refreshLedgerKpi · refreshLedgerUpkeep 공용 단일 소스) */
+function ledgerPerDelSync(body, pd){
+  if(!body) return false;
+  const pdEl = body.querySelector('[data-lg-per-del="1"]');
+  if(pd && pd.on){
+    if(pdEl){
+      const setAttr = (el, name, val) => { const v = String(val); if(el.getAttribute(name) !== v) el.setAttribute(name, v); };
+      const setTxt = (el, val) => { if(el.textContent !== val) el.textContent = val; };
+      setAttr(pdEl, 'data-lg-per-dir', pd.dir); setAttr(pdEl, 'data-lg-per', pd.per); setAttr(pdEl, 'data-lg-per-n', pd.del); setAttr(pdEl, 'data-lg-per-gross', pd.perGross);
+      setAttr(pdEl, 'aria-label', pd.aria); setAttr(pdEl, 'title', pd.aria); setTxt(pdEl, pd.txt);
+    } else {
+      const sub = body.querySelector('[data-lg-kpi-sub="1"]');
+      if(sub) sub.insertAdjacentHTML('afterend', ledgerPerDelHtml(pd));
+    }
+  } else if(pdEl){ pdEl.remove(); }
+  return true;
+}
 /* 🔄 v104 — 가계부 시트가 열려 있을 때만 KPI 3칸 · 서브 힌트 · 안전운전 요약을 in-place 갱신(전체 재렌더 0 · 스크롤 보존 · 닫혀 있으면 첫 줄 return) */
 function refreshLedgerKpi(){
   if(!G.ledger || G.sheetId !== 'ledger' || !baseSheetOpen()) return false;
@@ -8573,14 +8597,8 @@ function refreshLedgerKpi(){
     setAttr(sub, 'data-lg-delta', d.delta); setAttr(sub, 'data-lg-delta-dir', d.dir); setAttr(sub, 'data-lg-ref-day', d.refDay); setAttr(sub, 'data-lg-ref-mode', d.refMode);
     setAttr(sub, 'aria-label', d.aria); setAttr(sub, 'title', d.aria); setTxt(sub, d.txt);
   }
-  // 🛵 v123 — 오늘 건당 실수령/배달 0건 벌금·사고 경고 1줄 in-place 동기화(등장: 델타 서브 뒤 insertAdjacentHTML · 갱신·penalty↔up|down|zero 전환: 텍스트/속성만 · 소멸: 0건·0원이면 remove · 전체 재렌더 0)
-  const pdEl = body.querySelector('[data-lg-per-del="1"]');
-  if(pd.on){
-    if(pdEl){
-      setAttr(pdEl, 'data-lg-per-dir', pd.dir); setAttr(pdEl, 'data-lg-per', pd.per); setAttr(pdEl, 'data-lg-per-n', pd.del); setAttr(pdEl, 'data-lg-per-gross', pd.perGross);
-      setAttr(pdEl, 'aria-label', pd.aria); setAttr(pdEl, 'title', pd.aria); setTxt(pdEl, pd.txt);
-    } else if(sub){ sub.insertAdjacentHTML('afterend', ledgerPerDelHtml(pd)); }
-  } else if(pdEl){ pdEl.remove(); }
+  // 🛵 v124 — 오늘 건당 실수령/배달 0건 경고 1줄 in-place 동기화(공용 헬퍼 · refreshLedgerUpkeep 과 단일 소스 · 등장/갱신/penalty↔up|down|zero 전환/소멸 노드 교체 0 · 전체 재렌더 0)
+  ledgerPerDelSync(body, pd);
   const row = body.querySelector('.lg-safe-row[data-safe-sum="1"]');
   if(row){
     const cls = 'lg-row sub lg-safe-row' + (s.pay > 0 ? '' : ' zero'); if(row.className !== cls) row.className = cls;
@@ -8660,7 +8678,7 @@ function refreshLedgerUpkeep(){
   //   주유·정비는 v107 규칙상 시트 상세 전체 재빌드를 부르지 않으므로 여기서 in-place 패치(노드/포커스/스크롤 보존 · 새로 연 openLedger 와 100% 일치)
   const tCol = body.querySelector('.lg-bars .lg-bar-col.is-today[data-bar-today="1"]');
   if(tCol){
-    const tRec = {day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines};
+    const tRec = {day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines};
     const tBt = ledgerBarTitle(tRec, true), tSel = (ledgerBarSelDay != null && Number(G.day) === ledgerBarSelDay);
     const tAl = tBt + ' · ' + (tSel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약');
     if(tCol.getAttribute('title') !== tBt) tCol.setAttribute('title', tBt);
@@ -8674,8 +8692,16 @@ function refreshLedgerUpkeep(){
         if(l2) setTxt(l2, sdi.line2);
         else if(l1) l1.insertAdjacentHTML('afterend', '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>');
       } else if(l2){ l2.remove(); }
+      // 🛵 v124 — 선택 막대 '건당 실수령' 비교 1줄 in-place 패치(등장 시 nav 앞 삽입 · 속성/텍스트만 갱신 · 0건이면 제거 · 노드 보존)
+      const pdD = det.querySelector('[data-lg-bd-perdel="1"]'), navD = det.querySelector('[data-lg-bar-nav="1"]');
+      if(sdi.hasPerDel){
+        if(pdD){ const setAttr2 = (el, name, val) => { const v = String(val); if(el.getAttribute(name) !== v) el.setAttribute(name, v); }; setAttr2(pdD, 'data-lg-bd-perdel-dir', sdi.perDelDir); setTxt(pdD, sdi.perDelText); }
+        else if(navD){ navD.insertAdjacentHTML('beforebegin', '<span data-lg-bd-perdel="1" data-lg-bd-perdel-dir="' + sdi.perDelDir + '">' + sdi.perDelText + '</span>'); }
+      } else if(pdD){ pdD.remove(); }
     }
   }
+  // 🛵 v124 — 배달 0건 + 주유·정비 선불 단독/병기 경고도 같은 슬롯에 in-place 동기화(선불이라 순수익 불변 · 이중 계상 0)
+  ledgerPerDelSync(body, ledgerPerDelInfo(t, tot));
   // 🏆 인생 목표 — 순자산(현금 감소분 반영) · v107 단일 헬퍼
   const nw = body.querySelector('.lg-receipt.lg-nw');
   if(nw){
@@ -8699,7 +8725,7 @@ function ledgerNodeKey(n){
   if(n.nodeType === 3) return '#t';
   if(n.nodeType !== 1) return '#' + n.nodeType;
   let mark = '';
-  for(const a of ['data-lg-kpi-strip', 'data-lg-kpi-sub', 'data-lg-kpi', 'data-safe-sum', 'data-safe-meta', 'data-refuel', 'data-repair']) if(n.hasAttribute(a)) mark += '[' + a + '=' + n.getAttribute(a) + ']';
+  for(const a of ['data-lg-kpi-strip', 'data-lg-kpi-sub', 'data-lg-kpi', 'data-safe-sum', 'data-safe-meta', 'data-refuel', 'data-repair', 'data-lg-bd-perdel']) if(n.hasAttribute(a)) mark += '[' + a + '=' + n.getAttribute(a) + ']';
   const cls = String(n.className || '').split(/\s+/).filter(c => c && !/^(zero|neg|warn|done|on|rain|active|is-record|is-today)$/.test(c)).join(' ');   // 톤 클래스(zero/neg/warn/done/is-today)는 키에서 제외 → 값이 바뀌어도 같은 노드 유지
   let own = '';
   for(let c = n.firstChild; c; c = c.nextSibling) if(c.nodeType === 3) own += c.nodeValue;
@@ -8803,6 +8829,16 @@ function ledgerBarDetailInfo(rec, avgInfo){
       out.deltaPctText = (dlt > 0 ? '+' : '−') + pPct.toFixed(1) + '%';
       out.deltaText += ' (' + out.deltaPctText + ')';
     }
+  }
+  // 🛵 v124 — 선택 막대 '건당 실수령' 비교 1줄(오늘 KPI ledgerPerDelInfo 와 같은 공식 · rec.deliveries > 0 일 때만 · 0건은 나누기 방어로 미노출 · 1인자 호출은 line1/line2/hasLine2 그대로 하위호환)
+  const dDel = Math.max(0, Math.floor(Number(rec.deliveries) || 0));
+  if(dDel > 0){
+    const dPer = Math.round(n / dDel);
+    const dPerGross = (g > 0) ? Math.round(g / dDel) : 0;
+    out.hasPerDel = true; out.perDel = dPer; out.perDelGross = dPerGross;
+    out.perDelDir = (dPer > 0) ? 'up' : (dPer < 0 ? 'down' : 'zero');
+    const dAmt = (dPer > 0) ? '+' + U.won(dPer) : (dPer < 0 ? '−' + U.won(-dPer) : '₩0');
+    out.perDelText = '🛵 건당 실수령 ' + dAmt + (dPerGross > 0 ? ' (단가 ' + U.won(dPerGross) + ')' : '') + (dPer < 0 ? ' · 뛴 만큼 손해' : '');
   }
   return out;
 }
@@ -8950,7 +8986,7 @@ function ledgerSheetHtml(){
     h += ledgerKpiStripHtml(kInfo);
     // 📉 v102 · 📅 v103 — 어제(비교 기준일) 정산 대비 순수익 증감 1줄 서브 힌트 · v104 ledgerDeltaInfo() 단일 헬퍼(실시간 갱신 공용)
     h += ledgerSubHtml(ledgerDeltaInfo(kInfo.kNet, L.history, G.day));
-    // 🛵 v123 — 오늘 건당 실수령 현실 체크 1줄(배달 > 0 · 매출 > 0 이면 건당 단가 병기 / 배달 0건 + 벌금·사고 처리비 > 0 이면 penalty 경고 1줄 · class 없는 리프 div + data-lg-per-del → 노드 키 안정)
+    // 🛵 v123/v124 — 오늘 건당 실수령 현실 체크 1줄(배달 > 0 · 매출 > 0 이면 건당 단가 병기 / 배달 0건 + 벌금·사고·주유·정비 선불 > 0 이면 penalty 경고 1줄 · class 없는 리프 div + data-lg-per-del → 노드 키 안정)
     h += ledgerPerDelHtml(ledgerPerDelInfo(t, tot));
   }
   h += '<div class="look-hero lg-hero"><div class="lh-nm">🧾 ' + dateOf(G.day) + ' (Day ' + G.day + ') · 오늘의 영수증</div>'
@@ -9320,6 +9356,7 @@ function ledgerSheetHtml(){
         + '<span class="lg-bd-line" data-lg-bd-line="1">' + sdi.line1 + '</span>'
         + (sdi.hasLine2 ? '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>' : '')
         + (sdi.hasDelta ? '<span data-lg-bd-delta="' + sdi.deltaTone + '">' + sdi.deltaText + '</span>' : '')
+        + (sdi.hasPerDel ? '<span data-lg-bd-perdel="1" data-lg-bd-perdel-dir="' + sdi.perDelDir + '">' + sdi.perDelText + '</span>' : '')
         + '<div class="lg-bar-nav" data-lg-bar-nav="1">'
         + '<button type="button" class="lg-bn-btn" data-bar-nav="-1" aria-label="이전 날"' + (selIdx <= 0 ? ' disabled aria-disabled="true"' : '') + '>‹</button>'
         + '<span class="lg-bar-pos" data-lg-bar-pos="1"><b>' + posN + '/' + totN + '</b></span>'
@@ -12532,7 +12569,7 @@ function boot(){
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     ledgerBarHpx:ledgerBarHpx,   // 📈 v119 — 막대·일평균 점선 공용 64px 스케일 함수 QA 훅
-    ledgerPerDelInfo:ledgerPerDelInfo, ledgerPerDelHtml:ledgerPerDelHtml,   // 🛵 v123 — 오늘 건당 실수령·건당 단가·배달 0건 벌금/사고 경고 헬퍼 QA 훅
+    ledgerPerDelInfo:ledgerPerDelInfo, ledgerPerDelHtml:ledgerPerDelHtml, ledgerPerDelSync:ledgerPerDelSync,   // 🛵 v123/v124 — 오늘 건당 실수령·건당 단가·배달 0건 비용(벌금·사고·주유·정비) 경고 헬퍼 QA 훅
     ledgerBarDetailInfo:ledgerBarDetailInfo, ledgerBarSelect:ledgerBarSelect, ledgerBarSel:()=>ledgerBarSelDay,   // 📊 v110 — 최근 7일 막대 선택/요약 헬퍼 QA 훅
     ledgerBarMove:ledgerBarMove,   // ⌨️ v111 — 최근 7일 막대 ArrowLeft/ArrowRight 이동 헬퍼 QA 훅
     ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅

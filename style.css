@@ -3073,3 +3073,8 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 [data-lg-per-del][data-lg-per-dir="zero"]{color:var(--muted);}
 /* 🚨 v123 — 배달 0건 + 벌금·사고 처리비 경고 1줄 톤(살몬) */
 [data-lg-per-del][data-lg-per-dir="penalty"]{color:#ff8a9a;}
+/* 🛵 v124 — 선택 막대 요약 '건당 실수령' 비교 1줄(class 없는 리프 span + data-lg-bd-perdel-dir 톤 · 말줄임 방어) */
+[data-lg-bd-perdel]{display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; line-height:1.5; font-weight:700; font-variant-numeric:tabular-nums;}
+[data-lg-bd-perdel][data-lg-bd-perdel-dir="up"]{color:#7ef0b5;}
+[data-lg-bd-perdel][data-lg-bd-perdel-dir="down"]{color:#ff8a9a;}
+[data-lg-bd-perdel][data-lg-bd-perdel-dir="zero"]{color:var(--muted);}
