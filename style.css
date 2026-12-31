@@ -3047,3 +3047,12 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .lg-kpi-sub[data-lg-delta-dir="up"]{color:#7ef0b5;}
 .lg-kpi-sub[data-lg-delta-dir="down"]{color:#ff8a9a;}
 .lg-kpi-sub[data-lg-delta-dir="flat"]{color:var(--muted);}
+
+/* 💸 v118 — 접힌 오늘 영수증 헤더 미니 칩(💸 ₩X · cashDue > 0 일 때만 · 좌/우 요약 밖 별도 자식 span) + 최근 7일 '오늘' 막대 강조(.is-today · 오늘 라벨 · 390px overflow 0 · 44px↑ 터치 영역 유지) */
+.lg-today-toggle .lg-td-due{flex:0 0 auto; display:inline-flex; align-items:baseline; gap:1px; margin:0 -2px; padding:1px 5px; border-radius:999px; background:rgba(255,138,154,.14); border:1px solid rgba(255,138,154,.45); color:#ffb3a8; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10px; font-weight:700; line-height:1.4; white-space:nowrap; font-variant-numeric:tabular-nums;}
+.lg-today-toggle .lg-td-due b{font-size:11px; font-weight:700; color:#ffd0c7;}
+.lg-bar-col{position:relative;}
+.lg-bar-col.is-today:not(.active){background:rgba(126,240,181,.08); box-shadow:inset 0 0 0 1px rgba(126,240,181,.45);}
+.lg-daylbl.is-today{color:#7ef0b5; font-weight:700;}
+.lg-bar-today{position:absolute; top:0; left:50%; transform:translateX(-50%); padding:0 3px; border-radius:999px; background:rgba(18,32,28,.88); border:1px solid rgba(126,240,181,.55); color:#7ef0b5; font-family:Pretendard, sans-serif; font-size:8.5px; font-weight:700; line-height:1.35; white-space:nowrap; pointer-events:none;}
+.lg-bar-col.neg.is-today .lg-bar-today{top:auto; bottom:0;}
