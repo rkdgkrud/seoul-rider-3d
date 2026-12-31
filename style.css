@@ -1158,6 +1158,15 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-week-body{display:flex; flex-direction:column; gap:3px; margin-top:4px; padding:6px 8px; border-radius:10px; background:rgba(255,209,102,.06); border:1px solid rgba(255,209,102,.22); box-sizing:border-box; max-width:100%;}
 .lg-week-body[hidden]{display:none;}
 .lg-week-body .lg-row{padding-left:2px;}
+/* 🏆 v116 — 주간 상세 최고/최저 순수익 행 → 44px↑ 탭 버튼(기존 .lg-row 위 최소 오버레이 · hover/focus-visible) + 접힌 주간 요약 미니 배지(🚨 N · 💥 N · >0 일 때만) */
+.lg-week-body .lg-week-jump{display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; box-sizing:border-box; min-height:44px; padding:5px 6px 5px 2px; border:0; border-radius:8px; background:transparent; font-family:inherit; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation;}
+.lg-week-jump:hover{background:rgba(255,209,102,.10);}
+.lg-week-jump:active{background:rgba(255,209,102,.16);}
+.lg-week-jump:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+.lg-week-jump span{min-width:0; word-break:keep-all;}
+.lg-wk-badge{flex:0 0 auto; display:inline-block; padding:0 5px; border-radius:999px; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; font-weight:700; line-height:1.5; white-space:nowrap; font-variant-numeric:tabular-nums;}
+.lg-wk-badge.vio{color:#ffb3a8; background:rgba(255,138,154,.16); border:1px solid rgba(255,138,154,.5);}
+.lg-wk-badge.acc{color:#ffd98a; background:rgba(255,209,102,.14); border:1px solid rgba(255,209,102,.45);}
 .lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
 .lg-week b{color:var(--txt); font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
 /* v73 — 📊 가계부 주간 영수증 구상권 상환 합계 1줄(0원이면 숨김) */
