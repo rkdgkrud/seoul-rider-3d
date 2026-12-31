@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v108';
+const APP_VER = 'v109';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8277,6 +8277,7 @@ function settleLedgerDay(newDay){
   if(G.started) toast(ledgerSettleToast(rec), rec.net >= 0 ? 'gold' : 'warn', 4200);
   try { if(typeof checkMilestones === 'function') checkMilestones(); } catch(e){}   // v18 순자산 마일스톤
   try { refreshLedgerKpi(); } catch(e){}   // 🔄 v104 — 가계부 시트가 열려 있으면 정산 전환(비교 기준일·증감·오늘 0건) 즉시 갱신(닫혀 있으면 무부하)
+  try { refreshLedgerDetail(); } catch(e){}   // 🧾 v109 — 시트 연 채 정산(날짜 전환) 즉시 상세(어제 정산·7일 막대·선불 박스·초기화 행·현금·순자산)까지 새로 연 openLedger 와 100% 일치 in-place 갱신(닫혀 있으면 무부하)
   return rec;
 }
 function ledgerSettleToast(rec){
@@ -8691,6 +8692,16 @@ function ledgerMsInfo(m, nwp, HM){
   const done = !!HM.reached[m.v], pct = clamp(Math.round(nwp.total / m.v * 100), 0, 100);
   return {done:done, pct:pct, head:m.icon + ' ' + m.name + (done ? ' ✓ Day ' + HM.reached[m.v] : ' · ' + pct + '%') + ' ', width:(done ? 100 : Math.max(0, pct)) + '%'};
 }
+/* 📅 v109 — 최근 7일 막대 title/aria-label 단일 헬퍼: 'Day N 순수익' + 실제 기록된 비용 항목(>0 인 항목만 · 0원 생략 · 구세이브 필드 없음 → 안전 폴백 · 하드코딩 0) */
+function ledgerBarTitle(rec){
+  let s = 'Day ' + rec.day + ' ' + wonS(rec.net || 0);
+  const parts = [['주유', rec.fuelPaid], ['정비', rec.repairPaid], ['벌금', rec.fines], ['처리비', rec.accidentFines]];
+  for(const [label, v] of parts){
+    const amt = Math.max(0, Math.round(Number(v) || 0));
+    if(amt > 0) s += ' · ' + label + ' ' + U.won(amt);
+  }
+  return s;
+}
 /* 🧾 현실 가계부 시트 — 오늘 영수증 + 최근 7일 막대 + 최근 정산 영수증 */
 function ledgerSheetHtml(){
   const L = G.ledger, t = L.today, tot = ledgerTotals(t);
@@ -9031,7 +9042,8 @@ function ledgerSheetHtml(){
   h += '<div class="lg-bars">' + arr.map(d => {
     const n = d.net || 0;
     const hpx = Math.max(3, Math.round(Math.abs(n) / maxAbs * 64));
-    return '<div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" title="Day ' + d.day + ' ' + wonS(n) + '"></div>';
+    const bt = ledgerBarTitle(d);   // 📅 v109 — 비용 >0 항목만 요약 덧붙임(읽기 전용 · 레이아웃 변화 0)
+    return '<div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" title="' + bt + '" aria-label="' + bt + '"></div>';
   }).join('') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map(d => '<span class="lg-daylbl">' + dateOf(d.day) + '</span>').join('') + '</div>';
   const WS = weeklySummary();
@@ -12161,6 +12173,7 @@ function boot(){
     refreshLedgerKpi:refreshLedgerKpi, ledgerKpiInfo:ledgerKpiInfo, ledgerDeltaInfo:ledgerDeltaInfo, ledgerSafeInfo:ledgerSafeInfo,   // 🔄 v104 — 실시간 KPI 갱신·단일 계산 헬퍼 QA 훅
     refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
+    ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     weeklySummary:weeklySummary, jrWeeklySummary:jrWeeklySummary, jrWeeklyWindow:jrWeeklyWindow,
     savingsDefaults:savingsDefaults, parkingDailyInterest:parkingDailyInterest, termInterestFor:termInterestFor, termAccruedInterest:termAccruedInterest, termFullInterest:termFullInterest, savingsTermQuote:savingsTermQuote, savingsNetWorth:savingsNetWorth,
     settleSavingsDay:settleSavingsDay, savingsDeposit:savingsDeposit, savingsWithdraw:savingsWithdraw, savingsOpen:savingsOpen, savingsCancel:savingsCancel, checkSavingsGoal:checkSavingsGoal, setStocksTab:setStocksTab, savingsHtml:savingsHtml,
