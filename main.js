@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v129';
+const APP_VER = 'v130';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8698,7 +8698,8 @@ function refreshLedgerUpkeep(){
     const tRec = {day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines};
     const tBt = ledgerBarTitle(tRec, true), tSel = (ledgerBarSelDay != null && Number(G.day) === ledgerBarSelDay);
     // ♿ v129 — 주유·정비 in-place 패치에서도 같은 '· 건당 ±₩X' 꼬리 유지(빌더와 같은 ledgerBarPerAria(ledgerBarDotInfo(tRec)) 단일 소스 · 0건이면 '')
-    const tAl = tBt + ' · ' + (tSel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(ledgerBarDotInfo(tRec, 0, 0, false));
+    // ♿ v130 — 빌더와 같은 tRec 을 넘겨 gross > 0 이면 '(단가 ₩Y)' 까지 유지(live==fresh)
+    const tAl = tBt + ' · ' + (tSel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(ledgerBarDotInfo(tRec, 0, 0, false), tRec);
     if(tCol.getAttribute('title') !== tBt) tCol.setAttribute('title', tBt);
     if(tCol.getAttribute('aria-label') !== tAl) tCol.setAttribute('aria-label', tAl);
     const det = tSel ? body.querySelector('[data-lg-bar-detail]') : null;
@@ -8809,13 +8810,22 @@ function ledgerCntFmt(n){
   return (Math.abs(n) >= 1000) ? n.toLocaleString('ko-KR') : String(n);
 }
 /* ♿ v129 — 최근 7일 막대 aria-label 끝 '· 건당 ±₩X' 조각 단일 헬퍼(도트와 같은 ledgerBarDotInfo().per 재사용 · 새 계산 0)
-   · deliveries 0(bd.on 없음)이면 '' = v128 aria-label 그대로 · '+' + U.won(p) / '−' + U.won(-p) / '₩0' · 비유한 per 방어 '' */
-function ledgerBarPerAria(bd){
+   · deliveries 0(bd.on 없음)이면 '' = v128 aria-label 그대로 · '+' + U.won(p) / '−' + U.won(-p) / '₩0' · 비유한 per 방어 ''
+   ♿ v130 — 선택적 2번째 인자 rec(그날 기록)의 gross > 0 이고 deliveries > 0 이면 매출 단가(Math.round(gross ÷ deliveries) ≥ 1원)를 '(단가 ₩Y)' 로 병기(ledgerPerDelInfo·ledgerBarDetailInfo 와 같은 공식·문구)
+   · rec 없음 / gross 0 / 단가 반올림 0원 / deliveries 0 이면 v129 문자열 그대로 */
+function ledgerBarPerAria(bd, rec){
   if(!bd || !bd.on) return '';
   const p = Number(bd.per);
   if(!isFinite(p)) return '';
   const r = Math.round(p);
-  return ' · 건당 ' + (r > 0 ? '+' : (r < 0 ? '−' : '')) + U.won(Math.abs(r));
+  let s = ' · 건당 ' + (r > 0 ? '+' : (r < 0 ? '−' : '')) + U.won(Math.abs(r));
+  const g = Math.max(0, Math.round(Number(rec && rec.gross) || 0));
+  const dG = Math.max(0, Math.floor(Number(bd.del) || 0));
+  if(g > 0 && dG > 0){
+    const pg = Math.round(g / dG);
+    if(pg > 0) s += ' (단가 ' + U.won(pg) + ')';
+  }
+  return s;
 }
 /* 🛵 v126 — 최근 7일 '주간 건당 평균' 단일 소스: arr 중 deliveries > 0 인 기록만 가중 Σnet / Σdeliveries (Math.round)
    · 배달 기록 2일 이상 && Σdeliveries > 0 일 때만 show(1일뿐이면 미노출 · 0 나누기 방어 · v125 선택 요약 비교 줄과 같은 공식)
@@ -9419,7 +9429,8 @@ function ledgerSheetHtml(){
     const sel = (ledgerBarSelDay != null && Number(d.day) === ledgerBarSelDay);
     const bd = ledgerBarDotInfo(d, avgNet, avgPx, showAvg);   // 📍 v126 — deliveries > 0 인 막대만 건당 흑자/적자 미니 도트(0건 미노출 · 라벨·pill 겹침 0)
     // ♿ v129 — deliveries > 0 인 막대 aria-label 끝에 '· 건당 ±₩X' 덧붙임(도트와 같은 bd.per 단일 소스 · 0건이면 ledgerBarPerAria(bd) '' → v128 aria-label 그대로)
-    const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(bd);
+    // ♿ v130 — 그날 기록 d 도 넘겨 gross > 0 이면 '(단가 ₩Y)' 병기(선택 요약과 같은 단가 공식)
+    const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(bd, d);
     return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + (isToday ? ' is-today' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1"' + (isToday ? ' data-bar-today="1"' : '') + ' data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div>' + (isToday ? '<span class="lg-bar-today" data-lg-bar-today="1" aria-hidden="true">오늘</span>' : '') + (bd.on ? '<span data-lg-bar-dot="1" data-lg-bar-dot-dir="' + bd.dir + '" aria-hidden="true" style="' + bd.pos + '"></span>' : '') + '</div>';
   }).join('') + (showAvg ? '<div class="lg-bar-avg" data-lg-bar-avg="1" aria-hidden="true" style="' + avgPos + '" title="최근 ' + arr.length + '일 일평균 순수익 ' + wonS(avgNet) + '"></div><span data-lg-avg-lbl="1" aria-hidden="true" style="' + avgLblPos + '">' + avgLblTxt + '</span>' : '') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map((d, di) => '<span class="lg-daylbl' + (di === arr.length - 1 ? ' is-today' : '') + '"' + (di === arr.length - 1 ? ' data-day-today="1"' : '') + '>' + dateOf(d.day) + '</span>').join('') + '</div>';
@@ -9450,8 +9461,9 @@ function ledgerSheetHtml(){
   const wG = WS.gross, wC = WS.cost, wN = WS.net, wD = WS.deliveries, wR = WS.rainDeliveries;
   const wOpen = !!ledgerWeekOpen, WK = ledgerWeekDetailInfo(arr, t, tot);
   // 🏆 v116 — 접힌 주간 요약에 위반/사고 미니 배지(>0 일 때만 · 0이면 미노출 · 좌/우 요약 사이 별도 span 으로 두어 토글 노드 키 안정 유지)
-  const wkBadge = (WK.hasVio ? '<span class="lg-wk-badge vio" data-lg-wk-badge="vio" title="신호위반 ' + WK.vio + '회">🚨 ' + WK.vio + '</span>' : '')
-    + (WK.hasAcc ? '<span class="lg-wk-badge acc" data-lg-wk-badge="acc" title="접촉사고 ' + WK.acc + '건">💥 ' + WK.acc + '</span>' : '');
+  // 🔢 v130 — 주간/요약 블록의 건수·일수 표시(배지 title·회·건·일수·배달·폭우·구상권 건수)를 ledgerCntFmt() 로 통일(≤999 는 원문과 100% 동일)
+  const wkBadge = (WK.hasVio ? '<span class="lg-wk-badge vio" data-lg-wk-badge="vio" title="신호위반 ' + ledgerCntFmt(WK.vio) + '회">🚨 ' + ledgerCntFmt(WK.vio) + '</span>' : '')
+    + (WK.hasAcc ? '<span class="lg-wk-badge acc" data-lg-wk-badge="acc" title="접촉사고 ' + ledgerCntFmt(WK.acc) + '건">💥 ' + ledgerCntFmt(WK.acc) + '</span>' : '');
   // 📅 v115 — 최근 7일 합계 행 → 44px↑ 접기/펼치기 버튼(접혀도 주간 순수익 1줄 요약 유지) · 본문 .lg-week-body[hidden] 에 상세 2열 행
   // 🏆 v116 — 최고/최저 순수익 행 → 44px↑ 탭 버튼(data-week-jump-day · aria-label) · 탭/Enter/Space = ledgerWeekJump → 해당 날 막대 선택·포커스
   h += '<button type="button" class="lg-week-toggle" id="lgWeekToggle" data-lg-week-toggle="1" aria-expanded="' + (wOpen ? 'true' : 'false') + '" aria-controls="lgWeekBody">'
@@ -9462,13 +9474,13 @@ function ledgerSheetHtml(){
     + row('총매출', U.won(WK.gross), 'sub')
     + row('총 현실 비용', U.won(WK.cost), 'sub')
     + row('총 순수익', wonS(WK.net), WK.net < 0 ? 'minus' : 'plus')
-    + row('일평균 순수익 (' + WK.days + '일)', wonS(WK.avg), 'sub')
-    + (WPD.show ? '<div class="lg-row sub lg-wk-perdel" data-lg-wk-perdel="1" data-lg-wk-perdel-dir="' + WPD.tone + '" data-lg-wk-perdel-val="' + WPD.avg + '" title="최근 7일 중 배달한 ' + WPD.days + '일 · ' + WPD.del + '건 가중 평균(순수익 ÷ 배달건수)"><span>🛵 주간 건당 평균 (' + ledgerCntFmt(WPD.days) + '일 · ' + ledgerCntFmt(WPD.del) + '건)</span><b>' + WPD.txt + '</b></div>' : '')
+    + row('일평균 순수익 (' + ledgerCntFmt(WK.days) + '일)', wonS(WK.avg), 'sub')
+    + (WPD.show ? '<div class="lg-row sub lg-wk-perdel" data-lg-wk-perdel="1" data-lg-wk-perdel-dir="' + WPD.tone + '" data-lg-wk-perdel-val="' + WPD.avg + '" title="최근 7일 중 배달한 ' + ledgerCntFmt(WPD.days) + '일 · ' + ledgerCntFmt(WPD.del) + '건 가중 평균(순수익 ÷ 배달건수)"><span>🛵 주간 건당 평균 (' + ledgerCntFmt(WPD.days) + '일 · ' + ledgerCntFmt(WPD.del) + '건)</span><b>' + WPD.txt + '</b></div>' : '')
     + (WK.hi ? '<button type="button" class="lg-row sub lg-week-jump" data-week-jump-day="' + WK.hi.day + '" aria-label="최고 순수익 Day ' + WK.hi.day + ' 막대 보기"><span>🏆 최고 순수익 · Day ' + WK.hi.day + '</span><b>' + wonS(WK.hi.net) + '</b></button>' : '')
     + (WK.lo ? '<button type="button" class="lg-row sub lg-week-jump" data-week-jump-day="' + WK.lo.day + '" aria-label="최저 순수익 Day ' + WK.lo.day + ' 막대 보기"><span>📉 최저 순수익 · Day ' + WK.lo.day + '</span><b>' + wonS(WK.lo.net) + '</b></button>' : '')
-    + (WK.hasVio ? row('🚨 신호위반', WK.vio + '회', 'sub') : '')
-    + (WK.hasAcc ? row('💥 접촉사고', WK.acc + '건', 'sub') : '')
-    + row('배달', wD + '건' + (wR > 0 ? ' · 폭우 ' + wR + '건' : '') + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : ''), 'sub')
+    + (WK.hasVio ? row('🚨 신호위반', ledgerCntFmt(WK.vio) + '회', 'sub') : '')
+    + (WK.hasAcc ? row('💥 접촉사고', ledgerCntFmt(WK.acc) + '건', 'sub') : '')
+    + row('배달', ledgerCntFmt(wD) + '건' + (wR > 0 ? ' · 폭우 ' + ledgerCntFmt(wR) + '건' : '') + (WS.starN > 0 ? ' · ★' + WS.stars.toFixed(1) : ''), 'sub')
     + '</div>';
   /* v73 — 📊 구상권 주간 상환 합계 1줄(수동 조기 + 자동 월납 + 회수/즉시반환 자동 · 0원이면 숨김 · 이중 집계 0)
      v74 — ♿ 3분류를 v71 .jr-hs-kindtag 와 통일된 플렉스 랩 칩(.lg-jr-chip · white-space:nowrap)으로 — 라벨↔금액 분리 줄바꿈 0 · 0원 항목은 흐리게 컴팩트(.zero) */
@@ -9479,7 +9491,7 @@ function ledgerSheetHtml(){
       return '<span class="lg-jr-chip' + (zero ? ' zero' : '') + '" role="listitem" data-kind="' + kind + '" data-amt="' + a + '"' + (zero ? ' data-zero="1"' : '')
         + ' aria-label="' + fullLbl + ' 상환 ' + U.won(a) + (zero ? ' · 이번 주 없음' : '') + '"><span class="lg-jr-chip-l">' + shortLbl + '</span> <b>' + U.won(a) + '</b></span>';
     };
-    h += '<div class="lg-week lg-week-jr" data-lg-week-jr="1"><span>🆘 구상권 상환 <b>' + U.won(wjr.total) + '</b> <small>최근 7일' + (wjr.count > 0 ? ' · ' + wjr.count + '건' : '') + '</small></span>'
+    h += '<div class="lg-week lg-week-jr" data-lg-week-jr="1"><span>🆘 구상권 상환 <b>' + U.won(wjr.total) + '</b> <small>최근 7일' + (wjr.count > 0 ? ' · ' + ledgerCntFmt(wjr.count) + '건' : '') + '</small></span>'
       + '<div class="lg-jr-chips" data-lg-jr-chips="1" role="list" aria-label="구상권 상환 3분류">'
       + jrChip('manual', '수동', '수동 조기', wjr.manual)
       + jrChip('auto', '자동', '자동 월납', wjr.auto)
