@@ -3066,3 +3066,8 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 [data-lg-bd-delta="up"]{color:#7ef0b5;}
 [data-lg-bd-delta="down"]{color:#ff8a9a;}
 [data-lg-bd-delta="same"]{color:#ffeec2;}
+/* 🛵 v122 — 오늘 건당 실수령 현실 체크 1줄(class 없는 리프 div + data-lg-per-del · deliveries>0 일 때만 · up 민트 / down 살몬 / zero muted · 노드 키 안정) */
+[data-lg-per-del]{box-sizing:border-box; width:100%; max-width:100%; margin:-4px 0 8px; padding:0 12px; overflow:hidden; color:var(--muted); font-size:11px; font-weight:700; line-height:1.3; letter-spacing:-.01em; white-space:nowrap; text-overflow:ellipsis; font-variant-numeric:tabular-nums;}
+[data-lg-per-del][data-lg-per-dir="up"]{color:#7ef0b5;}
+[data-lg-per-del][data-lg-per-dir="down"]{color:#ff8a9a;}
+[data-lg-per-del][data-lg-per-dir="zero"]{color:var(--muted);}
