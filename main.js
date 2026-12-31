@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v119';
+const APP_VER = 'v120';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8619,6 +8619,26 @@ function refreshLedgerUpkeep(){
       else { const trEl = tgDue.querySelector('.lg-td-r'); if(trEl) trEl.insertAdjacentHTML('beforebegin', '<span class="lg-td-due" data-lg-td-due="1" title="정산 시 현금에서 나갈 돈">💸 <b>' + U.won(tot.cashDue) + '</b></span>'); }
     } else if(dueEl){ dueEl.remove(); }
   }
+  // 💰 v120 — 정산 전 오늘 막대 title/aria-label 과 선택 요약(.lg-bar-detail)에 오늘 비용(주유·정비·벌금·처리비 >0 항목만) 반영
+  //   주유·정비는 v107 규칙상 시트 상세 전체 재빌드를 부르지 않으므로 여기서 in-place 패치(노드/포커스/스크롤 보존 · 새로 연 openLedger 와 100% 일치)
+  const tCol = body.querySelector('.lg-bars .lg-bar-col.is-today[data-bar-today="1"]');
+  if(tCol){
+    const tRec = {day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines};
+    const tBt = ledgerBarTitle(tRec, true), tSel = (ledgerBarSelDay != null && Number(G.day) === ledgerBarSelDay);
+    const tAl = tBt + ' · ' + (tSel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약');
+    if(tCol.getAttribute('title') !== tBt) tCol.setAttribute('title', tBt);
+    if(tCol.getAttribute('aria-label') !== tAl) tCol.setAttribute('aria-label', tAl);
+    const det = tSel ? body.querySelector('[data-lg-bar-detail]') : null;
+    const sdi = det ? ledgerBarDetailInfo(tRec) : null;
+    if(sdi){
+      const l1 = det.querySelector('[data-lg-bd-line="1"]'), l2 = det.querySelector('[data-lg-bd-line="2"]');
+      if(l1) setTxt(l1, sdi.line1);
+      if(sdi.hasLine2){
+        if(l2) setTxt(l2, sdi.line2);
+        else if(l1) l1.insertAdjacentHTML('afterend', '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>');
+      } else if(l2){ l2.remove(); }
+    }
+  }
   // 🏆 인생 목표 — 순자산(현금 감소분 반영) · v107 단일 헬퍼
   const nw = body.querySelector('.lg-receipt.lg-nw');
   if(nw){
@@ -9200,8 +9220,10 @@ function ledgerSheetHtml(){
   h += '<div class="lg-line">' + ledgerLine(tot, t) + '</div>';
   h += '</div>';
   // ── 최근 7일 막대 (history 최근 6일 + 오늘)
+  // 💰 v120 — 정산 전 오늘 막대 title/aria-label·요약 패널에 오늘 비용(>0 항목만) 표시용 4필드 추가 · 화면 전용이라 정산·회계 계산(ledgerTotals/settleLedgerDay)에는 쓰이지 않는다(이중 계상 0)
   const todayRec = { day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries, rainDeliveries:t.rainDeliveries,
-    stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN:t.starN };
+    stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN:t.starN,
+    fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines };
   const arr = L.history.slice(-6).concat([todayRec]);
   h += '<div class="lg-sec">📅 최근 7일</div><div class="lg-receipt">';
   if(L.history.length === 0) h += '<div class="note" style="padding:2px 0">아직 기록이 없어요 — 첫 배달을 완료해 보세요</div>';
@@ -9211,6 +9233,10 @@ function ledgerSheetHtml(){
   const showAvg = (arr.length >= 2 && arr.some(d => (Number(d.net) || 0) !== 0));
   const avgPx = (avgNet === 0) ? 0 : ledgerBarHpx(avgNet, maxAbs);
   const avgPos = (avgNet < 0 ? 'top:' : 'bottom:') + avgPx + 'px';
+  // 📈 v120 — 일평균 점선 미니 라벨(평균 ±₩X): 13px 높이 칩이 64px 박스 안에 들어가는 쪽(점선 위/아래) · 좌측 정렬이라 오른쪽 끝 '오늘' pill 과 겹치지 않음 · class 없는 리프 span → ledgerNodeKey 안정(in-place morph)
+  const avgLblTxt = '평균 ' + wonS(avgNet);
+  const avgLblPos = (avgNet < 0) ? (avgPx <= 50 ? 'top:' + (avgPx + 1) + 'px' : 'top:' + (avgPx - 14) + 'px')
+    : (avgPx <= 50 ? 'bottom:' + (avgPx + 1) + 'px' : 'bottom:' + (avgPx - 14) + 'px');
   h += '<div class="lg-bars">' + arr.map((d, di) => {
     const n = d.net || 0;
     const hpx = ledgerBarHpx(n, maxAbs);
@@ -9222,7 +9248,7 @@ function ledgerSheetHtml(){
     const sel = (ledgerBarSelDay != null && Number(d.day) === ledgerBarSelDay);
     const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약');
     return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + (isToday ? ' is-today' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1"' + (isToday ? ' data-bar-today="1"' : '') + ' data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div>' + (isToday ? '<span class="lg-bar-today" data-lg-bar-today="1" aria-hidden="true">오늘</span>' : '') + '</div>';
-  }).join('') + (showAvg ? '<div class="lg-bar-avg" data-lg-bar-avg="1" aria-hidden="true" style="' + avgPos + '" title="최근 ' + arr.length + '일 일평균 순수익 ' + wonS(avgNet) + '"></div>' : '') + '</div>';
+  }).join('') + (showAvg ? '<div class="lg-bar-avg" data-lg-bar-avg="1" aria-hidden="true" style="' + avgPos + '" title="최근 ' + arr.length + '일 일평균 순수익 ' + wonS(avgNet) + '"></div><span data-lg-avg-lbl="1" aria-hidden="true" style="' + avgLblPos + '">' + avgLblTxt + '</span>' : '') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map((d, di) => '<span class="lg-daylbl' + (di === arr.length - 1 ? ' is-today' : '') + '"' + (di === arr.length - 1 ? ' data-day-today="1"' : '') + '>' + dateOf(d.day) + '</span>').join('') + '</div>';
   // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
   if(ledgerBarSelDay != null){
