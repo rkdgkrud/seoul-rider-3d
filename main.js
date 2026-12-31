@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v120';
+const APP_VER = 'v121';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8740,7 +8740,7 @@ function ledgerBarHpx(net, maxAbs){
    · Day N · 매출 · 현실 비용 · 순수익 + 주유·정비·벌금·처리비(>0 인 항목만 · 1줄에 들어가게 이모지 없이 · 실제 기록값만 · 하드코딩 0 · 구세이브 필드 없음 0 폴백)
    · 막대와 같은 rec(정산 스냅샷 · 오늘은 todayRec)만 사용 → v107 refuel/repair 경로(refreshLedgerDetail 미호출)에서도 live==fresh 유지 */
 let ledgerBarSelDay = null;
-function ledgerBarDetailInfo(rec){
+function ledgerBarDetailInfo(rec, avgInfo){
   if(!rec || rec.day == null) return null;
   const g = Math.max(0, Math.round(Number(rec.gross) || 0));
   const c = Math.max(0, Math.round(Number(rec.cost) || 0));
@@ -8750,7 +8750,15 @@ function ledgerBarDetailInfo(rec){
     const amt = Math.max(0, Math.round(Number(v) || 0));
     if(amt > 0) parts.push(label + ' ' + U.won(amt));
   }
-  return {day:rec.day, line1:'Day ' + rec.day + ' · 매출 ' + U.won(g) + ' · 현실 비용 ' + U.won(c) + ' · 순수익 ' + wonS(n), line2:parts.join(' · '), hasLine2:parts.length > 0};
+  const out = {day:rec.day, line1:'Day ' + rec.day + ' · 매출 ' + U.won(g) + ' · 현실 비용 ' + U.won(c) + ' · 순수익 ' + wonS(n), line2:parts.join(' · '), hasLine2:parts.length > 0};
+  // 📈 v121 — 평균 대비 델타(선택적 2번째 인자 {avgNet, show} · 점선과 같은 showAvg 일 때만 · 인자 없으면 v120 출력 그대로 = 하위호환)
+  if(avgInfo && avgInfo.show === true && typeof avgInfo.avgNet === 'number' && isFinite(avgInfo.avgNet)){
+    const dlt = n - Math.round(avgInfo.avgNet);
+    out.delta = dlt; out.hasDelta = true;
+    out.deltaTone = (dlt > 0) ? 'up' : (dlt < 0 ? 'down' : 'same');
+    out.deltaText = (dlt > 0) ? '▲ 평균 +' + U.won(dlt) : (dlt < 0 ? '▼ 평균 −' + U.won(Math.abs(dlt)) : '평균 동일');
+  }
+  return out;
 }
 /* 📊 v110 — 막대 탭/키보드(Enter·Space) 선택 토글(같은 막대 다시 누르면 해제) · 시트 연 채 in-place 로만 갱신(전체 재렌더 0 · 스크롤 보존)
    ⌨️ v111 — keepSel=true(방향키 이동)이면 토글하지 않고 그 날짜를 선택 고정 */
@@ -9237,7 +9245,9 @@ function ledgerSheetHtml(){
   const avgLblTxt = '평균 ' + wonS(avgNet);
   const avgLblPos = (avgNet < 0) ? (avgPx <= 50 ? 'top:' + (avgPx + 1) + 'px' : 'top:' + (avgPx - 14) + 'px')
     : (avgPx <= 50 ? 'bottom:' + (avgPx + 1) + 'px' : 'bottom:' + (avgPx - 14) + 'px');
-  h += '<div class="lg-bars">' + arr.map((d, di) => {
+  // ♿ v121 — .lg-bars 스크린리더 그룹 요약(접힌 주간 상세 없이 일평균을 들을 수 있게 · 미니 라벨은 aria-hidden 유지 = 중복 낭독 0)
+  const barsAria = '최근 ' + arr.length + '일 순수익 막대' + (showAvg ? ', 일평균 순수익 ' + wonS(avgNet) : '');
+  h += '<div class="lg-bars" role="group" aria-label="' + barsAria + '">' + arr.map((d, di) => {
     const n = d.net || 0;
     const hpx = ledgerBarHpx(n, maxAbs);
     // 📊 v110 — 막대별 role=button · tabindex=0 · aria-pressed(선택) · 44px↑ 터치 영역(.lg-bar-col) · 시각 막대(.lg-bar)는 그대로
@@ -9253,7 +9263,7 @@ function ledgerSheetHtml(){
   // 📊 v110 — 선택한 막대의 그날 정산 요약 1~2줄 프리뷰(role=status · 새 모달/시트/HUD 버튼 0 · 다시 탭하면 사라짐)
   if(ledgerBarSelDay != null){
     const selRec = arr.find(x => Number(x.day) === ledgerBarSelDay);
-    const sdi = ledgerBarDetailInfo(selRec);
+    const sdi = ledgerBarDetailInfo(selRec, {avgNet: avgNet, show: showAvg});
     if(sdi){
       // 🔢 v113 — 요약 패널 하단에 위치(n/total) + ‹ › 이전/다음 날 버튼(44px↑ · 양끝 disabled · 짧은 탭 = ledgerBarSwipeMove 재사용)
       const selIdx = arr.findIndex(x => Number(x.day) === ledgerBarSelDay);
@@ -9261,6 +9271,7 @@ function ledgerSheetHtml(){
       h += '<div class="lg-bar-detail" role="status" aria-live="polite" data-lg-bar-detail="1" data-bar-day="' + sdi.day + '">'
         + '<span class="lg-bd-line" data-lg-bd-line="1">' + sdi.line1 + '</span>'
         + (sdi.hasLine2 ? '<span class="lg-bd-line sub" data-lg-bd-line="2">' + sdi.line2 + '</span>' : '')
+        + (sdi.hasDelta ? '<span data-lg-bd-delta="' + sdi.deltaTone + '">' + sdi.deltaText + '</span>' : '')
         + '<div class="lg-bar-nav" data-lg-bar-nav="1">'
         + '<button type="button" class="lg-bn-btn" data-bar-nav="-1" aria-label="이전 날"' + (selIdx <= 0 ? ' disabled aria-disabled="true"' : '') + '>‹</button>'
         + '<span class="lg-bar-pos" data-lg-bar-pos="1"><b>' + posN + '/' + totN + '</b></span>'

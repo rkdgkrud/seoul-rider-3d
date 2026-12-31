@@ -3060,4 +3060,9 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .lg-bars{position:relative;}
 .lg-bar-avg{position:absolute; left:0; right:0; height:0; border-top:1.5px dashed rgba(126,240,181,.85); pointer-events:none; z-index:2;}
 /* 📈 v120 — 일평균 점선 미니 라벨(평균 ±₩X · 점선 안쪽 배치 · 좌측 정렬이라 오늘 pill 비겹침 · pointer-events none · class 없는 리프 span → 노드 키 안정) */
-[data-lg-avg-lbl]{position:absolute; left:0; z-index:3; height:13px; box-sizing:border-box; padding:0 4px; border-radius:999px; background:rgba(18,32,28,.9); border:1px solid rgba(126,240,181,.45); color:#7ef0b5; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9px; line-height:11px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; pointer-events:none;}
+[data-lg-avg-lbl]{position:absolute; left:0; z-index:3; height:13px; box-sizing:border-box; padding:0 4px; border-radius:999px; background:rgba(18,32,28,.9); border:1px solid rgba(126,240,181,.45); color:#7ef0b5; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9px; line-height:11px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; pointer-events:none; max-width:120px; overflow:hidden; text-overflow:ellipsis;}
+/* 📈 v121 — 요약 패널 평균 대비 델타(▲/▼/평균 동일 · class 없는 리프 span + data-lg-bd-delta 톤 · 말줄임 방어) */
+[data-lg-bd-delta]{display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; line-height:1.5; font-weight:700; font-variant-numeric:tabular-nums;}
+[data-lg-bd-delta="up"]{color:#7ef0b5;}
+[data-lg-bd-delta="down"]{color:#ff8a9a;}
+[data-lg-bd-delta="same"]{color:#ffeec2;}
