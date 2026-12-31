@@ -3059,3 +3059,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 /* 📈 v119 — 최근 7일 막대 일평균 순수익 수평 점선(.lg-bar-avg · 막대와 같은 64px 스케일 · pointer-events none 으로 탭·스와이프·포커스 무간섭 · aria-hidden) */
 .lg-bars{position:relative;}
 .lg-bar-avg{position:absolute; left:0; right:0; height:0; border-top:1.5px dashed rgba(126,240,181,.85); pointer-events:none; z-index:2;}
+/* 📈 v120 — 일평균 점선 미니 라벨(평균 ±₩X · 점선 안쪽 배치 · 좌측 정렬이라 오늘 pill 비겹침 · pointer-events none · class 없는 리프 span → 노드 키 안정) */
+[data-lg-avg-lbl]{position:absolute; left:0; z-index:3; height:13px; box-sizing:border-box; padding:0 4px; border-radius:999px; background:rgba(18,32,28,.9); border:1px solid rgba(126,240,181,.45); color:#7ef0b5; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:9px; line-height:11px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; pointer-events:none;}
