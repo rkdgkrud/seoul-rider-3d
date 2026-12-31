@@ -3056,3 +3056,6 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .lg-daylbl.is-today{color:#7ef0b5; font-weight:700;}
 .lg-bar-today{position:absolute; top:0; left:50%; transform:translateX(-50%); padding:0 3px; border-radius:999px; background:rgba(18,32,28,.88); border:1px solid rgba(126,240,181,.55); color:#7ef0b5; font-family:Pretendard, sans-serif; font-size:8.5px; font-weight:700; line-height:1.35; white-space:nowrap; pointer-events:none;}
 .lg-bar-col.neg.is-today .lg-bar-today{top:auto; bottom:0;}
+/* 📈 v119 — 최근 7일 막대 일평균 순수익 수평 점선(.lg-bar-avg · 막대와 같은 64px 스케일 · pointer-events none 으로 탭·스와이프·포커스 무간섭 · aria-hidden) */
+.lg-bars{position:relative;}
+.lg-bar-avg{position:absolute; left:0; right:0; height:0; border-top:1.5px dashed rgba(126,240,181,.85); pointer-events:none; z-index:2;}
