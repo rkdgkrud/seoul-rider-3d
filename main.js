@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v126';
+const APP_VER = 'v127';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -9375,6 +9375,7 @@ function ledgerSheetHtml(){
   const WPD = ledgerWeekPerDelInfo(arr);
   const showWdAvg = WPD.show;
   const wdAvg = WPD.avg;
+  // 📊 v127 — 주간 상세 '🛵 주간 건당 평균' 라벨에 표본(N일 · M건) 병기(터치에서도 title 없이 표본 보이게 · 헬퍼 반환·계산식 무변경)
   h += '<div class="lg-sec">📅 최근 7일</div><div class="lg-receipt">';
   if(L.history.length === 0) h += '<div class="note" style="padding:2px 0">아직 기록이 없어요 — 첫 배달을 완료해 보세요</div>';
   const maxAbs = Math.max(1, arr.reduce((a, d) => Math.max(a, Math.abs(d.net || 0)), 0));
@@ -9442,7 +9443,7 @@ function ledgerSheetHtml(){
     + row('총 현실 비용', U.won(WK.cost), 'sub')
     + row('총 순수익', wonS(WK.net), WK.net < 0 ? 'minus' : 'plus')
     + row('일평균 순수익 (' + WK.days + '일)', wonS(WK.avg), 'sub')
-    + (WPD.show ? '<div class="lg-row sub lg-wk-perdel" data-lg-wk-perdel="1" data-lg-wk-perdel-dir="' + WPD.tone + '" data-lg-wk-perdel-val="' + WPD.avg + '" title="최근 7일 중 배달한 ' + WPD.days + '일 · ' + WPD.del + '건 가중 평균(순수익 ÷ 배달건수)"><span>🛵 주간 건당 평균</span><b>' + WPD.txt + '</b></div>' : '')
+    + (WPD.show ? '<div class="lg-row sub lg-wk-perdel" data-lg-wk-perdel="1" data-lg-wk-perdel-dir="' + WPD.tone + '" data-lg-wk-perdel-val="' + WPD.avg + '" title="최근 7일 중 배달한 ' + WPD.days + '일 · ' + WPD.del + '건 가중 평균(순수익 ÷ 배달건수)"><span>🛵 주간 건당 평균 (' + WPD.days + '일 · ' + WPD.del + '건)</span><b>' + WPD.txt + '</b></div>' : '')
     + (WK.hi ? '<button type="button" class="lg-row sub lg-week-jump" data-week-jump-day="' + WK.hi.day + '" aria-label="최고 순수익 Day ' + WK.hi.day + ' 막대 보기"><span>🏆 최고 순수익 · Day ' + WK.hi.day + '</span><b>' + wonS(WK.hi.net) + '</b></button>' : '')
     + (WK.lo ? '<button type="button" class="lg-row sub lg-week-jump" data-week-jump-day="' + WK.lo.day + '" aria-label="최저 순수익 Day ' + WK.lo.day + ' 막대 보기"><span>📉 최저 순수익 · Day ' + WK.lo.day + '</span><b>' + wonS(WK.lo.net) + '</b></button>' : '')
     + (WK.hasVio ? row('🚨 신호위반', WK.vio + '회', 'sub') : '')
