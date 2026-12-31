@@ -3093,4 +3093,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 [data-lg-bar-dot][data-lg-bar-dot-dir="down"]{background:#ff8a9a;}
 [data-lg-bar-dot][data-lg-bar-dot-dir="zero"]{background:#cfd6e6;}
 /* 📊 v127 — 선택된 막대(.lg-bar-col.active)의 건당 미니 도트 강조(scale 1.4 · 내곽 골드 링 · z-index 3→4 · 순수 CSS 선택자만 · DOM/노드 키 변화 0) + 주간 건당 평균 라벨 표본(N일 · M건) 병기 */
-.lg-bar-col.active [data-lg-bar-dot]{transform:scale(1.4); z-index:4; outline:1px solid #fff3c4; outline-offset:-1px;}
+/* 🎯 v128 — 키보드 :focus-visible 포커스만 있는 막대의 건당 도트도 같은 강조(선택 .active 규칙 선택자 확장 · 순수 CSS만 · 추가 DOM·노드 키 변화 0) */
+.lg-bar-col.active [data-lg-bar-dot], .lg-bar-col:focus-visible [data-lg-bar-dot]{transform:scale(1.4); z-index:4; outline:1px solid #fff3c4; outline-offset:-1px;}
