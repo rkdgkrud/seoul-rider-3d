@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v116';
+const APP_VER = 'v117';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8800,6 +8800,18 @@ function ledgerWeekToggle(open){
   if(G.sheetId === 'ledger' && baseSheetOpen()) return refreshLedgerDetail();
   return true;
 }
+/* 💵 v117 — 오늘 영수증 접기/펼치기 상태(모듈 지역 · 저장 키 0 · 기본 접힘 = 3라운드 토론 결론: 상단 KPI 스트립이 핵심 숫자 노출 + 접힌 헤더에 순수익 1줄 요약)
+   · 시트를 새로 열 때만 false 로 리셋 · 시트가 열려 있는 동안의 in-place 갱신(refreshLedgerDetail/Kpi/Upkeep)·재렌더에서는 현재 상태 유지 */
+let ledgerTodayOpen = false;
+/* 💵 v117 — 오늘 영수증 접기/펼치기: 상태 반전(또는 open 지정) → 시트 열려 있으면 refreshLedgerDetail() in-place morph(전체 재렌더 0 · 스크롤/노드 보존 · aria-expanded/▾▴/hidden 동기화) */
+function ledgerTodayToggle(open){
+  const cur = !!ledgerTodayOpen, want = (open === undefined) ? !cur : !!open;
+  if(want === cur) return false;
+  ledgerTodayOpen = want;
+  try { SR.Audio.sfx('tap'); } catch(e){}
+  if(G.sheetId === 'ledger' && baseSheetOpen()) return refreshLedgerDetail();
+  return true;
+}
 /* 📅 v115 — 최근 7일 상세 요약 계산 단일 순수 헬퍼(최근 7일 표시 대상 = 정산 스냅샷 최근 6일 + 오늘 · 하드코딩 0)
    · 총매출 · 총 현실 비용 · 총 순수익 · 일평균 순수익 · 최고/최저 순수익 일 · 신호위반 합계 · 접촉사고 합계(건당 처리비 D.insurance.accidentFine 로 환산) */
 function ledgerWeekDetailInfo(arr, t, tot){
@@ -8866,8 +8878,12 @@ function ledgerSheetHtml(){
     + '<span class="lg-st-btns"><button class="btn sm cyan" data-refuel="1">⛽ 주유</button>'
     + (kind !== 'heli' ? '<button class="btn sm ghost" data-refuel="call">📞 호출 +' + U.won(D.fuel.callFee) + '</button>' : '')
     + '<button class="btn sm mint" data-repair="1">🔧 정비</button></span></div>';
-  // ── 오늘 영수증: 배달 매출 → 현실 비용 → 진짜 순수익
-  h += '<div class="lg-sec">💵 배달 매출</div><div class="lg-receipt">';
+  // ── 💵 v117 오늘 영수증: 44px↑ 접기/펼치기 헤더 버튼(접혀도 순수익 1줄 요약 · 본문 .lg-today-body[hidden]) → 배달 매출 → 현실 비용 → 진짜 순수익
+  const tOpen = !!ledgerTodayOpen;
+  h += '<button type="button" class="lg-today-toggle" id="lgTodayToggle" data-lg-today-toggle="1" aria-expanded="' + (tOpen ? 'true' : 'false') + '" aria-controls="lgTodayBody">'
+    + '<span class="lg-td-l"><span class="lg-td-t">💵 오늘 영수증</span> <span class="lg-td-d">(Day ' + G.day + ')</span></span>'
+    + '<span class="lg-td-r">순수익 <b' + (tot.net < 0 ? ' class="neg"' : '') + '>' + wonS(tot.net) + '</b> <span data-lg-td-chev="1" aria-hidden="true">' + (tOpen ? '▴' : '▾') + '</span></span>'
+    + '</button><div class="lg-today-body" id="lgTodayBody" data-lg-today-body="1"' + (tOpen ? '' : ' hidden') + '><div class="lg-receipt">';
   h += row('<b>매출 합계</b>', U.won(tot.gross), 'plus');
   h += row('기본 배달료', U.won(t.base), 'sub');
   if(t.distPay > 0) h += row('거리 보상 (배달 ' + t.deliveries + '건)', U.won(t.distPay), 'sub');
@@ -9165,6 +9181,7 @@ function ledgerSheetHtml(){
   h += '</div>';
   h += '<div class="lg-risk' + (rain ? ' rain' : '') + '">⚠️ 폭우·피크엔 단가가 오르지만, 지연 180초 초과 시 주문 취소 · 신호위반 1회 ★-0.5 · 지연 ★-1.0</div>';
   h += '<div class="lg-line">' + ledgerLine(tot, t) + '</div>';
+  h += '</div>';
   // ── 최근 7일 막대 (history 최근 6일 + 오늘)
   const todayRec = { day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries, rainDeliveries:t.rainDeliveries,
     stars: t.starN ? +(t.starSum / t.starN).toFixed(1) : null, starN:t.starN };
@@ -9361,7 +9378,7 @@ function ledgerSheetHtml(){
 /* 🧾 v108 — 가계부 시트 열기(단일 빌더 ledgerSheetHtml 재사용 · 출력 v107 과 byte-identical · 부수효과는 여기서만) */
 function openLedger(){
   if(!G.ledger) return;
-  if(G.sheetId !== 'ledger'){ ledgerPrevOpen = false; ledgerWeekOpen = false; }   // 🧾 v114 · 📅 v115 — 새로 열 때 어제 정산 영수증·최근 7일 합계는 기본 접힘(닫힘→열림만 리셋 · 시트 열린 채 재렌더는 현재 상태 유지)
+  if(G.sheetId !== 'ledger'){ ledgerTodayOpen = false; ledgerPrevOpen = false; ledgerWeekOpen = false; }   // 🧾 v114 · 📅 v115 · 💵 v117 — 새로 열 때 오늘 영수증·어제 정산 영수증·최근 7일 합계는 기본 접힘(닫힘→열림만 리셋 · 시트 열린 채 재렌더는 현재 상태 유지)
   SR.Audio.sfx('tap');
   const L = G.ledger;
   if(L.unseen != null){ L.unseen = null; saveProfile(); updateHUD(); }
@@ -11118,6 +11135,8 @@ function setupUI(){
     const lgbar = t.closest('[data-lg-bar-hit]'); if(lgbar){ ledgerBarSelect(lgbar.dataset.barDay); return; }
     // 🔢 v113 최근 7일 막대 요약 패널 ‹ › 이전/다음 날 버튼 — 짧은 탭 = ledgerBarSwipeMove 재사용(양끝 disabled · 스와이프와 무충돌)
     const lbn = t.closest('[data-bar-nav]'); if(lbn){ if(lbn.disabled) return; ledgerBarSwipeMove(parseInt(lbn.dataset.barNav, 10)); return; }
+    // 💵 v117 오늘 영수증 접기/펼치기 헤더 버튼 — 탭 = 상태 토글(in-place morph · 스크롤/노드 보존)
+    const lgd = t.closest('[data-lg-today-toggle]'); if(lgd){ ledgerTodayToggle(); return; }
     // 🧾 v114 어제 정산 영수증 접기/펼치기 헤더 버튼 — 탭 = 상태 토글(in-place morph · 스크롤/노드 보존)
     const lgp = t.closest('[data-lg-prev-toggle]'); if(lgp){ ledgerPrevToggle(); return; }
     // 📅 v115 최근 7일 합계 접기/펼치기 헤더 버튼 — 탭 = 상태 토글(in-place morph · 스크롤/노드 보존)
@@ -11291,6 +11310,9 @@ function setupUI(){
 
   // 📊 v110 최근 7일 막대 키보드 접근성 — 포커스된 막대에서 Enter/Space 로 선택·해제 토글 · ⌨️ v111 ArrowLeft/ArrowRight 로 이전/다음 날짜 막대 이동
   $('sheetBody').addEventListener('keydown', e=>{
+    // 💵 v117 — 오늘 영수증 접기/펼치기 헤더 버튼 Enter/Space 키보드 활성(전역 window Space preventDefault 보다 먼저 처리)
+    const lgdk = e.target && e.target.closest ? e.target.closest('[data-lg-today-toggle]') : null;
+    if(lgdk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerTodayToggle(); } return; }
     // 📅 v115 — 최근 7일 합계 접기/펼치기 헤더 버튼 Enter/Space 키보드 활성(전역 window Space preventDefault 보다 먼저 처리)
     const lgwk = e.target && e.target.closest ? e.target.closest('[data-lg-week-toggle]') : null;
     if(lgwk){ if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'){ e.preventDefault(); ledgerWeekToggle(); } return; }
@@ -12402,6 +12424,7 @@ function boot(){
     ledgerBarDetailInfo:ledgerBarDetailInfo, ledgerBarSelect:ledgerBarSelect, ledgerBarSel:()=>ledgerBarSelDay,   // 📊 v110 — 최근 7일 막대 선택/요약 헬퍼 QA 훅
     ledgerBarMove:ledgerBarMove,   // ⌨️ v111 — 최근 7일 막대 ArrowLeft/ArrowRight 이동 헬퍼 QA 훅
     ledgerBarJump:ledgerBarJump, ledgerBarSwipeMove:ledgerBarSwipeMove, ledgerBarSwipe:()=>ledgerBarSwipe,   // ⏮️⏭️👆 v112 — 최근 7일 막대 Home/End 점프·요약 패널 스와이프 헬퍼 QA 훅
+    ledgerTodayToggle:ledgerTodayToggle, ledgerTodayOpen:()=>ledgerTodayOpen,   // 💵 v117 — 오늘 영수증 접기/펼치기 토글·상태 QA 훅
     ledgerPrevToggle:ledgerPrevToggle, ledgerPrevOpen:()=>ledgerPrevOpen,   // 🧾 v114 — 어제 정산 영수증 접기/펼치기 토글·상태 QA 훅
     ledgerWeekToggle:ledgerWeekToggle, ledgerWeekOpen:()=>ledgerWeekOpen, ledgerWeekDetailInfo:ledgerWeekDetailInfo,   // 📅 v115 — 최근 7일 합계 접기/펼치기 토글·상태·상세 계산 QA 훅
     ledgerWeekJump:ledgerWeekJump,   // 🏆 v116 — 주간 상세 최고/최저 순수익 행 → 해당 날 막대 선택·포커스 QA 훅

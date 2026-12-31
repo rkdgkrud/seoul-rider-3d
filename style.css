@@ -1167,6 +1167,16 @@ body.heal #bLedger{opacity:0 !important; pointer-events:none !important;}
 .lg-wk-badge{flex:0 0 auto; display:inline-block; padding:0 5px; border-radius:999px; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:10.5px; font-weight:700; line-height:1.5; white-space:nowrap; font-variant-numeric:tabular-nums;}
 .lg-wk-badge.vio{color:#ffb3a8; background:rgba(255,138,154,.16); border:1px solid rgba(255,138,154,.5);}
 .lg-wk-badge.acc{color:#ffd98a; background:rgba(255,209,102,.14); border:1px solid rgba(255,209,102,.45);}
+/* 💵 v117 — 오늘 영수증 접기/펼치기 버튼(44px↑ 터치 타깃 · 접혀도 순수익 1줄 요약 · 본문 .lg-today-body[hidden]) */
+.lg-today-toggle{display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; box-sizing:border-box; min-height:44px; margin:12px 0 6px; padding:7px 10px; border-radius:12px; border:1px solid rgba(255,209,102,.30); background:rgba(255,209,102,.08); color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.04em; line-height:1.35; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation;}
+.lg-today-toggle .lg-td-l{flex:1 1 auto; min-width:0; word-break:keep-all;}
+.lg-today-toggle .lg-td-d{font-weight:600;}
+.lg-today-toggle .lg-td-r{flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; white-space:nowrap; color:#ffd98a; font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:12px;}
+.lg-today-toggle .lg-td-r b{font-size:15px; font-weight:700; color:#ffeec2; font-variant-numeric:tabular-nums;}
+.lg-today-toggle .lg-td-r b.neg{color:#ff8a9a;}
+.lg-today-toggle [data-lg-td-chev]{display:inline-block; width:14px; text-align:center; font-size:12px; color:#ffd98a;}
+.lg-today-toggle:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+.lg-today-body[hidden]{display:none;}
 .lg-week{display:flex; flex-direction:column; gap:2px; margin-top:8px; padding:0 4px; font-size:11.5px; color:var(--muted); line-height:1.5; word-break:keep-all;}
 .lg-week b{color:var(--txt); font-family:"Barlow Condensed", Pretendard, sans-serif; font-size:13px; white-space:nowrap;}
 /* v73 — 📊 가계부 주간 영수증 구상권 상환 합계 1줄(0원이면 숨김) */
