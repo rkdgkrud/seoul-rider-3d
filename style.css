@@ -3084,3 +3084,11 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 [data-lg-bd-perdel-avg][data-lg-bd-perdel-avg-dir="down"]{color:#ff8a9a;}
 [data-lg-bd-perdel-avg][data-lg-bd-perdel-avg-dir="same"]{color:#ffeec2;}
 [data-lg-per-del-sub]{display:block; box-sizing:border-box; width:100%; max-width:100%; margin:-6px 0 8px; padding:0 12px 0 22px; overflow:hidden; color:#ff8a9a; font-size:10px; font-weight:700; line-height:1.3; letter-spacing:-.01em; white-space:nowrap; text-overflow:ellipsis; font-variant-numeric:tabular-nums; opacity:.9;}
+/* 📍 v126 — 주간 상세 '주간 건당 평균' 행 톤(up 민트 · down 살몬 · same muted) + 최근 7일 막대 '건당 흑자/적자' 미니 도트(4px · 0선 오른쪽 끝 · 절대 위치 · pointer-events none · aria-hidden) */
+[data-lg-wk-perdel][data-lg-wk-perdel-dir="up"] b{color:#7ef0b5;}
+[data-lg-wk-perdel][data-lg-wk-perdel-dir="down"] b{color:#ff8a9a;}
+[data-lg-wk-perdel][data-lg-wk-perdel-dir="same"] b{color:var(--muted);}
+[data-lg-bar-dot]{position:absolute; right:2px; width:4px; height:4px; border-radius:50%; box-sizing:border-box; pointer-events:none; z-index:3; box-shadow:0 0 0 1px rgba(10,16,26,.7);}
+[data-lg-bar-dot][data-lg-bar-dot-dir="up"]{background:#7ef0b5;}
+[data-lg-bar-dot][data-lg-bar-dot-dir="down"]{background:#ff8a9a;}
+[data-lg-bar-dot][data-lg-bar-dot-dir="zero"]{background:#cfd6e6;}
