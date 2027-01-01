@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v151';
+const APP_VER = 'v152';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -7020,7 +7020,7 @@ function doSpotAction(sp){
   if(sp.action === 'elev') openElevator();
   else if(sp.action === 'homes') openHomes();
   else if(sp.action === 'dock'){ if(G.dockOn){ hideDock(); } else showDock(); }
-  else if(sp.action === 'rest') restAtHome();
+  else if(sp.action === 'rest') restBedTap();   // 🛏 v152 — 1탭 오탭 수면(하루 넘어감·정산) 방지 2탭 가드 경유
   else if(sp.action === 'mirror') setFaceView(true);
   else if(sp.action === 'look'){ if(I.active && I.active.type === 'dept') openLook(I.active.floor); }
   else if(sp.action === 'info') openInfo();
@@ -7031,6 +7031,22 @@ function doSpotAction(sp){
   else if(sp.action === 'film') startFilm();
   else if(sp.action === 'snack') buySnack();
   else if(sp.action === 'mg'){ if(window.SR && SR.MG) SR.MG.open(sp.game); }
+}
+/* 🛏 v152 — 집 침대 '🛏 휴식하기' 2탭 가드(사전 프로브 실측: 1탭 → 페이드 → Day+1 · 20:30→08:00 · 하루 정산 −₩39,700 = 오탭으로 하루가 사라짐)
+   · UI 경로(#bInterior → doSpotAction 'rest' · #bRest)만 restBedTap() 경유: 2.5초 안 두 번째 탭에만 restAtHome()(기존 수면 로직 무수정)
+   · 첫 탭 = warn 토스트만(수면·정산·페이드 0) · 미보유 모델하우스는 기존 경고 토스트 경로 그대로(arm 안 함) · SR.debug.restAtHome() 즉시 호출은 기존 그대로 */
+let restArmAt = 0;
+function restBedTap(){
+  const a = I.active; if(!a || a.type !== 'home' || G.fading) return;
+  if(!G.homes.includes(a.homeId)){ restAtHome(); return; }
+  const now = performance.now();
+  if(now - restArmAt > 2500){
+    restArmAt = now;
+    toast('⚠️ 한 번 더 누르면 잠들어요 · 하루가 지나가고 오늘 정산돼요', 'warn', 2400);
+    return;
+  }
+  restArmAt = 0;
+  restAtHome();
 }
 function restAtHome(){
   const a = I.active; if(!a || a.type !== 'home') return;
@@ -10279,6 +10295,7 @@ function makeCall(){
   const dist = U.dist(store.x, store.z, drop.x, drop.z);
   const pay = callPayBreakdown(dist, !!store.cake, false, sz);   // v21 — 픽업 매장 구역 단가 payMul 반영
   G.call = {store:store, drop:drop, dist:dist, est:pay.total, cake:!!store.cake, long:pay.long, super:pay.superPay>0, rain:pay.rain, peak:pay.peak, t:0, life:25};
+  callSecShown = -1; syncCallSec();   // ⏳ v152 — 콜 카드 머리에 남은 수락 시간 숫자(호출 직후 25초)
   $('callFrom').textContent = store.icon + ' ' + store.name;
   $('callTo').textContent = drop.name;
   $('callInfo').textContent = (pay.superPay > 0 ? '🚀 초장거리 ' : pay.longPay > 0 ? '🚀 장거리 ' : '')
@@ -10290,7 +10307,20 @@ function makeCall(){
   hudEls.call.classList.remove('hidden');
   SR.Audio.sfx('call');
 }
-function dismissCall(){ G.call = null; hudEls.call.classList.add('hidden'); G.callTimer = 9; }
+/* ⏳ v152 — 배달콜 카드 수락 남은 시간 숫자 카운트다운(사전 프로브 실측: 3px 막대만 scaleX 로 줄어 숫자·문구·aria 0 → 남은 초를 알 수 없음)
+   · 기존 .call-head 텍스트 노드("새 배달 콜")만 "새 배달 콜 · N초 남음" 으로 교체(새 노드·새 CSS·새 버튼·새 저장 키 0) · 1초 단위로 바뀔 때만 DOM 쓰기 · 막대(#callTimer scaleX)는 그대로
+   · life 25초(기존) · 시트가 열려 있는 동안 기존 규칙대로 G.call.t 가 멈추므로 카운트다운도 함께 멈춤 · SR.debug.makeCall()/dismissCall() 기존 경로 그대로 */
+let callSecShown = -1;
+function syncCallSec(){
+  const c = G.call, h = hudEls.call ? hudEls.call.querySelector('.call-head') : null; if(!c || !h) return;
+  const sec = Math.max(1, Math.ceil(c.life - c.t));
+  if(sec === callSecShown) return;
+  callSecShown = sec;
+  for(let n = h.firstChild; n; n = n.nextSibling){
+    if(n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()){ n.nodeValue = '새 배달 콜 · ' + sec + '초 남음'; return; }
+  }
+}
+function dismissCall(){ G.call = null; callSecShown = -1; hudEls.call.classList.add('hidden'); G.callTimer = 9; }
 function acceptCall(){
   const c = G.call; if(!c) return;
   G.delivery = {store:c.store, drop:c.drop, dist:c.dist, stage:'pickup', compliant:true, violations:0, cake:c.cake, deadline:null, late:false, acceptT:nowT};
@@ -11636,7 +11666,7 @@ function setupUI(){
     if(a.shop.action === 'homes') openHomes();
     else if(a.shop.action === 'dock') showDock();
   });
-  $('bRest').addEventListener('click', restAtHome);
+  $('bRest').addEventListener('click', restBedTap);   // 🛏 v152 — 2탭 가드 경유
 
   // 콜 카드
   $('callAccept').addEventListener('click', acceptCall);
@@ -12871,6 +12901,7 @@ function frame(ms){
     if(G.call){
       if(!sheetOpen()) G.call.t += dt;
       $('callTimer').style.transform = 'scaleX(' + clamp(1 - G.call.t / G.call.life, 0, 1) + ')';
+      syncCallSec();   // ⏳ v152 — 남은 수락 시간 숫자(1초 단위 변경 시에만 DOM 갱신)
       if(G.call.t >= G.call.life) dismissCall();
     } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen() && !G.healView){
       G.callTimer -= dt;
