@@ -3105,3 +3105,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 #bGems:focus-visible, #radarBtn:focus-visible, #moodChip:focus-visible, #mpBadge:focus-visible, #bBrake:focus-visible, #bAccel:focus-visible, #chatFab:focus-visible, #healExit:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
 /* ♿ v144 — .pill HUD 액션(▲ 상승·▼ 하강·🏬 입장·🅿️ 하차·🛍 매장·🛏 휴식) 키보드 :focus-visible 민트 링(도보·실내·헬기 모드의 UA 기본 1px 링 대체 · v140~v143 규칙·기존 .lg-* 규칙 무수정) */
 #bUp:focus-visible, #bDown:focus-visible, #bInterior:focus-visible, #bAction:focus-visible, #bShop:focus-visible, #bRest:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
+/* ♿ v145 — .pill.sm 보조 버튼(🚪 모드 배너 나가기·건너뛰기) 키보드 :focus-visible 민트 링(실내 모드 배너·영화 바의 UA 기본 1px 링 대체 · v140~v144 규칙·기존 .lg-* 규칙 무수정) */
+#bExit:focus-visible, #filmSkip:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
