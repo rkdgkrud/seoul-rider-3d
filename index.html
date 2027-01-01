@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
 <link rel="preload" as="image" href="icon_512.png">
-<link rel="stylesheet" href="style.css?v=20270101x">
+<link rel="stylesheet" href="style.css?v=20270101y">
 </head>
 <body>
 <!-- v66 — 성형 이목구비 패치 색 보정 필터(남성 따뜻한 피부톤 코디 navy·varsity·beige 전용 · feColorMatrix 채널별 gain) -->
@@ -61,7 +61,7 @@
     <div id="hudActions" class="hud-actions" role="group" aria-label="주요 버튼">
       <button id="openMove" class="hact hact-move" type="button" aria-label="이동 · 백화점·집·식당·전시장·오락실 바로가기와 길 안내"><span class="ha-ico" aria-hidden="true">🗺️</span><span class="ha-tx">이동</span></button>
       <button id="openMenu" class="hact hact-menu" type="button" aria-label="메뉴 · 보관함·출석·주식·가계부·퀘스트·설정"><span class="ha-ico" aria-hidden="true">☰</span><span class="ha-tx">메뉴</span></button>
-      <button class="hbtn hact-heal" id="bHeal" type="button" aria-label="힐링 뷰 (클린 드라이브 모드)"><span>🧘</span></button>
+      <button class="hbtn hact-heal" id="bHeal" type="button" aria-label="힐링 뷰 (클린 드라이브 모드)" aria-pressed="false"><span>🧘</span></button>
     </div>
   </div>
 
@@ -263,19 +263,19 @@
       <div class="move-hint">왼쪽 큰 버튼은 <b>바로 이동·입장</b>, 오른쪽 <b>📍 안내</b>는 3D 네비와 미니맵 경로를 켜요.</div>
       <div class="move-row">
         <button class="move-go" id="qDept" type="button" aria-label="신명백화점 바로 입장"><i>🏬</i>백화점</button>
-        <button class="move-nav" id="nDept" type="button" aria-label="신명백화점 길 안내">📍 안내</button>
+        <button class="move-nav" id="nDept" type="button" aria-label="신명백화점 길 안내" aria-pressed="false">📍 안내</button>
       </div>
       <div class="move-row">
         <button class="move-go" id="qRealty" type="button" aria-label="한빛부동산 바로 열기"><i>🏠</i>집</button>
-        <button class="move-nav" id="nRealty" type="button" aria-label="한빛부동산 길 안내">📍 안내</button>
+        <button class="move-nav" id="nRealty" type="button" aria-label="한빛부동산 길 안내" aria-pressed="false">📍 안내</button>
       </div>
       <div class="move-row">
         <button class="move-go" id="qRest" type="button" aria-label="명동칼국수 바로 입장"><i>🍜</i>식당</button>
-        <button class="move-nav" id="nRest" type="button" aria-label="명동칼국수 길 안내">📍 안내</button>
+        <button class="move-nav" id="nRest" type="button" aria-label="명동칼국수 길 안내" aria-pressed="false">📍 안내</button>
       </div>
       <div class="move-row">
         <button class="move-go" id="qShow" type="button" aria-label="Y 모터스 탈것 전시장 · 내 차고 열기"><i>🏎️</i>전시장</button>
-        <button class="move-nav" id="nShow" type="button" aria-label="Y 모터스 탈것 전시장 길 안내">📍 안내</button>
+        <button class="move-nav" id="nShow" type="button" aria-label="Y 모터스 탈것 전시장 길 안내" aria-pressed="false">📍 안내</button>
       </div>
       <div class="move-row">
         <button class="move-go" id="qArcade" type="button" aria-label="신명백화점 8F 오락실 바로 입장"><i>🎮</i>오락실</button>
@@ -297,10 +297,10 @@
         <button class="hbtn m-tile" id="bWeeklyRank" type="button" aria-label="주간 배달 랭킹 · 이번 주 배달 건수 1·2·3위 다이아 50·30·10 보상"><span class="mt-ico">🏆</span><span class="mt-col"><b class="mt-tx">주간 랭킹</b><i class="mt-sub">배달 건수 · 1·2·3위 50·30·10💎</i></span><i id="weeklyRankBadge" class="wr-badge hidden" data-wr-badge="1" aria-hidden="true"></i></button>
         <button class="hbtn m-tile" id="bStocks" type="button" aria-label="주식 · 예적금 앱"><span class="mt-ico">📈</span><span class="mt-col"><b class="mt-tx">주식·예적금</b><i class="mt-sub">투자 · 파킹 · 적금</i></span><i id="stockDot" class="qdot hidden"></i></button>
         <button class="hbtn m-tile" id="bLedger" type="button" aria-label="현실 가계부 · 오늘의 정산 영수증"><span class="mt-ico">🧾</span><span class="mt-col"><b class="mt-tx">가계부</b><i class="mt-sub">오늘 정산 · 순자산</i></span><i id="ledgerDot" class="qdot hidden"></i></button>
-        <button class="hbtn m-tile" id="bHandle" type="button" aria-label="배달콜 · 핸들 뷰 전환 (1인칭 거치대 폰 네비)"><span class="mt-ico">📱</span><span class="mt-col"><b class="mt-tx">배달콜</b><i class="mt-sub" id="handleSub">핸들 폰 네비 · 1인칭</i></span></button>
+        <button class="hbtn m-tile" id="bHandle" type="button" aria-label="배달콜 · 핸들 뷰 전환 (1인칭 거치대 폰 네비)" aria-pressed="false"><span class="mt-ico">📱</span><span class="mt-col"><b class="mt-tx">배달콜</b><i class="mt-sub" id="handleSub">핸들 폰 네비 · 1인칭</i></span></button>
         <button class="hbtn m-tile" id="bQuest" type="button" aria-label="퀘스트 · 일일 미션"><span class="mt-ico">📜</span><span class="mt-col"><b class="mt-tx">퀘스트</b><i class="mt-sub">일일 미션 보상</i></span><i id="questDot" class="qdot hidden"></i></button>
         <button class="hbtn m-tile" id="bSettings" type="button" aria-label="설정 · 옵션"><span class="mt-ico">⚙️</span><span class="mt-col"><b class="mt-tx">설정</b><i class="mt-sub">볼륨 · 그래픽 · 성별</i></span></button>
-        <button class="hbtn m-tile" id="bSound" type="button" aria-label="전체 소리 켜기/끄기"><span class="mt-ico" id="sndIco">🔊</span><span class="mt-col"><b class="mt-tx">사운드</b><i class="mt-sub" id="sndState">켜짐 · 탭해서 끄기</i></span></button>
+        <button class="hbtn m-tile" id="bSound" type="button" aria-label="전체 소리 켜기/끄기" aria-pressed="true"><span class="mt-ico" id="sndIco">🔊</span><span class="mt-col"><b class="mt-tx">사운드</b><i class="mt-sub" id="sndState">켜짐 · 탭해서 끄기</i></span></button>
         <button class="hbtn m-tile" id="bDating" type="button" aria-label="로테이션 소개팅 · 실제 동시접속 남3 여3"><span class="mt-ico">💘</span><span class="mt-col"><b class="mt-tx">소개팅</b><i class="mt-sub">로테이션 3:3 · 실시간</i></span></button>
         <button class="hbtn m-tile" id="bWardrobe" type="button" aria-label="아바타 옷장 · 성별 전환 · 코디 구매/착용"><span class="mt-ico">👗</span><span class="mt-col"><b class="mt-tx">아바타 옷장</b><i class="mt-sub">성별 · 코디 · 꾸미기</i></span></button>
         <button class="hbtn m-tile wide hidden" id="bElev" type="button" aria-label="엘리베이터"><span class="mt-ico">🛗</span><span class="mt-col"><b class="mt-tx">엘리베이터</b><i class="mt-sub">백화점 13층 · 층 이동</i></span></button>
@@ -355,20 +355,20 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="GLTFLoader.js?v=20270101x"></script>
-<script src="util.js?v=20270101x"></script>
-<script src="audio.js?v=20270101x"></script>
-<script src="data.js?v=20270101x"></script>
-<script src="ads.js?v=20270101x"></script>
-<script src="native.js?v=20270101x"></script>
-<script src="actors.js?v=20270101x"></script>
-<script src="world.js?v=20270101x"></script>
-<script src="interiors.js?v=20270101x"></script>
-<script src="main.js?v=20270101x"></script>
-<script src="chat-config.js?v=20270101x"></script>
-<script src="chat.js?v=20270101x"></script>
-<script src="minigames.js?v=20270101x"></script>
-<script src="multiplayer.js?v=20270101x"></script>
-<script src="dating.js?v=20270101x"></script>
+<script src="GLTFLoader.js?v=20270101y"></script>
+<script src="util.js?v=20270101y"></script>
+<script src="audio.js?v=20270101y"></script>
+<script src="data.js?v=20270101y"></script>
+<script src="ads.js?v=20270101y"></script>
+<script src="native.js?v=20270101y"></script>
+<script src="actors.js?v=20270101y"></script>
+<script src="world.js?v=20270101y"></script>
+<script src="interiors.js?v=20270101y"></script>
+<script src="main.js?v=20270101y"></script>
+<script src="chat-config.js?v=20270101y"></script>
+<script src="chat.js?v=20270101y"></script>
+<script src="minigames.js?v=20270101y"></script>
+<script src="multiplayer.js?v=20270101y"></script>
+<script src="dating.js?v=20270101y"></script>
 </body>
 </html>
