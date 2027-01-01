@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v134';
+const APP_VER = 'v135';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8881,7 +8881,9 @@ function ledgerCapW(t){
    · trendText = '↗ 상승 +₩5,000 (+100%)' / '↘ 하락 −₩5,000 (−25%)'(보합·flat 은 '→ 보합' 그대로) → title 끝에 병기 · 선택 값 캡션 selCap = '📍 Day 4 · 건당 실수령 +₩13,750'(유효 선택 도트 1개일 때만 · 없으면 '') · 반환 키 추가(trendDiff, trendPct, trendPctText, trendText, selCap)
    📈 v134 — 도트마다 그날 값(del 배달건수 · net 순수익) 유지 → 선택 캡션 selCap 을 '📍 Day 4 · 건당 +₩13,750 (4건 · 순 +₩55,000)' 로 확장(건수 ledgerCntFmt 천단위 콤마 · 순수익은 그날 net)
    · 314px 한 줄 예산: ledgerCapW() 로 폭을 재어 완전 표기가 예산(300px)을 넘으면 단계적으로 축약 — '📍 Day D · 건당 ±₩P (N건 · 순 ±₩N)' → '📍 Day D · 건당 ±₩P (N건)' → '📍 Day D · 건당 ±₩P' (잘림 0 · 15자리 극단값도 안전)
-   · trendVis = 화면용 컴팩트 추세 1줄 '최근 N일 추세 · ↗ 상승 +₩5,000 (+100%)'(터치에서도 추세 강도가 보이게 · 예산 초과 시 접두 → % → 화살표 순으로 축약) · 반환 키 추가(trendVis, pts[].del, pts[].net) */
+   · trendVis = 화면용 컴팩트 추세 1줄 '최근 N일 추세 · ↗ 상승 +₩5,000 (+100%)'(터치에서도 추세 강도가 보이게 · 예산 초과 시 접두 → % → 화살표 순으로 축약) · 반환 키 추가(trendVis, pts[].del, pts[].net)
+   📈 v135 — 선택 캡션에 이번 주 최고/최저 위치 배지: 유효 도트 값 기준(flat 이면 없음 · 동점도 같은 값이면 각각 표기) — per === max ' · ★ 최고' / per === min ' · ▼ 최저' · 배지를 붙인 단계부터 먼저 시도(완전+배지 → 건수만+배지 → 건당만+배지 → 배지 없이 건당만 · selExt '' 이면 v134 와 동일)
+   · ariaLabel = 스크린리더용 차트 요약 '최근 N일 건당 실수령 추이 그래프 · 최고 ±₩X · 최저 ±₩Y'(role=img aria-label · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조) · 반환 키 추가(ariaLabel) */
 function ledgerPerDelSparkInfo(arr, selDay){
   const W = 314, H = 28, PX = 8, PY = 4, IN = H - PY * 2;
   const a = Array.isArray(arr) ? arr : [];
@@ -8896,7 +8898,7 @@ function ledgerPerDelSparkInfo(arr, selDay){
   }
   const on = pts.filter(p => p.ok);
   const show = (on.length >= 2 && n >= 2);
-  if(!show) return {show:false, n:n, w:W, h:H, pts:pts, segs:[], zero:false, zeroY:H / 2, min:0, max:0, flat:false, title:'', trend:'flat', trendColor:'#ffeec2', trendArrow:'', trendDiff:0, trendPct:null, trendPctText:'', trendText:'', trendVis:'', sel:false, selIdx:-1, selCap:''};
+  if(!show) return {show:false, n:n, w:W, h:H, pts:pts, segs:[], zero:false, zeroY:H / 2, min:0, max:0, flat:false, title:'', trend:'flat', trendColor:'#ffeec2', trendArrow:'', trendDiff:0, trendPct:null, trendPctText:'', trendText:'', trendVis:'', ariaLabel:'', sel:false, selIdx:-1, selCap:''};
   let mn = on[0].per, mx = on[0].per;
   for(const p of on){ if(p.per < mn) mn = p.per; if(p.per > mx) mx = p.per; }
   const span = mx - mn, flat = (span === 0), spanOk = isFinite(span) && span > 0;
@@ -8933,14 +8935,18 @@ function ledgerPerDelSparkInfo(arr, selDay){
   const selN = selOn ? Number(selDay) : NaN;
   if(selOn && isFinite(selN)){ for(let i = 0; i < n; i++){ const p = pts[i]; if(p.ok && p.day != null && Number(p.day) === selN){ selIdx = i; break; } } }
   if(selIdx >= 0) pts[selIdx].sel = true;
+  // 📈 v135 — 이번 주 최고/최저 위치 배지(유효 도트 값 기준 · flat 이면 없음 · 동점도 같은 값이면 각각 표기): per === max → '★ 최고' · per === min → '▼ 최저'
+  let selExt = '';
+  if(selIdx >= 0 && !flat){ const e0 = pts[selIdx].per; if(e0 === mx) selExt = ' · ★ 최고'; else if(e0 === mn) selExt = ' · ▼ 최저'; }
   // 📈 v133 — 선택 도트의 정확 값 캡션(유효 선택 도트 1개일 때만 · 없으면 '' → 캡션 미출력 = 기존 높이 유지)
   // 📈 v134 — 그날 배달 건수·순수익 병기(pts[selIdx].del·net) + 314px 한 줄 예산(ledgerCapW ≤ 300) 안에서 단계적 축약(완전 → 건수만 → 건당만)
+  // 📈 v135 — 배지(selExt)를 붙인 단계부터 먼저 시도: 완전+배지 → 건수만+배지 → 건당만+배지 → 배지 없이 건당만(극단값 방어 · selExt '' 이면 v134 와 동일)
   let selCap = '';
   if(selIdx >= 0){
     const s0 = pts[selIdx];
     const sTag = '📍 Day ' + s0.day + ' · 건당 ' + sgn(s0.per), sCnt = ledgerCntFmt(s0.del) + '건';
-    const sFull = sTag + ' (' + sCnt + ' · 순 ' + sgn(s0.net) + ')', sMid = sTag + ' (' + sCnt + ')';
-    selCap = (ledgerCapW(sFull) <= 300) ? sFull : ((ledgerCapW(sMid) <= 300) ? sMid : sTag);
+    const sFull = sTag + ' (' + sCnt + ' · 순 ' + sgn(s0.net) + ')' + selExt, sMid = sTag + ' (' + sCnt + ')' + selExt, sTagE = sTag + selExt;
+    selCap = (ledgerCapW(sFull) <= 300) ? sFull : ((ledgerCapW(sMid) <= 300) ? sMid : ((ledgerCapW(sTagE) <= 300) ? sTagE : sTag));
   }
   // 📈 v134 — 터치(모바일)에서도 추세 강도가 보이도록 스파크라인 아래 컴팩트 1줄: '최근 N일 추세 · ↗ 상승 +₩X (+N%)' · 폭 예산 초과 시 접두 → % → 화살표 순으로 축약
   let trendVis = '최근 ' + n + '일 추세 · ' + trendText;
@@ -8949,13 +8955,16 @@ function ledgerPerDelSparkInfo(arr, selDay){
     trendVis = (ledgerCapW(trendText) <= 300) ? trendText : ((ledgerCapW(tNoPct) <= 300) ? tNoPct : trendArrow);
   }
   const title = '최근 ' + n + '일 건당 실수령 추이 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn))) + ' · ' + trendText;
-  return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title, trend:trend, trendColor:trendColor, trendArrow:trendArrow, trendDiff:trendDiff, trendPct:trendPct, trendPctText:trendPctText, trendText:trendText, trendVis:trendVis, sel:(selIdx >= 0), selIdx:selIdx, selCap:selCap};
+  // 📈 v135 — 스크린리더용 차트 요약(role=img aria-label · 화살표 기호 없이 최고·최저만 · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조해 낭독)
+  const ariaLabel = '최근 ' + n + '일 건당 실수령 추이 그래프 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn)));
+  return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title, trend:trend, trendColor:trendColor, trendArrow:trendArrow, trendDiff:trendDiff, trendPct:trendPct, trendPctText:trendPctText, trendText:trendText, trendVis:trendVis, ariaLabel:ariaLabel, sel:(selIdx >= 0), selIdx:selIdx, selCap:selCap};
 }
 /* 📈 v131 — 주간 건당 실수령 스파크라인 마크업 빌더(단일 소스 · div[data-lg-wk-spark] > svg · ariaHidden · pointer-events none 비대화형 리프 · CSS 0줄: 인라인 style + SVG 표현 속성)
    · 0원 점선 #cfd6e6(범위에 0 포함 시) · 흑자 민트 #7ef0b5 / 적자 살몬 #ff8a9a / 0원 골드 #ffeec2 도트 · 추세선 polyline(0건 날에서 끊김 · 1점 구간은 도트만)
    📈 v132 — 추세선 stroke = sp.trendColor(상승 민트/하락 살몬/보합 gold) · stroke-opacity ".65" · 선택 도트(p.sel) 1개는 r 3.4 + 외곽 stroke #fff3c4 + data-lg-spark-sel="1"(다른 도트 r 2.2 그대로 · 노드 수 변화 0)
    📈 v133 — 선택 값 캡션 div[data-lg-wk-spark-cap] 을 스파크라인 바로 아래 형제로 출력(선택 유효 도트 1개일 때만 · 314px 한 줄 11px · aria 숨김 비대화형 · 없으면 '' → 스파크 div 자식/높이 변화 0)
-   📈 v134 — 추세 1줄 요약 div[data-lg-wk-spark-trend] 을 스파크라인 바로 아래 형제로 항상 출력(sp.show 일 때 · 314px 한 줄 11px · aria 숨김 비대화형 · 글자색 = sp.trendColor) · 선택 캡션은 그 다음 형제로 공존 */
+   📈 v134 — 추세 1줄 요약 div[data-lg-wk-spark-trend] 을 스파크라인 바로 아래 형제로 항상 출력(sp.show 일 때 · 314px 한 줄 11px · aria 숨김 비대화형 · 글자색 = sp.trendColor) · 선택 캡션은 그 다음 형제로 공존
+   📈 v135 — 스파크라인을 role="img" + aria-label(sp.ariaLabel · 최고·최저 차트 요약) 로 승격(스파크 div 의 숨김 해제) · 추세 1줄 div 에 id="lgWkSparkTrend" 를 주고 aria-describedby 로 연결 → 스크린리더 name=차트 요약 · description=추세 1줄(강도 포함 · 숨긴 노드라도 referenced 면 계산됨) · 추세 1줄은 시각 전용 유지(중복 낭독 0) · title 은 데스크톱 툴팁용 유지 */
 function ledgerPerDelSparkHtml(sp){
   if(!sp || !sp.show) return '';
   const col = {up:'#7ef0b5', down:'#ff8a9a', zero:'#ffeec2'};
@@ -8967,8 +8976,9 @@ function ledgerPerDelSparkHtml(sp){
   // 📈 v133 — 선택 도트 정확 값 미니 캡션(스파크라인 바로 아래 형제 · sp.sel 일 때만 · 텍스트만 담은 리프 div → ledgerNodeKey mark 로 같은 노드 유지)
   const cap = sp.sel ? '<div data-lg-wk-spark-cap="1" aria-hidden="true" style="pointer-events:none; width:100%; box-sizing:border-box; padding:1px 8px 2px; font-size:11px; line-height:14px; color:#fff3c4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (sp.selCap || '') + '</div>' : '';
   // 📈 v134 — 터치에서도 보이는 추세 1줄 요약(스파크라인 바로 아래 형제 · 항상 · 글자색 = 추세 톤 · 선택 캡션과 나란히 공존)
-  const tr = '<div data-lg-wk-spark-trend="1" aria-hidden="true" style="pointer-events:none; width:100%; box-sizing:border-box; padding:1px 8px 2px; font-size:11px; line-height:14px; color:' + (sp.trendColor || '#ffeec2') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (sp.trendVis || '') + '</div>';
-  return '<div data-lg-wk-spark="1" aria-hidden="true" style="pointer-events:none; height:28px; width:100%;" title="' + sp.title + '"><svg viewBox="0 0 314 28" width="100%" height="28" preserveAspectRatio="none" style="display:block; width:100%; height:28px;" focusable="false">' + g + '</svg></div>' + tr + cap;
+  const tr = '<div id="lgWkSparkTrend" data-lg-wk-spark-trend="1" aria-hidden="true" style="pointer-events:none; width:100%; box-sizing:border-box; padding:1px 8px 2px; font-size:11px; line-height:14px; color:' + (sp.trendColor || '#ffeec2') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (sp.trendVis || '') + '</div>';
+  // 📈 v135 — role="img" + aria-label + aria-describedby(#lgWkSparkTrend) · 스파크 div 의 숨김 해제(낭독 대상) · pointer-events none · title 은 툴팁 전용(description 은 aria-describedby 가 우선)
+  return '<div data-lg-wk-spark="1" role="img" aria-label="' + (sp.ariaLabel || '') + '" aria-describedby="lgWkSparkTrend" style="pointer-events:none; height:28px; width:100%;" title="' + sp.title + '"><svg viewBox="0 0 314 28" width="100%" height="28" preserveAspectRatio="none" style="display:block; width:100%; height:28px;" focusable="false">' + g + '</svg></div>' + tr + cap;
 }
 /* 📅 v109 — 최근 7일 막대 title/aria-label 단일 헬퍼: 'Day N 순수익' + 실제 기록된 비용 항목(>0 인 항목만 · 0원 생략 · 구세이브 필드 없음 → 안전 폴백 · 하드코딩 0)
    ♿ v119 — isToday(기본 false) 인자 추가: 오늘 막대 1개에만 앞에 '오늘 · ' 접두(인자 없이 호출하면 v118 출력과 byte-identical) */
