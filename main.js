@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v141';
+const APP_VER = 'v142';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1633,12 +1633,12 @@ function openMenuSheet(){
 function updateSoundState(){
   const on = !!G.sound;
   const ico = $('sndIco'); if(ico) ico.textContent = on ? '🔊' : '🔇';
-  const bs = $('bSound'); if(bs) bs.classList.toggle('on', !on);
+  const bs = $('bSound'); if(bs){ bs.classList.toggle('on', !on); bs.setAttribute('aria-pressed', on ? 'true' : 'false'); }   // ♿ v142 — 사운드 토글 상태 aria-pressed 동기화(시각 .on 규칙 무수정)
   const st = $('sndState'); if(st) st.textContent = on ? '켜짐 · 탭해서 끄기' : '꺼짐 · 탭해서 켜기';
 }
 function updateMenuSheetState(){ updateSoundState(); updateWeeklyRankBadge(); }   // v84 — 메뉴 열 때마다 지난주 미수령 보상 배지 갱신
 function updateMoveSheetState(){
-  for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb) nb.classList.toggle('on', G.navTarget === id); }
+  for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb){ const on = G.navTarget === id; nb.classList.toggle('on', on); const pv = on ? 'true' : 'false'; if(nb.getAttribute('aria-pressed') !== pv) nb.setAttribute('aria-pressed', pv); } }   // ♿ v142 — 길 안내 토글 상태 aria-pressed 동기화(시각 .on 무수정)
 }
 
 /* ============ HUD ============ */
@@ -1797,7 +1797,7 @@ function updateHUD(){
   const qr = $('qRealty');
   if(qr){ const label = G.homes.length ? '내 집' : '집'; const k = label + G.homes.length;
     if(qr.dataset.k !== k){ qr.dataset.k = k; qr.innerHTML = '<i>🏠</i>' + label; qr.setAttribute('aria-label', G.homes.length ? '내 집 열기' : '한빛부동산 매물 열기'); } }
-  for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb) nb.classList.toggle('on', G.navTarget === id); }
+  for(const id in NAV_BTN){ const nb = $(NAV_BTN[id]); if(nb){ const on = G.navTarget === id; nb.classList.toggle('on', on); const pv = on ? 'true' : 'false'; if(nb.getAttribute('aria-pressed') !== pv) nb.setAttribute('aria-pressed', pv); } }   // ♿ v142 — 길 안내 토글 상태 aria-pressed 동기화(시각 .on 무수정)
   // 시승 배너 카운트다운 갱신 (+ 종료 직전/종료 시 📺 광고 +20초 연장 버튼)
   if(G.trial){
     const tb = $('trialTime'); if(tb && !G.trial.ended) tb.textContent = Math.max(0, Math.ceil(G.trial.t)) + '초';
@@ -12445,6 +12445,7 @@ function setHandleBtn(on){
   if(b.dataset.k !== k){
     b.dataset.k = k;
     if(b.classList.contains('on') !== !!G.handleView) b.classList.toggle('on', !!G.handleView);
+    b.setAttribute('aria-pressed', G.handleView ? 'true' : 'false');   // ♿ v142 — 핸들 뷰 토글 상태 aria-pressed 동기화
     const sub = $('handleSub');
     if(sub) sub.textContent = G.handleView ? '1인칭 ON · 탭해서 끄기' : (usable ? '핸들 폰 네비 · 1인칭' : '스쿠터·바이크 주행 중');
   }
@@ -12492,7 +12493,7 @@ function toggleHealView(force){
   if(on) closeHudSheets();          // v29.1 — 힐링 뷰 진입 시 이동/메뉴 시트도 닫아 완전히 클린 화면
   if(on && G.call) dismissCall();   // v14.1 — 힐링 뷰 중에는 콜 카드가 클린 화면을 가리지 않도록
   if(on && G.sheetId === 'event') closeSheet();   // 🎭 v19 힐링 뷰 중에는 이벤트 카드도 숨긴다 (updateEvents도 정지)
-  const bh = $('bHeal'); if(bh) bh.classList.toggle('on', on);
+  const bh = $('bHeal'); if(bh){ bh.classList.toggle('on', on); bh.setAttribute('aria-pressed', on ? 'true' : 'false'); }   // ♿ v142 — 힐링 뷰 토글 상태 aria-pressed 동기화
   S.set('healView', on);
   SR.Audio.sfx('tap');
   if(G.started) toast(on ? '🧘 <b>힐링 뷰 ON</b> · 화면을 비우고 서울 밤거리를 감상해요' : '🧘 힐링 뷰 OFF · HUD 복귀', on ? 'gold' : null, 1900);
@@ -12871,7 +12872,7 @@ function boot(){
   if(W.setMood) W.setMood(G.settings.mood);
   if(SR.Audio && SR.Audio.setMood) SR.Audio.setMood(G.settings.mood);
   document.body.classList.toggle('heal', !!G.healView);
-  if($('bHeal')) $('bHeal').classList.toggle('on', !!G.healView);
+  if($('bHeal')){ $('bHeal').classList.toggle('on', !!G.healView); $('bHeal').setAttribute('aria-pressed', G.healView ? 'true' : 'false'); }   // ♿ v142 — 복원된 힐링 뷰 상태 aria-pressed 동기화
   if(W.setQuality) W.setQuality(G.settings.quality);
   try{ renderer.setPixelRatio(G.settings.quality === 'saver' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); }catch(e){}
   setupInput();

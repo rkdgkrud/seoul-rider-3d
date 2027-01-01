@@ -3099,3 +3099,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 #sheet .btn:focus-visible, #sheet .xbtn:focus-visible, #openMenu:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
 /* ♿ v141 — 설정 볼륨 슬라이더(input[type=range]) 키보드 :focus-visible 민트 링(어두운 시트의 UA 기본 1px 링 대체 · 트랙·썸 스타일 무수정) */
 .set-slider input[type=range]:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
+/* ♿ v142 — ☰ 메뉴 타일(.m-tile)·시트 닫기(#menuWrap/#moveWrap .xbtn)·🗺️ 이동 버튼(.move-go/.move-nav)·HUD 이동·힐링(#openMove·#bHeal) 키보드 :focus-visible 민트 링(어두운 시트·HUD 의 UA 기본 1px 링 대체 · v140/v141 규칙·기존 .lg-* 규칙 무수정) */
+#menuWrap .m-tile:focus-visible, #menuWrap .xbtn:focus-visible, #moveWrap .xbtn:focus-visible, #moveWrap .move-go:focus-visible, #moveWrap .move-nav:focus-visible, #openMove:focus-visible, #bHeal:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
