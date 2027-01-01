@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v149';
+const APP_VER = 'v150';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -11578,7 +11578,9 @@ function setupUI(){
     const pw = $('privacyWrap'); if(!pw || pw.classList.contains('hidden')) return;
     const ext = $('privacyExt'); const href = (ext && ext.getAttribute('href')) || '';
     scrollPrivacyFrame(href.indexOf('#delete') >= 0 ? 'delete' : 'top');
+    privacyFrameBind();   // ♿ v150 — 로드된 iframe 문서에 Tab 경계(첫 링크 ← #privacyClose · 마지막 링크 → #privacyExt)·Esc 닫기 리스너 부착
   });
+  document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && privacyOpen()){ privacyFocusTrap(e); e.stopImmediatePropagation(); } });   // ♿ v150 — 개인정보처리방침 모달 포커스 트랩(#sheet 위에 뜰 때 v140 시트 트랩보다 우선 — stopImmediatePropagation 으로 시트 트랩 차단 · iframe 안 경계는 privacyFrameBind 리스너가 처리)
   document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && baseSheetOpen()){ sheetFocusTrap(e); return; } });   // ♿ v140 — #sheet 공용 모달 포커스 트랩(전 시트 · Tab/Shift+Tab 이 시트 밖 배경 HUD 로 새지 않게)
   document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && !baseSheetOpen() && hudSheetRoot()){ hudSheetFocusTrap(e); return; } });   // ♿ v141 — ☰ 메뉴·🗺️ 이동 시트 Tab 트랩(#sheet 열림 시에는 위 v140 트랩이 우선 · 기존 Esc 우선순위 무변경)
   document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){
@@ -12419,8 +12421,65 @@ function scrollPrivacyFrame(anchor){
     } else if(w.scrollTo){ w.scrollTo({top:0, left:0, behavior:'instant'}); }
   }catch(e){}
 }
+/* ♿ v150 — 개인정보처리방침·데이터 삭제 모달(#privacyWrap role=dialog tabindex="-1") 포커스 관리(main.js 단일 소스)
+   · 열림: 다이얼로그(#privacyWrap)로 포커스 진입(첫 열림에서만 직전 컨트롤 기억 · preventScroll · 재열림 앵커 전환 시 기억 보존)
+   · Tab/Shift+Tab: #privacyExt → #privacyClose → #privacyFrame(iframe) 순환 · iframe 안은 로드된 문서 리스너(privacyFrameBind)가 경계 처리(마지막 링크 → #privacyExt · 첫 링크 Shift+Tab → #privacyClose · iframe 안 Esc → 닫기)
+   · Esc: 전역 핸들러 개인정보 분기(그대로) → closePrivacyModal · 닫힘: 직전 컨트롤(없으면 설정 시트 열려 있을 때 #sheetClose → #openMenu) 복원 · #sheet 위에 뜰 때 v140 시트 트랩보다 우선
+   · 새 노드 0 · 새 저장 키 0 · style.css 무수정 */
+let privacyReturnFocus = null;
+function privacyOpen(){ const w = $('privacyWrap'); return !!(w && !w.classList.contains('hidden')); }
+function privacyFocusables(){
+  const w = $('privacyWrap'); if(!w) return [];
+  const list = dialogFocusables(w);
+  const fr = $('privacyFrame'); if(fr && fr.getClientRects().length > 0) list.push(fr);   // DOM 순서상 마지막(privacyExt → privacyClose → iframe)
+  return list;
+}
+function privacyFocusIn(){
+  const w = $('privacyWrap'); if(!w) return false;
+  const a = document.activeElement;
+  privacyReturnFocus = (a && a !== document.body && a !== document.documentElement && typeof a.focus === 'function' && !w.contains(a)) ? a : null;
+  try { w.focus({preventScroll:true}); } catch(e){ try { w.focus(); } catch(e2){} }
+  return document.activeElement === w;
+}
+function privacyFocusTrap(e){
+  const w = $('privacyWrap'); if(!w) return;
+  const list = privacyFocusables(); if(!list.length) return;
+  const first = list[0], last = list[list.length - 1], a = document.activeElement;
+  if(!w.contains(a)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if(e.shiftKey && (a === first || a === w)){ e.preventDefault(); last.focus(); return; }
+  if(!e.shiftKey && a === last){ e.preventDefault(); first.focus(); return; }
+}
+function privacyFocusRestore(){
+  const r = privacyReturnFocus; privacyReturnFocus = null;
+  const vis = el => { if(!el || !document.contains(el)) return false; const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false; return el.getClientRects().length > 0; };
+  let target = vis(r) ? r : null;
+  if(!target && baseSheetOpen()){ const sc = $('sheetClose'); if(vis(sc)) target = sc; }
+  if(!target){ const om = $('openMenu'); if(vis(om)) target = om; }
+  if(target){ try { target.focus({preventScroll:true}); } catch(e){ try { target.focus(); } catch(e2){} } }
+}
+function privacyFrameBind(){
+  const fr = $('privacyFrame'); if(!fr) return;
+  let d = null; try { d = fr.contentDocument; } catch(e){ return; }
+  if(!d || d.__sr3dPrivKey) return;
+  d.__sr3dPrivKey = true;
+  d.addEventListener('keydown', e=>{
+    if(!privacyOpen()) return;
+    if(e.key === 'Escape'){ e.preventDefault(); closePrivacyModal(); return; }   // ♿ v150 — iframe 안 포커스에서 Esc 닫기(부모 문서로 keydown 이 전달되지 않아 별도 처리)
+    if(e.key !== 'Tab') return;
+    const list = Array.from(d.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]')).filter(el=>{
+      const ti = el.getAttribute('tabindex'); if(ti !== null && Number(ti) < 0) return false;
+      const cs = d.defaultView.getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false;
+      return el.getClientRects().length > 0;
+    });
+    const a = d.activeElement || d.body;
+    const pf = dialogFocusables($('privacyWrap'));
+    if(e.shiftKey && (!list.length || a === list[0] || a === d.body)){ e.preventDefault(); if(pf.length) pf[pf.length - 1].focus(); return; }
+    if(!e.shiftKey && (!list.length || a === list[list.length - 1])){ e.preventDefault(); if(pf.length) pf[0].focus(); return; }
+  });
+}
 function openPrivacyModal(anchor){
   const wrap = $('privacyWrap'); if(!wrap) return;
+  const wasOpen = !wrap.classList.contains('hidden');   // ♿ v150 — 첫 열림만 opener 기억(재열림 앵커 전환 시 보존)
   const frame = $('privacyFrame'), title = $('privacyTitle'), ext = $('privacyExt');
   const isDelete = anchor === 'delete';
   const url = 'privacy.html' + (isDelete ? '#delete' : '');
@@ -12431,11 +12490,14 @@ function openPrivacyModal(anchor){
     if(frame.getAttribute('src') !== url){ frame.setAttribute('src', url); }
     else { setTimeout(()=>scrollPrivacyFrame(isDelete ? 'delete' : 'top'), 30); }
   }
+  if(!wasOpen) privacyFocusIn();   // ♿ v150 — 열림 시 #privacyWrap 다이얼로그로 포커스 진입
 }
 function closePrivacyModal(){
   const wrap = $('privacyWrap'); if(!wrap) return;
+  const wasOpen = !wrap.classList.contains('hidden');
   wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
   const frame = $('privacyFrame'); if(frame && frame.getAttribute('src')) frame.setAttribute('src', 'about:blank');
+  if(wasOpen) privacyFocusRestore();   // ♿ v150 — 닫힘 시 직전 컨트롤 복원
 }
 
 /* ============ 📱 핸들 뷰 토글 · 구역 배지/배너 · 빠른 이동 · 거치대 폰 네비 ============ */
@@ -12977,6 +13039,7 @@ function boot(){
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     sheetFocusables:sheetFocusables, sheetFocusIn:sheetFocusIn, sheetFocusTrap:sheetFocusTrap, sheetFocusRestore:sheetFocusRestore, sheetReturnFocus:()=>sheetReturnFocus,   // ♿ v140 — #sheet 공용 포커스 진입/트랩/복원 헬퍼 QA 훅
     dialogFocusables:dialogFocusables, hudSheetRoot:hudSheetRoot, hudSheetFocusIn:hudSheetFocusIn, hudSheetFocusTrap:hudSheetFocusTrap, hudSheetFocusRestore:hudSheetFocusRestore,   // ♿ v141 — ☰ 메뉴·🗺️ 이동 시트 포커스 관리 헬퍼 QA 훅
+    privacyOpen:privacyOpen, privacyFocusables:privacyFocusables, privacyFocusIn:privacyFocusIn, privacyFocusTrap:privacyFocusTrap, privacyFocusRestore:privacyFocusRestore, privacyReturnFocus:()=>privacyReturnFocus,   // ♿ v150 — 개인정보처리방침 모달 포커스 관리 헬퍼 QA 훅
     ledgerFocusables:sheetFocusables, ledgerFocusIn:sheetFocusIn, ledgerFocusTrap:sheetFocusTrap, ledgerFocusRestore:sheetFocusRestore, ledgerReturnFocus:()=>sheetReturnFocus,   // ♿ v139 이름 호환 별칭
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     ledgerBarHpx:ledgerBarHpx,   // 📈 v119 — 막대·일평균 점선 공용 64px 스케일 함수 QA 훅
