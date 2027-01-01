@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v131';
+const APP_VER = 'v132';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8861,8 +8861,10 @@ function ledgerBarDotInfo(rec, avgNet, avgPx, showAvg){
 /* 📈 v131 — 주간 건당 실수령 7일 추이 미니 스파크라인 단일 소스(순수 헬퍼 · 새 회계 공식 0 · ledgerBarDotInfo().per 재사용)
    · arr(최근 7일 표시 대상) 각 날 deliveries > 0 일 때만 점: per = ledgerBarDotInfo(d, 0, 0, false).per · 0건 날은 결측(선 끊김)
    · 배달 기록 2일 이상 && arr 2개 이상일 때만 show · 0 포함 시 0원 점선(zeroY) · 점 색 up 민트/down 살몬/zero 골드 · flat(전부 같은 값)은 중앙 정렬
-   · 비유한 per·스팬 비유한·NaN/Infinity 방어(0..1 클램프 · 폴백 중앙) · 15자리 큰 수도 정규화 · 반환 {show, n, w, h, pts, segs, zero, zeroY, min, max, flat, title} */
-function ledgerPerDelSparkInfo(arr){
+   · 비유한 per·스팬 비유한·NaN/Infinity 방어(0..1 클램프 · 폴백 중앙) · 15자리 큰 수도 정규화 · 반환 {show, n, w, h, pts, segs, zero, zeroY, min, max, flat, title, trend, trendColor, trendArrow, sel, selIdx}
+   📈 v132 — 선택적 2번째 인자 selDay(선택 막대 날짜): 유효 도트(ok) 중 day === Number(selDay) 인 점 1개만 pts[i].sel = true(선택 강조 링 · 없음/결측/0건 날이면 강조 0 = v131 동일 · 1인자 호출 하위호환)
+   · 추세 톤: 유효 첫 점(on[0]) vs 마지막 점(on[on.length-1]) per 비교 — 상승 up 민트 #7ef0b5 / 하락 down 살몬 #ff8a9a / 보합·flat gold #ffeec2 · title 끝에 '↗ 상승' / '↘ 하락' / '→ 보합' 병기 */
+function ledgerPerDelSparkInfo(arr, selDay){
   const W = 314, H = 28, PX = 8, PY = 4, IN = H - PY * 2;
   const a = Array.isArray(arr) ? arr : [];
   const n = a.length;
@@ -8875,7 +8877,7 @@ function ledgerPerDelSparkInfo(arr){
   }
   const on = pts.filter(p => p.ok);
   const show = (on.length >= 2 && n >= 2);
-  if(!show) return {show:false, n:n, w:W, h:H, pts:pts, segs:[], zero:false, zeroY:H / 2, min:0, max:0, flat:false, title:''};
+  if(!show) return {show:false, n:n, w:W, h:H, pts:pts, segs:[], zero:false, zeroY:H / 2, min:0, max:0, flat:false, title:'', trend:'flat', trendColor:'#ffeec2', trendArrow:'', sel:false, selIdx:-1};
   let mn = on[0].per, mx = on[0].per;
   for(const p of on){ if(p.per < mn) mn = p.per; if(p.per > mx) mx = p.per; }
   const span = mx - mn, flat = (span === 0), spanOk = isFinite(span) && span > 0;
@@ -8890,19 +8892,32 @@ function ledgerPerDelSparkInfo(arr){
   const segs = []; let cur = null;
   for(let i = 0; i < n; i++){ const p = pts[i]; if(p.ok){ if(!cur){ cur = []; segs.push(cur); } cur.push(p); } else cur = null; }
   const zero = (mn <= 0 && mx >= 0), zeroY = zero ? yAt(0) : H / 2;
+  // 📈 v132 — 추세 톤(유효 첫 점 ↔ 마지막 점 per 비교 · 보합/flat 은 기존 골드)
+  const first = on[0], last = on[on.length - 1];
+  const trend = (last.per > first.per) ? 'up' : (last.per < first.per ? 'down' : 'flat');
+  const trendColor = (trend === 'up') ? '#7ef0b5' : (trend === 'down' ? '#ff8a9a' : '#ffeec2');
+  const trendArrow = (trend === 'up') ? '↗ 상승' : (trend === 'down' ? '↘ 하락' : '→ 보합');
+  // 📈 v132 — 선택 막대 연동: 유효 도트 중 그날(day === selDay) 1개만 선택 강조(없음·NaN·문자열 ''·결측/0건 날·arr 밖 날짜 → 강조 0)
+  let selIdx = -1;
+  const selOn = !(selDay === undefined || selDay === null || selDay === '' || typeof selDay === 'boolean');
+  const selN = selOn ? Number(selDay) : NaN;
+  if(selOn && isFinite(selN)){ for(let i = 0; i < n; i++){ const p = pts[i]; if(p.ok && p.day != null && Number(p.day) === selN){ selIdx = i; break; } } }
+  if(selIdx >= 0) pts[selIdx].sel = true;
   const sgn = v => (v > 0 ? '+' + U.won(v) : (v < 0 ? '−' + U.won(-v) : '₩0'));
-  const title = '최근 ' + n + '일 건당 실수령 추이 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn)));
-  return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title};
+  const title = '최근 ' + n + '일 건당 실수령 추이 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn))) + ' · ' + trendArrow;
+  return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title, trend:trend, trendColor:trendColor, trendArrow:trendArrow, sel:(selIdx >= 0), selIdx:selIdx};
 }
 /* 📈 v131 — 주간 건당 실수령 스파크라인 마크업 빌더(단일 소스 · div[data-lg-wk-spark] > svg · ariaHidden · pointer-events none 비대화형 리프 · CSS 0줄: 인라인 style + SVG 표현 속성)
-   · 0원 점선 #cfd6e6(범위에 0 포함 시) · 흑자 민트 #7ef0b5 / 적자 살몬 #ff8a9a / 0원 골드 #ffeec2 도트 · 추세선 #ffeec2 polyline(0건 날에서 끊김 · 1점 구간은 도트만) */
+   · 0원 점선 #cfd6e6(범위에 0 포함 시) · 흑자 민트 #7ef0b5 / 적자 살몬 #ff8a9a / 0원 골드 #ffeec2 도트 · 추세선 polyline(0건 날에서 끊김 · 1점 구간은 도트만)
+   📈 v132 — 추세선 stroke = sp.trendColor(상승 민트/하락 살몬/보합 gold) · stroke-opacity ".65" · 선택 도트(p.sel) 1개는 r 3.4 + 외곽 stroke #fff3c4 + data-lg-spark-sel="1"(다른 도트 r 2.2 그대로 · 노드 수 변화 0) */
 function ledgerPerDelSparkHtml(sp){
   if(!sp || !sp.show) return '';
   const col = {up:'#7ef0b5', down:'#ff8a9a', zero:'#ffeec2'};
+  const lineCol = sp.trendColor || '#ffeec2';
   let g = '';
   if(sp.zero) g += '<line x1="8" y1="' + sp.zeroY + '" x2="306" y2="' + sp.zeroY + '" stroke="#cfd6e6" stroke-opacity=".6" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></line>';
-  for(const seg of sp.segs) if(seg.length >= 2) g += '<polyline points="' + seg.map(p => p.x + ',' + p.y).join(' ') + '" fill="none" stroke="#ffeec2" stroke-opacity=".6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>';
-  for(const p of sp.pts) if(p.ok) g += '<circle cx="' + p.x + '" cy="' + p.y + '" r="2.2" fill="' + (col[p.dir] || '#cfd6e6') + '"></circle>';
+  for(const seg of sp.segs) if(seg.length >= 2) g += '<polyline points="' + seg.map(p => p.x + ',' + p.y).join(' ') + '" fill="none" stroke="' + lineCol + '" stroke-opacity=".65" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>';
+  for(const p of sp.pts) if(p.ok) g += (p.sel ? '<circle cx="' + p.x + '" cy="' + p.y + '" r="3.4" fill="' + (col[p.dir] || '#cfd6e6') + '" stroke="#fff3c4" stroke-width="1.2" vector-effect="non-scaling-stroke" data-lg-spark-sel="1"></circle>' : '<circle cx="' + p.x + '" cy="' + p.y + '" r="2.2" fill="' + (col[p.dir] || '#cfd6e6') + '"></circle>');
   return '<div data-lg-wk-spark="1" aria-hidden="true" style="pointer-events:none; height:28px; width:100%;" title="' + sp.title + '"><svg viewBox="0 0 314 28" width="100%" height="28" preserveAspectRatio="none" style="display:block; width:100%; height:28px;" focusable="false">' + g + '</svg></div>';
 }
 /* 📅 v109 — 최근 7일 막대 title/aria-label 단일 헬퍼: 'Day N 순수익' + 실제 기록된 비용 항목(>0 인 항목만 · 0원 생략 · 구세이브 필드 없음 → 안전 폴백 · 하드코딩 0)
@@ -9450,7 +9465,8 @@ function ledgerSheetHtml(){
   // 🛵 v126 — 주간 건당 평균 단일 소스 헬퍼(v125 가중 집계와 100% 동일 공식 · Σnet/Σdeliveries · 배달 2일 이상) → 선택 막대 비교 줄 + 주간 상세 행 공용
   const WPD = ledgerWeekPerDelInfo(arr);
   // 📈 v131 — 주간 건당 실수령 7일 추이 스파크라인(같은 arr · 표시 문턱은 배달 기록 2일 이상)
-  const SPK = ledgerPerDelSparkInfo(arr);
+  // 📈 v132 — 선택 막대 날짜(ledgerBarSelDay)를 넘겨 선택 강조 링 + 추세 톤 반영(선택 없으면 v131 과 시각 동일 · 노드/키/버튼 변화 0)
+  const SPK = ledgerPerDelSparkInfo(arr, ledgerBarSelDay);
   const showWdAvg = WPD.show;
   const wdAvg = WPD.avg;
   // 📊 v127 — 주간 상세 '🛵 주간 건당 평균' 라벨에 표본(N일 · M건) 병기(터치에서도 title 없이 표본 보이게 · 헬퍼 반환·계산식 무변경)
