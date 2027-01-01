@@ -3109,3 +3109,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 #bExit:focus-visible, #filmSkip:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
 /* ♿ v146 — 실내 도크 카드(.dcard) 키보드 :focus-visible 민트 링(가로 스크롤 .dock-list 안에서 잘리지 않도록 inset -2px · v140~v145 규칙·기존 .lg-* 규칙 무수정) */
 .dcard:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+/* ♿ v147 — 시트 내 칩·탭 버튼(보관함·주식·예적금 탭·다이아 상점 인라인·수량 칩·일일 광고·모델하우스 칩/패키지) 키보드 :focus-visible 민트 링(어두운 시트의 UA 기본 1px 링 대체 · v140~v146 규칙·기존 .lg-* 규칙 무수정) */
+#sheet .inv-tab:focus-visible, #sheet .qty-chip:focus-visible, #sheet .sv-btn:focus-visible, #sheet .ad-daily-btn:focus-visible, #sheet .gem-inline:focus-visible, #sheet .mb-chip:focus-visible, #sheet .mb-pkg:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
