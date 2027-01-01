@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v140';
+const APP_VER = 'v141';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1538,9 +1538,10 @@ function closeSheet(){
    · Esc: 시트 닫기(전역 핸들러 baseSheetOpen 분기) · 닫힘: 직전 포커스(숨겨졌으면 #openMenu) 로 복원 · 전체 상환 내역 오버레이(jrHistWrap)가 위에 떠 있으면 양보
    · 대상은 base 시트 전체(#sheet) — 이동·메뉴 시트는 기존 그대로 · 새 저장 키 0 · 새 버튼 0 · 새 노드 0 · style.css +2줄(민트 링) */
 let sheetReturnFocus = null;
-function sheetFocusables(){
-  const sec = document.getElementById('sheet'); if(!sec) return [];
-  return Array.from(sec.querySelectorAll('button, [href], input, select, textarea, [tabindex], [role="button"]')).filter(el => {
+/* ♿ v141 — 다이얼로그 공용 포커스 후보 필터(#sheet · #menuWrap · #moveWrap 단일 소스 · v140 시트 필터 그대로) */
+function dialogFocusables(root){
+  if(!root) return [];
+  return Array.from(root.querySelectorAll('button, [href], input, select, textarea, [tabindex], [role="button"]')).filter(el => {
     if(el.disabled === true) return false;
     const ti = el.getAttribute('tabindex');
     if(ti !== null && Number(ti) < 0) return false;
@@ -1548,6 +1549,9 @@ function sheetFocusables(){
     const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false;
     return el.getClientRects().length > 0;
   });
+}
+function sheetFocusables(){
+  return dialogFocusables(document.getElementById('sheet'));
 }
 function sheetFocusIn(wasOpen){
   const sec = document.getElementById('sheet'); if(!sec) return false;
@@ -1581,8 +1585,32 @@ function sheetOpen(){ return baseSheetOpen() || moveSheetOpen() || menuSheetOpen
 /* ============ 🗺️ v29.1 엄지 친화 HUD — 큰 '이동' 시트 · '메뉴' 시트 ============ */
 function moveSheetOpen(){ const w = $('moveWrap'); return !!(w && !w.classList.contains('hidden')); }
 function menuSheetOpen(){ const w = $('menuWrap'); return !!(w && !w.classList.contains('hidden')); }
-function closeMoveSheet(){ const w = $('moveWrap'); if(w) w.classList.add('hidden'); }
-function closeMenuSheet(){ const w = $('menuWrap'); if(w) w.classList.add('hidden'); }
+/* ♿ v141 — ☰ 메뉴(#menuWrap)·🗺️ 이동(#moveWrap) HUD 시트 포커스 관리(#sheet 바깥 · #menuWrap/#moveWrap = role=dialog tabindex=-1)
+   · 열림: 다이얼로그(#menuWrap/#moveWrap)로 포커스 진입(preventScroll) · Tab/Shift+Tab: 시트 안 컨트롤만 순환(끝→처음 · 처음→끝)
+   · 닫힘: 열려 있던 시트만 opener(#openMove/#openMenu) 복원 · 기존 자체 Esc·우선순위 무변경 · 새 노드 0 · 새 저장 키 0 */
+function hudSheetRoot(){ const m = $('menuWrap'); if(m && !m.classList.contains('hidden')) return m; const v = $('moveWrap'); if(v && !v.classList.contains('hidden')) return v; return null; }
+function hudSheetFocusIn(w){
+  if(!w) return false;
+  try { w.focus({preventScroll:true}); } catch(e){ try { w.focus(); } catch(e2){} }
+  return document.activeElement === w;
+}
+function hudSheetFocusTrap(e){
+  const w = hudSheetRoot(); if(!w) return;
+  const list = dialogFocusables(w); if(!list.length) return;
+  const first = list[0], last = list[list.length - 1], a = document.activeElement;
+  if(!w.contains(a)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if(e.shiftKey && (a === first || a === w)){ e.preventDefault(); last.focus(); return; }
+  if(!e.shiftKey && a === last){ e.preventDefault(); first.focus(); return; }
+}
+function hudSheetFocusRestore(id){
+  const el = $(id); if(!el) return false;
+  const cs = getComputedStyle(el);
+  if(cs.display === 'none' || cs.visibility === 'hidden' || el.getClientRects().length === 0) return false;
+  try { el.focus({preventScroll:true}); } catch(e){ try { el.focus(); } catch(e2){} }
+  return document.activeElement === el;
+}
+function closeMoveSheet(){ const w = $('moveWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was) hudSheetFocusRestore('openMove'); }
+function closeMenuSheet(){ const w = $('menuWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was) hudSheetFocusRestore('openMenu'); }
 function closeHudSheets(){ closeMoveSheet(); closeMenuSheet(); }
 function openMoveSheet(){
   if(!G.started || G.fading || baseSheetOpen()) return;
@@ -1591,6 +1619,7 @@ function openMoveSheet(){
   SR.Audio.unlock(); SR.Audio.sfx('tap');
   w.classList.remove('hidden');
   updateMoveSheetState();
+  hudSheetFocusIn(w);                             // ♿ v141 — 이동 시트 다이얼로그로 포커스 진입
 }
 function openMenuSheet(){
   if(!G.started || G.fading || baseSheetOpen()) return;
@@ -1599,6 +1628,7 @@ function openMenuSheet(){
   SR.Audio.unlock(); SR.Audio.sfx('tap');
   w.classList.remove('hidden');
   updateMenuSheetState();
+  hudSheetFocusIn(w);                             // ♿ v141 — 메뉴 시트 다이얼로그로 포커스 진입
 }
 function updateSoundState(){
   const on = !!G.sound;
@@ -10552,7 +10582,8 @@ function setupInput(){
   cv.addEventListener('pointercancel', endDrag);
 
   window.addEventListener('keydown', e=>{
-    input.keys[e.code] = true;
+    const rng = !!(e.target && e.target.matches && e.target.matches('input[type="range"]'));   // ♿ v141 — 설정 볼륨 슬라이더 포커스 중에는 Arrow/Space 기본 조작(값 변경·input 이벤트)을 가로채지 않는다
+    if(!rng) input.keys[e.code] = true;
     if(window.SR && SR.MG && SR.MG.isOpen && SR.MG.isOpen()){ if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code) >= 0) e.preventDefault(); return; }
     if(e.code === 'KeyF' && G.mode === 'drive') dismount();
     else if(e.code === 'KeyF' && G.mode === 'foot') mountIfNear();
@@ -10560,7 +10591,7 @@ function setupInput(){
       if(G.mode === 'foot' && G.nearPortal) enterPortal(G.nearPortal);
       else if(G.mode === 'interior' && G.promptSpot) doSpotAction(G.promptSpot);
     }
-    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
+    if(!rng && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', e=>{ input.keys[e.code] = false; });
 }
@@ -11547,6 +11578,7 @@ function setupUI(){
     scrollPrivacyFrame(href.indexOf('#delete') >= 0 ? 'delete' : 'top');
   });
   document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && baseSheetOpen()){ sheetFocusTrap(e); return; } });   // ♿ v140 — #sheet 공용 모달 포커스 트랩(전 시트 · Tab/Shift+Tab 이 시트 밖 배경 HUD 로 새지 않게)
+  document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && !baseSheetOpen() && hudSheetRoot()){ hudSheetFocusTrap(e); return; } });   // ♿ v141 — ☰ 메뉴·🗺️ 이동 시트 Tab 트랩(#sheet 열림 시에는 위 v140 트랩이 우선 · 기존 Esc 우선순위 무변경)
   document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){
     const jhw = $('jrHistWrap'); if(jhw && !jhw.classList.contains('hidden')){ closeJrHistSheet(); return; }   // ⏳ v71 전체 상환 내역 시트 Esc 닫기
     if(moveSheetOpen()){ closeMoveSheet(); return; }
@@ -11849,6 +11881,7 @@ function setupUI(){
     G.settings[k] = clamp(v, 0, 100);
     applyAudioSettings(); saveProfile();
     const lbl = $(k === 'bgmVol' ? 'vBgm' : 'vSfx'); if(lbl) lbl.textContent = Math.round(v) + '%';
+    r.setAttribute('aria-valuetext', Math.round(G.settings[k]) + '%');   // ♿ v141 — 슬라이더 조작 시 aria-valuetext 실시간 동기화(예 "70%")
   });
   // 페이지 숨김 시 저장 (v16 — 초기화 직후 리로드 때 pagehide 저장으로 지운 키가 되살아나지 않게 _resetting 가드)
   const onHide = ()=>{ if(G.started && !G._resetting) saveAll(); };
@@ -12287,10 +12320,10 @@ function openSettings(){
   // 🔈 소리
   h += '<div class="set-sec">🔊 소리 · 볼륨</div>';
   h += '<div class="set-row"><span class="sr-ic">🎵</span><span class="sr-tx"><b>BGM 볼륨</b><i>야간 드라이브 · 오락실 음악</i></span><b class="sr-val" id="vBgm">' + Math.round(st.bgmVol) + '%</b></div>'
-    + '<div class="set-slider"><input type="range" min="0" max="100" step="5" value="' + Math.round(st.bgmVol) + '" data-range="bgmVol" aria-label="BGM 볼륨"></div>'
+    + '<div class="set-slider"><input type="range" min="0" max="100" step="5" value="' + Math.round(st.bgmVol) + '" data-range="bgmVol" aria-label="BGM 볼륨" aria-valuetext="' + Math.round(st.bgmVol) + '%"></div>'
     + '<div class="set-row"><button class="btn sm ' + (Au.bgmOn !== false ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="bgm">' + (Au.bgmOn !== false ? '🎵 BGM 켜짐' : '🔇 BGM 꺼짐') + '</button><span class="sr-hint">탭해서 BGM 켜기/끄기</span></div>';
   h += '<div class="set-row"><span class="sr-ic">🔈</span><span class="sr-tx"><b>효과음 · 엔진음 볼륨</b><i>배달 알림 · 엔진 · 오락실 효과음</i></span><b class="sr-val" id="vSfx">' + Math.round(st.sfxVol) + '%</b></div>'
-    + '<div class="set-slider"><input type="range" min="0" max="100" step="5" value="' + Math.round(st.sfxVol) + '" data-range="sfxVol" aria-label="효과음 볼륨"></div>'
+    + '<div class="set-slider"><input type="range" min="0" max="100" step="5" value="' + Math.round(st.sfxVol) + '" data-range="sfxVol" aria-label="효과음 볼륨" aria-valuetext="' + Math.round(st.sfxVol) + '%"></div>'
     + '<div class="set-row"><button class="btn sm ' + (Au.sfxOn !== false ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="sfx">' + (Au.sfxOn !== false ? '🔊 SFX 켜짐' : '🔇 SFX 꺼짐') + '</button>'
     + '<button class="btn sm ' + (Au.ambOn !== false ? 'cyan' : 'ghost') + ' set-toggle" data-toggle="amb">' + (Au.ambOn !== false ? '🌃 앰비언스 켜짐' : '🌃 앰비언스 꺼짐') + '</button></div>';
   // 📳 진동
@@ -12919,6 +12952,7 @@ function boot(){
     refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
     sheetFocusables:sheetFocusables, sheetFocusIn:sheetFocusIn, sheetFocusTrap:sheetFocusTrap, sheetFocusRestore:sheetFocusRestore, sheetReturnFocus:()=>sheetReturnFocus,   // ♿ v140 — #sheet 공용 포커스 진입/트랩/복원 헬퍼 QA 훅
+    dialogFocusables:dialogFocusables, hudSheetRoot:hudSheetRoot, hudSheetFocusIn:hudSheetFocusIn, hudSheetFocusTrap:hudSheetFocusTrap, hudSheetFocusRestore:hudSheetFocusRestore,   // ♿ v141 — ☰ 메뉴·🗺️ 이동 시트 포커스 관리 헬퍼 QA 훅
     ledgerFocusables:sheetFocusables, ledgerFocusIn:sheetFocusIn, ledgerFocusTrap:sheetFocusTrap, ledgerFocusRestore:sheetFocusRestore, ledgerReturnFocus:()=>sheetReturnFocus,   // ♿ v139 이름 호환 별칭
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     ledgerBarHpx:ledgerBarHpx,   // 📈 v119 — 막대·일평균 점선 공용 64px 스케일 함수 QA 훅
