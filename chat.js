@@ -89,15 +89,66 @@ function randNick(){ return '명동라이더' + (10 + Math.floor(Math.random() *
 /* ---------- 📜 채팅 이용 규칙 동의 (첫 전송 전 1회 모달 · Google Play UGC 정책) ---------- */
 const TERMS_KEY = 'sr3d.chatTermsAccepted';
 let pendingSend = null;
+/* ♿ v149 — 채팅 다이얼로그(#chatPanel) · 이용 규칙 모달(#chatTerms) 포커스 관리(진입 · Tab 트랩 · Esc · 복원)
+   · main.js dialogFocusables 와 같은 필터(보이는 활성 컨트롤만) — chat.js 는 자체 IIFE 라 자체 헬퍼로 둔다 · 새 저장 키 0 · 새 노드 0 · 새 버튼 0
+   · 열림: 다이얼로그로 포커스 진입(#chatPanel/#chatTerms tabindex="-1") · Tab/Shift+Tab: 활성 루트(#chatTerms 가 위에 떠 있으면 그 안에서만) 안에서만 순환
+   · Esc: 포커스가 패널 안이면 stopKey(약관 모달만 닫기 → 닉네임 편집 → 채팅 닫기) · 바깥이면 문서 핸들러가 채팅 닫기(다른 상위 모달이 있으면 양보)
+   · 닫힘: 연 자리(없으면 #chatFab) 복원 · 약관 모달은 직전 컨트롤(없으면 #chatInput → #chatTermsOpen) 복원 */
+let chatReturnFocus = null, termsReturnFocus = null;
+function chatVisible(el){ if(!el || !document.contains(el)) return false; const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false; return el.getClientRects().length > 0; }
+function chatFocus(el){ if(!el) return false; try{ el.focus({preventScroll:true}); }catch(e){ try{ el.focus(); }catch(e2){ return false; } } return document.activeElement === el; }
+function chatDialogFocusables(root){
+  if(!root) return [];
+  return Array.from(root.querySelectorAll('button, [href], input, select, textarea, [tabindex], [role="button"]')).filter(el => {
+    if(el.disabled === true) return false;
+    const ti = el.getAttribute('tabindex');
+    if(ti !== null && Number(ti) < 0) return false;
+    if(el.closest('[hidden]')) return false;
+    const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  });
+}
+function chatFocusRoot(){ const t = $('chatTerms'); return (t && !t.classList.contains('hidden')) ? t : $('chatPanel'); }
+function chatFocusTrap(e){
+  const root = chatFocusRoot(); if(!root) return;
+  const list = chatDialogFocusables(root); if(!list.length) return;
+  const first = list[0], last = list[list.length - 1], a = document.activeElement;
+  if(!root.contains(a)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if(e.shiftKey && (a === first || a === root)){ e.preventDefault(); last.focus(); return; }
+  if(!e.shiftKey && a === last){ e.preventDefault(); first.focus(); return; }
+}
+function chatReturnRestore(){
+  const r = chatReturnFocus; chatReturnFocus = null;
+  const fab = $('chatFab');
+  const target = (r && r !== document.body && r !== document.documentElement && chatVisible(r)) ? r : (chatVisible(fab) ? fab : null);
+  if(target) chatFocus(target);
+}
+function termsReturnRestore(){
+  let r = termsReturnFocus; termsReturnFocus = null;
+  const inp = $('chatInput'), open = $('chatTermsOpen');
+  if(r && (r === document.body || r === document.documentElement || !chatVisible(r))) r = null;
+  if(r && r.id === 'chatInput' && (r.readOnly || r.disabled)) r = null;   // ♿ v149 — 미동의 readOnly 입력으로 되돌아가면 focus 리스너가 모달을 다시 연다
+  let target = r;
+  if(!target && inp && !inp.readOnly && !inp.disabled && chatVisible(inp)) target = inp;
+  if(!target && chatVisible(open)) target = open;
+  if(target) chatFocus(target);
+}
 function readTermsAccepted(){ try{ const v = localStorage.getItem(TERMS_KEY); return v === '1' || v === 'true' || v === '"1"'; }catch(e){ return false; } }
 function acceptTerms(){ S.termsAccepted = true; try{ localStorage.setItem(TERMS_KEY, '1'); }catch(e){} applyTermsGate(); }
 function openTermsModal(pending){
   pendingSend = pending || null;
   const m = $('chatTerms'); if(!m) return;
+  const wasHidden = m.classList.contains('hidden');
+  if(wasHidden){ const a = document.activeElement; termsReturnFocus = (a && a !== document.body && a !== document.documentElement && !m.contains(a)) ? a : null; }   // ♿ v149 — 닫힘 복원 대상(첫 열림만)
   m.classList.remove('hidden'); m.setAttribute('aria-hidden', 'false');
   try{ const inp = $('chatInput'); if(inp && document.activeElement === inp) inp.blur(); }catch(e){}
+  chatFocus(m);   // ♿ v149 — 약관 모달로 포커스 진입
 }
-function closeTermsModal(){ const m = $('chatTerms'); if(!m) return; m.classList.add('hidden'); m.setAttribute('aria-hidden', 'true'); }
+function closeTermsModal(restore){
+  const m = $('chatTerms'); if(!m || m.classList.contains('hidden')) return;
+  m.classList.add('hidden'); m.setAttribute('aria-hidden', 'true');
+  if(restore) termsReturnRestore(); else termsReturnFocus = null;   // ♿ v149 — 사용자 닫기(동의·거부·Esc)만 복원 · closeChat 은 채팅 복원에 맡긴다
+}
 function applyTermsGate(){
   const ok = !!S.termsAccepted;
   const inp = $('chatInput'), btn = $('chatSend'), bar = $('chatTermsBar');
@@ -116,7 +167,7 @@ function applyTermsGate(){
 }
 function onTermsAgree(){
   const p = pendingSend; pendingSend = null;
-  acceptTerms(); closeTermsModal(); sfx('ok');
+  acceptTerms(); closeTermsModal(true); sfx('ok');   // ♿ v149 — 동의 후 #chatInput(또는 직전 컨트롤) 로 복원
   if(p && typeof p.raw === 'string' && p.raw.trim()){
     if(sendMessage(p.raw)){
       const inp = $('chatInput');
@@ -128,7 +179,7 @@ function onTermsAgree(){
 }
 function onTermsDecline(){
   pendingSend = null;
-  closeTermsModal();
+  closeTermsModal(true);   // ♿ v149 — 거부 후 약관 열기 버튼으로 복원
   flashHint('📜 채팅 이용 규칙에 동의하지 않으면 메시지를 보낼 수 없어요.', 2600);
 }
 function loadNick(){
@@ -511,6 +562,7 @@ function sfx(name){ try{ if(SR.Audio && SR.Audio.sfx) SR.Audio.sfx(name); }catch
 function openChat(){
   if(S.open) return;
   if(!gameReady()) return;
+  const opener = document.activeElement;   // ♿ v149 — 닫힘 복원 대상(키보드로 #chatFab 에서 열면 #chatFab)
   S.open = true; S.unread = 0; updateBadge();
   hideTicker();
   const w = $('chatWrap');
@@ -523,6 +575,8 @@ function openChat(){
   const list = $('chatList'); if(list) list.scrollTop = list.scrollHeight;
   if(LIVE && S.wsReady) fetchRecent();
   sfx('tap');
+  chatReturnFocus = (opener && opener !== document.body && opener !== document.documentElement && opener !== w && !w.contains(opener)) ? opener : null;   // ♿ v149 — 열기 직전 포커스 기억
+  chatFocus($('chatPanel'));   // ♿ v149 — 채팅 다이얼로그로 포커스 진입
 }
 function closeChat(){
   if(!S.open) return;
@@ -533,6 +587,7 @@ function closeChat(){
   const w = $('chatWrap');
   w.classList.add('hidden'); w.setAttribute('aria-hidden', 'true');
   sync();
+  chatReturnRestore();   // ♿ v149 — 닫힘 시 연 자리(없으면 #chatFab) 로 포커스 복원
   sfx('tap');
 }
 
@@ -744,8 +799,10 @@ function liveSend(msg){
 
 /* ---------- UI 이벤트 ---------- */
 function stopKey(e){
+  if(e.type === 'keydown' && e.code === 'Tab'){ chatFocusTrap(e); e.stopPropagation(); return; }   // ♿ v149 — 패널 안 Tab 트랩(경계에서 순환 · stopPropagation 이 문서 트랩을 막으므로 여기서 처리)
   e.stopPropagation();
   if(e.type === 'keydown' && e.code === 'Escape'){
+    const tm = $('chatTerms'); if(tm && !tm.classList.contains('hidden')){ closeTermsModal(true); return; }   // ♿ v149 — 약관 모달만 닫기(채팅 유지 · 복원)
     if(!$('chatNickForm').classList.contains('hidden')) closeNickEdit();
     else closeChat();
   }
@@ -756,6 +813,19 @@ function bindUI(){
   const bg = $('chatBg'); if(bg) bg.addEventListener('click', closeChat);
   const panel = $('chatPanel');
   if(panel){ panel.addEventListener('keydown', stopKey); panel.addEventListener('keyup', stopKey); }
+  // ♿ v149 — 채팅 열림 중 문서 키다운(capture · 패널 안 키는 stopKey 가 처리): Tab 트랩(약관 모달 우선 · 시트가 위에 있으면 양보) · 바깥 포커스 Esc 로 채팅 닫기(다른 상위 모달이 있으면 양보)
+  document.addEventListener('keydown', e=>{
+    if(!S.open) return;
+    const w = $('chatWrap'); if(!w || w.classList.contains('hidden')) return;
+    if(panel && e.target && panel.contains(e.target)) return;
+    if(e.key === 'Tab'){
+      for(const id of ['sheetWrap', 'menuWrap', 'moveWrap']){ const m = $(id); if(m && !m.classList.contains('hidden')) return; }
+      chatFocusTrap(e);
+    } else if(e.key === 'Escape'){
+      for(const id of ['jrHistWrap', 'menuWrap', 'moveWrap', 'privacyWrap', 'sheetWrap', 'mgWrap']){ const m = $(id); if(m && !m.classList.contains('hidden')) return; }
+      closeChat();
+    }
+  }, true);
 
   for(const tab of document.querySelectorAll('.chat-tab')){
     tab.addEventListener('click', ()=>{
