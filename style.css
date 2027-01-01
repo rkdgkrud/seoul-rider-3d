@@ -3116,3 +3116,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 /* ♿ v148 — 타이틀 🛵 출근하기(#bStart) · 채팅 비버튼 컨트롤(전체/구역 탭·닉네임·닉네임 입력·전송·약관 보기·약관 인라인 링크·신고/차단·차단 해제) 키보드 :focus-visible 민트 링(가로 스크롤 .chat-quick·.chat-list 안 .cq/.cm-more 는 잘림 방지 inset -2px · v140~v147 규칙·기존 .lg-* 규칙 무수정) */
 #bStart:focus-visible, #chatPanel .chat-tab:focus-visible, #chatPanel .chat-nick:focus-visible, #chatNickInput:focus-visible, #chatPanel .chat-send:focus-visible, #chatPanel .chat-terms-bar button:focus-visible, #chatPanel .cm-acts button:focus-visible, #chatPanel .chat-blocked button:focus-visible, #chatPanel .ct-body a:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
 #chatPanel .cq:focus-visible, #chatPanel .cm-more:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+/* ♿ v151 — 오락실 오버레이(#mgWrap z-index 66) 위로 안전 안내 토스트(#toasts)가 보이도록 body.mg-open 일 때만 z-index 68(기존 body.* #toasts 승격 패턴 · v140~v150 규칙 무수정) */
+body.mg-open #toasts{z-index:68;}

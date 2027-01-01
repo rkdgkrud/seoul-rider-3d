@@ -1712,6 +1712,24 @@ function mgFocusRestore(){
   if(!target){ const be = $('bExit'); if(vis(be)) target = be; }
   if(target){ try { target.focus({preventScroll:true}); } catch(e){ try { target.focus(); } catch(e2){} } }
 }
+/* ♿ v151 — 오락실 진행 중(play) 이탈 안전 안내(사전 프로브 실측: Esc 무반응 · 토스트 z-index 62 < #mgWrap 66 로 가려짐 · ✕ 1탭 즉시 참가비 몰수)
+   · body.mg-open(#mgWrap 열림) 동안 #toasts z-index 68(style.css +2줄: 주석·규칙 각 1) → play 중 Esc 안내 토스트가 패널 위로 보인다(Esc 무시 정책 유지 · 환불 없음 고지)
+   · play 중 ✕/배경 오탭 1탭 = 즉시 종료 대신 경고 토스트 + 2.5초 내 2탭에만 종료(참가비 환불 없음 · ready·end 는 기존 1탭 · programmatic close 즉시 · 새 노드/버튼/저장 키 0) */
+let mgQuitArmAt = 0;
+function mgPlayEscNotice(){
+  API().toast('⏸️ 게임 진행 중에는 Esc로 나갈 수 없어요 — 나가려면 ✕ 나가기 (참가비 환불 없음)', null, 2000);
+}
+function mgArmOrClose(){
+  if(cur && cur.phase === 'play'){
+    const now = performance.now();
+    if(now - mgQuitArmAt > 2500){
+      mgQuitArmAt = now;
+      API().toast('⚠️ 한 번 더 누르면 게임을 포기해요 · 참가비 ' + won(cur.cost) + ' 환불 없음', 'warn', 2400);
+      return;
+    }
+  }
+  close();
+}
 function open(id){
   const f = FACTORY[id]; if(!f || !SR.GameAPI) return;
   const wasOpen = mgWrapVisible();
@@ -1725,6 +1743,7 @@ function open(id){
   syncCash();
   clearRetryLock();
   $('mgWrap').classList.remove('hidden'); $('mgWrap').setAttribute('aria-hidden', 'false');
+  document.body.classList.add('mg-open'); mgQuitArmAt = 0;   // ♿ v151 — 오락실 열림 동안 #toasts z-index 68(패널 위 안내 토스트)
   buildReadyControls();
   if(!wasOpen) mgFocusIn();   // ♿ v150 — 첫 열림에서 opener 기억 후 #mgPanel 진입(재열림 시 기억 보존)
   if(SR.GameAPI && SR.GameAPI.sfx) SR.GameAPI.sfx('arcade');
@@ -1737,6 +1756,7 @@ function close(){
   if(cur && cur.phase === 'play'){ /* 진행 중 닫기 = 포기(환불 없음) */ }
   cur = null;
   const w = $('mgWrap'); if(w){ w.classList.add('hidden'); w.setAttribute('aria-hidden', 'true'); }
+  document.body.classList.remove('mg-open'); mgQuitArmAt = 0;   // ♿ v151 — 오락실 닫힘 시 토스트 z-index 원복 · 2탭 가드 초기화
   if(SR.GameAPI) SR.GameAPI.save();
   if(wasOpen) mgFocusRestore();   // ♿ v150 — 닫힘 시 직전 컨트롤(없으면 같은 게임 .dcard → #bExit) 복원
   if(window.SR && SR.GameAPI) SR.GameAPI.toast('🎮 오락실 게임을 나왔어요', null, 1500);
@@ -1750,14 +1770,14 @@ if(cv){
   cv.addEventListener('pointerup', e=>{ if(!cur || cur.phase !== 'play' || !cur.onPointer) return; const p = toXY(e); cur.onPointer(p.x, p.y, 'up'); });
   cv.addEventListener('pointercancel', e=>{ if(!cur || cur.phase !== 'play' || !cur.onPointer) return; const p = toXY(e); cur.onPointer(p.x, p.y, 'up'); });
 }
-const closeBtn = $('mgClose'); if(closeBtn) closeBtn.addEventListener('click', close);
-const bgBtn = $('mgBg'); if(bgBtn) bgBtn.addEventListener('click', close);
+const closeBtn = $('mgClose'); if(closeBtn) closeBtn.addEventListener('click', mgArmOrClose);   // ♿ v151 — play 중 1탭은 2탭 가드(오탭 참가비 몰수 방지)
+const bgBtn = $('mgBg'); if(bgBtn) bgBtn.addEventListener('click', mgArmOrClose);
 /* ♿ v150 — 문서 keydown(capture): 오락실 열림 중 Tab 트랩(패널 안 순환 · 바깥 포커스 회수) · Esc 정책(ready·end 닫기 / 진행 중 play 무시) */
 document.addEventListener('keydown', e=>{
   if(!mgWrapVisible()) return;
   if(e.key === 'Tab'){ mgFocusTrap(e); return; }
   if(e.key === 'Escape'){
-    if(cur && cur.phase === 'play'){ e.preventDefault(); return; }   // 진행 중 Esc = 무시(참가비 포기·환불 없음 우발 방지)
+    if(cur && cur.phase === 'play'){ e.preventDefault(); mgPlayEscNotice(); return; }   // ♿ v151 — 진행 중 Esc = 무시 유지 + 패널 위 안전 안내 토스트(환불 없음 고지)
     e.preventDefault(); close(); return;
   }
 }, true);
