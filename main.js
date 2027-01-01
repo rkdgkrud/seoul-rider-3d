@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v145';
+const APP_VER = 'v146';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -12494,8 +12494,9 @@ function syncHealMoodChip(on){
   else { mc.removeAttribute('tabindex'); mc.removeAttribute('aria-hidden'); }
 }
 /* ♿ v145 — 힐링 뷰 중 v14 body.heal 규칙으로 opacity 0(페이드아웃)이 되는 .hud-top/.hud-right·채팅 FAB 6개(#bGems·#radarBtn·#openMove·#openMenu·#bHeal·#chatFab)를 Tab 순서·보조기술 트리에서 제외하고 해제 시 원복(포커스가 그 안에 있으면 #healExit 로 먼저 옮김 · 새 노드·저장 키 0) */
+/* ♿ v146 — 힐링 뷰 중 .hud-right opacity 0 에 함께 묻히는 동시접속 배지(#mpBadge · 멀티 표시 시)도 같은 규칙으로 Tab 순서·보조기술 트리에서 제외(ids 7개 · 새 함수·새 노드·새 리스너·저장 키 0) */
 function syncHealHiddenHud(on){
-  const ids = ['bGems', 'radarBtn', 'openMove', 'openMenu', 'bHeal', 'chatFab'];
+  const ids = ['bGems', 'radarBtn', 'openMove', 'openMenu', 'bHeal', 'chatFab', 'mpBadge'];
   if(on){ const a = document.activeElement; if(a && ids.indexOf(a.id) >= 0){ const hx = $('healExit'); if(hx) hx.focus({preventScroll:true}); } }
   for(const id of ids){
     const e = $(id); if(!e) continue;
