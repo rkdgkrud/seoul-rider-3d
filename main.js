@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v137';
+const APP_VER = 'v138';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8862,6 +8862,7 @@ function ledgerWeekPerDelInfo(arr){
    · 이번 주(cur = ledgerWeekPerDelInfo(arr)) 와 직전 주 모두 배달 2일 이상(show)일 때만 show — 최근 7일 이하 기록이면 false = 기존 화면 그대로(행·문구 100% 불변)
    · diff = cur.avg − prev.avg · dir up/down/same · pct 는 v122 와 같은 4중 방어(prev.avg ≠ 0 · |prev.avg| ≥ 100 · 0.1 ≤ pct ≤ 999.9 · 소수 1자리)
    · txt = '전주 +₩Y 대비 ▲ +₩X (+N%)' → '전주 대비 ▲ +₩X (+N%)' → '전주 대비 ▲ +₩X' → '▲ +₩X' (ledgerCapW ≤ 300 첫 통과 · 같으면 '전주와 동일 · ₩0')
+   📈 v138 — 직전 주 표본(N일 · M건) 병기: '전주(6일 · 15건) ₩14,533 대비 ▼ −₩1,380 (−9.5%)' → '전주(6일) ₩14,533 대비 …' → 표본 없음(v137 4단 그대로) 순 6단 축약(ledgerCapW ≤ 300 · 긴 값에서는 표본부터 축약 · 같으면 '전주(6일 · 15건)와 동일 · ₩0' → '전주와 동일 · ₩0') · 표본은 이미 반환하는 prev.days·prev.del(ledgerCntFmt) 재사용 — 새 키 0
    · 반환 {show, avg, days, del, diff, dir, pct, pctText, txt, color, title} */
 function ledgerPrevWeekPerDelInfo(hist, cur){
   const off = {show:false, avg:0, days:0, del:0, diff:0, dir:'same', pct:null, pctText:'', txt:'', color:'var(--muted)', title:''};
@@ -8881,13 +8882,14 @@ function ledgerPrevWeekPerDelInfo(hist, cur){
   }
   const head = (dRaw > 0) ? '▲ ' : (dRaw < 0 ? '▼ ' : '');
   const tail = head + sg(dRaw) + (pctText ? ' ' + pctText : '');
+  // 📈 v138 — 직전 주 표본(N일 · M건) 병기(긴 값에서는 표본부터 축약: (N일 · M건) → (N일) → 표본 없음 = v137 4단 그대로 · 같음 문구도 표본 병기)
+  const smpD = ledgerCntFmt(prev.days) + '일', smpN = ledgerCntFmt(prev.del) + '건';
+  const cand = (dRaw === 0)
+    ? ['전주(' + smpD + ' · ' + smpN + ')와 동일 · ₩0', '전주(' + smpD + ')와 동일 · ₩0', '전주와 동일 · ₩0']
+    : ['전주(' + smpD + ' · ' + smpN + ') ' + wonS(pA) + ' 대비 ' + tail, '전주(' + smpD + ') ' + wonS(pA) + ' 대비 ' + tail, '전주 ' + wonS(pA) + ' 대비 ' + tail, '전주 대비 ' + tail, '전주 대비 ' + head + sg(dRaw), head + sg(dRaw)];
   let txt = '';
-  if(dRaw === 0) txt = '전주와 동일 · ₩0';
-  else {
-    const cand = ['전주 ' + wonS(pA) + ' 대비 ' + tail, '전주 대비 ' + tail, '전주 대비 ' + head + sg(dRaw), head + sg(dRaw)];
-    for(let i = 0; i < cand.length; i++){ if(ledgerCapW(cand[i]) <= 300){ txt = cand[i]; break; } }
-    if(!txt) txt = head + sg(dRaw);
-  }
+  for(let i = 0; i < cand.length; i++){ if(ledgerCapW(cand[i]) <= 300){ txt = cand[i]; break; } }
+  if(!txt) txt = (dRaw === 0) ? '전주와 동일 · ₩0' : (head + sg(dRaw));
   const color = (dir === 'up') ? '#7ef0b5' : (dir === 'down' ? '#ff8a9a' : 'var(--muted)');
   const title = '직전 주 ' + ledgerCntFmt(prev.days) + '일 · ' + ledgerCntFmt(prev.del) + '건 가중 평균 ' + wonS(pA) + ' 대비 ' + (dRaw === 0 ? '변동 없음' : (sg(dRaw) + (pctText ? ' ' + pctText : '')));
   return {show:true, avg:pA, days:prev.days, del:prev.del, diff:dRaw, dir:dir, pct:pct, pctText:pctText, txt:txt, color:color, title:title};
@@ -8940,7 +8942,8 @@ function ledgerCapW(t){
    · trendVis = 화면용 컴팩트 추세 1줄 '최근 N일 추세 · ↗ 상승 +₩5,000 (+100%)'(터치에서도 추세 강도가 보이게 · 예산 초과 시 접두 → % → 화살표 순으로 축약) · 반환 키 추가(trendVis, pts[].del, pts[].net)
    📈 v135 — 선택 캡션에 이번 주 최고/최저 위치 배지: 유효 도트 값 기준(flat 이면 없음 · 동점도 같은 값이면 각각 표기) — per === max ' · ★ 최고' / per === min ' · ▼ 최저' · 배지를 붙인 단계부터 먼저 시도(완전+배지 → 건수만+배지 → 건당만+배지 → 배지 없이 건당만 · selExt '' 이면 v134 와 동일)
    · ariaLabel = 스크린리더용 차트 요약 '최근 N일 건당 실수령 추이 그래프 · 최고 ±₩X · 최저 ±₩Y'(role=img aria-label · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조) · 반환 키 추가(ariaLabel)
-   📈 v136 — 직전 유효 기록일 대비 증감: 선택 도트 앞쪽 가장 가까운 유효 도트(ok · 0건 날 건너뜀) per 와 비교 — prevDiff = pts[selIdx].per − prevOk.per · selPrev = ' · 직전 대비 ' + sgn(prevDiff)(첫 유효일이면 prevDiff null · selPrev '') · 캡션 5단 축약(완전+배지+직전 → 건수만+배지+직전 → 건당만+배지+직전 → 건당만+배지 → 건당만 · selPrev '' 이면 v135 와 동일) · 반환 키 추가(prevDiff, selPrev) */
+   📈 v136 — 직전 유효 기록일 대비 증감: 선택 도트 앞쪽 가장 가까운 유효 도트(ok · 0건 날 건너뜀) per 와 비교 — prevDiff = pts[selIdx].per − prevOk.per · selPrev = ' · 직전 대비 ' + sgn(prevDiff)(첫 유효일이면 prevDiff null · selPrev '') · 캡션 5단 축약(완전+배지+직전 → 건수만+배지+직전 → 건당만+배지+직전 → 건당만+배지 → 건당만 · selPrev '' 이면 v135 와 동일) · 반환 키 추가(prevDiff, selPrev)
+   ♿ v138 — 스파크 차트 ariaLabel(role=img 이름)에 동점 '공동' 반영: v137 tieMax 면 '공동 최고 ±₩X' · tieMin 이면 '공동 최저 ±₩Y' (flat '매일 ±₩X' · 단독 극값 · 단일일 불변 · title 은 v135 문구 그대로 · 새 키 0) */
 function ledgerPerDelSparkInfo(arr, selDay){
   const W = 314, H = 28, PX = 8, PY = 4, IN = H - PY * 2;
   const a = Array.isArray(arr) ? arr : [];
@@ -9027,7 +9030,8 @@ function ledgerPerDelSparkInfo(arr, selDay){
   }
   const title = '최근 ' + n + '일 건당 실수령 추이 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn))) + ' · ' + trendText;
   // 📈 v135 — 스크린리더용 차트 요약(role=img aria-label · 화살표 기호 없이 최고·최저만 · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조해 낭독)
-  const ariaLabel = '최근 ' + n + '일 건당 실수령 추이 그래프 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn)));
+  // ♿ v138 — 동점(tieMax/tieMin)이면 '공동 최고 ±₩X' / '공동 최저 ±₩Y' (flat·단독 극값·단일일 불변 = v135 문구 그대로)
+  const ariaLabel = '최근 ' + n + '일 건당 실수령 추이 그래프 · ' + (flat ? ('매일 ' + sgn(mx)) : ((tieMax ? '공동 최고 ' : '최고 ') + sgn(mx) + ' · ' + (tieMin ? '공동 최저 ' : '최저 ') + sgn(mn)));
   return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title, trend:trend, trendColor:trendColor, trendArrow:trendArrow, trendDiff:trendDiff, trendPct:trendPct, trendPctText:trendPctText, trendText:trendText, trendVis:trendVis, ariaLabel:ariaLabel, sel:(selIdx >= 0), selIdx:selIdx, selCap:selCap, prevDiff:prevDiff, selPrev:selPrev, mxN:mxN, mnN:mnN, tieMax:tieMax, tieMin:tieMin};
 }
 /* 📈 v131 — 주간 건당 실수령 스파크라인 마크업 빌더(단일 소스 · div[data-lg-wk-spark] > svg · ariaHidden · pointer-events none 비대화형 리프 · CSS 0줄: 인라인 style + SVG 표현 속성)
