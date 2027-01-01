@@ -3101,3 +3101,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .set-slider input[type=range]:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
 /* ♿ v142 — ☰ 메뉴 타일(.m-tile)·시트 닫기(#menuWrap/#moveWrap .xbtn)·🗺️ 이동 버튼(.move-go/.move-nav)·HUD 이동·힐링(#openMove·#bHeal) 키보드 :focus-visible 민트 링(어두운 시트·HUD 의 UA 기본 1px 링 대체 · v140/v141 규칙·기존 .lg-* 규칙 무수정) */
 #menuWrap .m-tile:focus-visible, #menuWrap .xbtn:focus-visible, #moveWrap .xbtn:focus-visible, #moveWrap .move-go:focus-visible, #moveWrap .move-nav:focus-visible, #openMove:focus-visible, #bHeal:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
+/* ♿ v143 — HUD 나머지 컨트롤(💎 다이아 상점·🧭 GPS 미니맵·🌙 무드 칩·👥 동시접속 배지·🛑 브레이크·🟢 가속·💬 채팅·🧘 힐링 종료) 키보드 :focus-visible 민트 링(HUD 의 UA 기본 1px 링 대체 · v140/v141/v142 규칙·기존 .lg-* 규칙 무수정) */
+#bGems:focus-visible, #radarBtn:focus-visible, #moodChip:focus-visible, #mpBadge:focus-visible, #bBrake:focus-visible, #bAccel:focus-visible, #chatFab:focus-visible, #healExit:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>서울 배달 라이더 3D</title>
 <link rel="preload" as="image" href="icon_512.png">
-<link rel="stylesheet" href="style.css?v=20270101y">
+<link rel="stylesheet" href="style.css?v=20270101z">
 </head>
 <body>
 <!-- v66 — 성형 이목구비 패치 색 보정 필터(남성 따뜻한 피부톤 코디 navy·varsity·beige 전용 · feColorMatrix 채널별 gain) -->
@@ -59,8 +59,8 @@
     <button id="mpBadge" class="mp-badge hidden" type="button" aria-label="동시접속 라이더 목록 열기"><span class="mp-dot"></span>동시접속 <b id="mpCount">2</b>명</button>
     <!-- v29.1 — 엄지 친화 핵심 3버튼 (이동 · 메뉴 · 힐링) : 나머지 버튼은 각 시트 안으로 -->
     <div id="hudActions" class="hud-actions" role="group" aria-label="주요 버튼">
-      <button id="openMove" class="hact hact-move" type="button" aria-label="이동 · 백화점·집·식당·전시장·오락실 바로가기와 길 안내"><span class="ha-ico" aria-hidden="true">🗺️</span><span class="ha-tx">이동</span></button>
-      <button id="openMenu" class="hact hact-menu" type="button" aria-label="메뉴 · 보관함·출석·주식·가계부·퀘스트·설정"><span class="ha-ico" aria-hidden="true">☰</span><span class="ha-tx">메뉴</span></button>
+      <button id="openMove" class="hact hact-move" type="button" aria-label="이동 · 백화점·집·식당·전시장·오락실 바로가기와 길 안내" aria-haspopup="dialog" aria-controls="moveWrap" aria-expanded="false"><span class="ha-ico" aria-hidden="true">🗺️</span><span class="ha-tx">이동</span></button>
+      <button id="openMenu" class="hact hact-menu" type="button" aria-label="메뉴 · 보관함·출석·주식·가계부·퀘스트·설정" aria-haspopup="dialog" aria-controls="menuWrap" aria-expanded="false"><span class="ha-ico" aria-hidden="true">☰</span><span class="ha-tx">메뉴</span></button>
       <button class="hbtn hact-heal" id="bHeal" type="button" aria-label="힐링 뷰 (클린 드라이브 모드)" aria-pressed="false"><span>🧘</span></button>
     </div>
   </div>
@@ -355,20 +355,20 @@
 <div id="loading">도시를 불러오는 중…</div>
 
 <script src="three.min.js"></script>
-<script src="GLTFLoader.js?v=20270101y"></script>
-<script src="util.js?v=20270101y"></script>
-<script src="audio.js?v=20270101y"></script>
-<script src="data.js?v=20270101y"></script>
-<script src="ads.js?v=20270101y"></script>
-<script src="native.js?v=20270101y"></script>
-<script src="actors.js?v=20270101y"></script>
-<script src="world.js?v=20270101y"></script>
-<script src="interiors.js?v=20270101y"></script>
-<script src="main.js?v=20270101y"></script>
-<script src="chat-config.js?v=20270101y"></script>
-<script src="chat.js?v=20270101y"></script>
-<script src="minigames.js?v=20270101y"></script>
-<script src="multiplayer.js?v=20270101y"></script>
-<script src="dating.js?v=20270101y"></script>
+<script src="GLTFLoader.js?v=20270101z"></script>
+<script src="util.js?v=20270101z"></script>
+<script src="audio.js?v=20270101z"></script>
+<script src="data.js?v=20270101z"></script>
+<script src="ads.js?v=20270101z"></script>
+<script src="native.js?v=20270101z"></script>
+<script src="actors.js?v=20270101z"></script>
+<script src="world.js?v=20270101z"></script>
+<script src="interiors.js?v=20270101z"></script>
+<script src="main.js?v=20270101z"></script>
+<script src="chat-config.js?v=20270101z"></script>
+<script src="chat.js?v=20270101z"></script>
+<script src="minigames.js?v=20270101z"></script>
+<script src="multiplayer.js?v=20270101z"></script>
+<script src="dating.js?v=20270101z"></script>
 </body>
 </html>

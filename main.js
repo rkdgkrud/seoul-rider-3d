@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v142';
+const APP_VER = 'v143';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1609,8 +1609,8 @@ function hudSheetFocusRestore(id){
   try { el.focus({preventScroll:true}); } catch(e){ try { el.focus(); } catch(e2){} }
   return document.activeElement === el;
 }
-function closeMoveSheet(){ const w = $('moveWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was) hudSheetFocusRestore('openMove'); }
-function closeMenuSheet(){ const w = $('menuWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was) hudSheetFocusRestore('openMenu'); }
+function closeMoveSheet(){ const w = $('moveWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was){ const ob = $('openMove'); if(ob) ob.setAttribute('aria-expanded', 'false'); hudSheetFocusRestore('openMove'); } }   // ♿ v143 — opener aria-expanded 동기화
+function closeMenuSheet(){ const w = $('menuWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was){ const ob = $('openMenu'); if(ob) ob.setAttribute('aria-expanded', 'false'); hudSheetFocusRestore('openMenu'); } }   // ♿ v143 — opener aria-expanded 동기화
 function closeHudSheets(){ closeMoveSheet(); closeMenuSheet(); }
 function openMoveSheet(){
   if(!G.started || G.fading || baseSheetOpen()) return;
@@ -1618,6 +1618,7 @@ function openMoveSheet(){
   const w = $('moveWrap'); if(!w) return;
   SR.Audio.unlock(); SR.Audio.sfx('tap');
   w.classList.remove('hidden');
+  const ob = $('openMove'); if(ob) ob.setAttribute('aria-expanded', 'true');   // ♿ v143 — opener aria-expanded 동기화
   updateMoveSheetState();
   hudSheetFocusIn(w);                             // ♿ v141 — 이동 시트 다이얼로그로 포커스 진입
 }
@@ -1627,6 +1628,7 @@ function openMenuSheet(){
   const w = $('menuWrap'); if(!w) return;
   SR.Audio.unlock(); SR.Audio.sfx('tap');
   w.classList.remove('hidden');
+  const ob = $('openMenu'); if(ob) ob.setAttribute('aria-expanded', 'true');   // ♿ v143 — opener aria-expanded 동기화
   updateMenuSheetState();
   hudSheetFocusIn(w);                             // ♿ v141 — 메뉴 시트 다이얼로그로 포커스 진입
 }
