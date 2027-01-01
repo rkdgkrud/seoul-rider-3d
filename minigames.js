@@ -1592,6 +1592,7 @@ function startPlay(free){
   $('mgResult').classList.add('hidden'); $('mgResult').innerHTML = '';
   clearControls();
   cur.buildControls($('mgControls'));
+  mgFocusPanel();   // ♿ v150 — 컨트롤 재생성(포커스 원 노드 제거) 뒤 #mgPanel 로 포커스 회수
   API().sfx('coin');
   lastT = performance.now() / 1000;
 }
@@ -1647,6 +1648,7 @@ function finishGame(){
   const closeB = document.createElement('button'); closeB.className = 'btn ghost'; closeB.textContent = '나가기';
   closeB.addEventListener('click', close);
   cbox.appendChild(closeB);
+  mgFocusPanel();   // ♿ v150 — 결과 화면 컨트롤 재생성 뒤 #mgPanel 로 포커스 회수
 }
 
 function loop(ms){
@@ -1665,10 +1667,56 @@ function loop(ms){
   if(cur.phase === 'play' && cur.isOver()) finishGame();
 }
 
+/* ♿ v150 — 오락실 미니게임 모달(#mgPanel role=dialog tabindex="-1") 포커스 관리(minigames.js 단일 소스)
+   · 열림: 다이얼로그(#mgPanel)로 포커스 진입(첫 열림만 opener 기억 — .dcard 등) · startPlay/finishGame 컨트롤 재생성 뒤에도 #mgPanel 로 회수
+   · Tab/Shift+Tab: 패널 안 보이는 활성 컨트롤만 순환(끝→처음 · 처음→끝) · 바깥 포커스는 패널로 회수(문서 keydown capture)
+   · Esc 정책: ready·결과(end) 화면 = 닫기 · 진행 중(play) = 무시(참가비 포기·환불 없음 우발 방지 — ✕/나가기 버튼으로만)
+   · 닫힘: 직전 컨트롤 복원(사라졌으면 같은 게임 .dcard → #bExit → 없음) · 새 노드 0 · 새 저장 키 0 · style.css 무수정 */
+let mgReturnFocus = null, mgLastId = null;
+function mgWrapVisible(){ const w = $('mgWrap'); return !!(w && !w.classList.contains('hidden')); }
+function mgFocusables(){
+  const p = $('mgPanel'); if(!p) return [];
+  return Array.from(p.querySelectorAll('button, [href], input, select, textarea, [tabindex], [role="button"]')).filter(el => {
+    if(el.disabled === true) return false;
+    const ti = el.getAttribute('tabindex');
+    if(ti !== null && Number(ti) < 0) return false;
+    if(el.closest('[hidden]')) return false;
+    const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  });
+}
+function mgFocusPanel(){
+  const p = $('mgPanel'); if(!p || !mgWrapVisible()) return false;
+  try { p.focus({preventScroll:true}); } catch(e){ try { p.focus(); } catch(e2){} }
+  return document.activeElement === p;
+}
+function mgFocusIn(){
+  const p = $('mgPanel'); if(!p) return false;
+  const a = document.activeElement;
+  mgReturnFocus = (a && a !== document.body && a !== document.documentElement && typeof a.focus === 'function' && !p.contains(a)) ? a : null;
+  return mgFocusPanel();
+}
+function mgFocusTrap(e){
+  const p = $('mgPanel'); if(!p) return;
+  const list = mgFocusables(); if(!list.length) return;
+  const first = list[0], last = list[list.length - 1], a = document.activeElement;
+  if(!p.contains(a)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if(e.shiftKey && (a === first || a === p)){ e.preventDefault(); last.focus(); return; }
+  if(!e.shiftKey && a === last){ e.preventDefault(); first.focus(); return; }
+}
+function mgFocusRestore(){
+  const r = mgReturnFocus; mgReturnFocus = null;
+  const vis = el => { if(!el || !document.contains(el)) return false; const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false; return el.getClientRects().length > 0; };
+  let target = vis(r) ? r : null;
+  if(!target && mgLastId){ try { const c = document.querySelector('#dockList .dcard.arc[data-id="' + mgLastId + '"]'); if(vis(c)) target = c; } catch(e){} }
+  if(!target){ const be = $('bExit'); if(vis(be)) target = be; }
+  if(target){ try { target.focus({preventScroll:true}); } catch(e){ try { target.focus(); } catch(e2){} } }
+}
 function open(id){
   const f = FACTORY[id]; if(!f || !SR.GameAPI) return;
+  const wasOpen = mgWrapVisible();
   stop();
-  cur = f();
+  cur = f(); mgLastId = id;
   cur.phase = 'ready'; cur.t = 0; cur.over = false;
   cur.reset();
   $('mgTitle').textContent = cur.icon + ' ' + cur.name;
@@ -1678,16 +1726,19 @@ function open(id){
   clearRetryLock();
   $('mgWrap').classList.remove('hidden'); $('mgWrap').setAttribute('aria-hidden', 'false');
   buildReadyControls();
+  if(!wasOpen) mgFocusIn();   // ♿ v150 — 첫 열림에서 opener 기억 후 #mgPanel 진입(재열림 시 기억 보존)
   if(SR.GameAPI && SR.GameAPI.sfx) SR.GameAPI.sfx('arcade');
   lastT = performance.now() / 1000;
   raf = requestAnimationFrame(loop);
 }
 function close(){
   stop(); clearRetryLock();
+  const wasOpen = mgWrapVisible();
   if(cur && cur.phase === 'play'){ /* 진행 중 닫기 = 포기(환불 없음) */ }
   cur = null;
   const w = $('mgWrap'); if(w){ w.classList.add('hidden'); w.setAttribute('aria-hidden', 'true'); }
   if(SR.GameAPI) SR.GameAPI.save();
+  if(wasOpen) mgFocusRestore();   // ♿ v150 — 닫힘 시 직전 컨트롤(없으면 같은 게임 .dcard → #bExit) 복원
   if(window.SR && SR.GameAPI) SR.GameAPI.toast('🎮 오락실 게임을 나왔어요', null, 1500);
 }
 
@@ -1701,6 +1752,15 @@ if(cv){
 }
 const closeBtn = $('mgClose'); if(closeBtn) closeBtn.addEventListener('click', close);
 const bgBtn = $('mgBg'); if(bgBtn) bgBtn.addEventListener('click', close);
+/* ♿ v150 — 문서 keydown(capture): 오락실 열림 중 Tab 트랩(패널 안 순환 · 바깥 포커스 회수) · Esc 정책(ready·end 닫기 / 진행 중 play 무시) */
+document.addEventListener('keydown', e=>{
+  if(!mgWrapVisible()) return;
+  if(e.key === 'Tab'){ mgFocusTrap(e); return; }
+  if(e.key === 'Escape'){
+    if(cur && cur.phase === 'play'){ e.preventDefault(); return; }   // 진행 중 Esc = 무시(참가비 포기·환불 없음 우발 방지)
+    e.preventDefault(); close(); return;
+  }
+}, true);
 
 SR.MG = {
   open: open, close: close,
@@ -1709,6 +1769,7 @@ SR.MG = {
   pause(on){ if(!cur) return; if(on && cur.phase === 'play') cur.phase = 'paused'; else if(!on && cur.phase === 'paused'){ cur.phase = 'play'; lastT = performance.now() / 1000; } },
   games: { claw:{cost:10000}, shoot:{cost:20000}, basket:{cost:15000}, ride:{cost:15000} },
   _startPlay: startPlay,
-  _finish: finishGame
+  _finish: finishGame,
+  focusables: mgFocusables, focusPanel: mgFocusPanel, focusTrap: mgFocusTrap, focusRestore: mgFocusRestore, returnFocus: ()=>mgReturnFocus,   // ♿ v150 — 포커스 관리 헬퍼 QA 훅
 };
 })();
