@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v143';
+const APP_VER = 'v144';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -12487,11 +12487,18 @@ function cycleMood(){
   const cur = ks.indexOf(G.settings.mood);
   setMood(ks[(cur + 1) % ks.length], true);
 }
+/* ♿ v144 — 힐링 뷰 중 v14 body.heal 규칙으로 opacity 0 이 돼 화면에 안 보이는 무드 칩(#moodChip)을 Tab 순서에서 제외하고 해제 시 원복(tabindex·숨김 상태 동기화 · 새 노드·저장 키 0) */
+function syncHealMoodChip(on){
+  const mc = $('moodChip'); if(!mc) return;
+  if(on){ mc.setAttribute('tabindex', '-1'); mc.setAttribute('aria-hidden', 'true'); }
+  else { mc.removeAttribute('tabindex'); mc.removeAttribute('aria-hidden'); }
+}
 function toggleHealView(force){
   const on = (force == null) ? !G.healView : !!force;
   if(G.healView === on) return;
   G.healView = on;
   document.body.classList.toggle('heal', on);
+  syncHealMoodChip(on);   // ♿ v144 — 힐링 뷰 진입/해제 시 무드 칩 Tab 순서·숨김 상태 동기화
   if(on) closeHudSheets();          // v29.1 — 힐링 뷰 진입 시 이동/메뉴 시트도 닫아 완전히 클린 화면
   if(on && G.call) dismissCall();   // v14.1 — 힐링 뷰 중에는 콜 카드가 클린 화면을 가리지 않도록
   if(on && G.sheetId === 'event') closeSheet();   // 🎭 v19 힐링 뷰 중에는 이벤트 카드도 숨긴다 (updateEvents도 정지)
@@ -12874,6 +12881,7 @@ function boot(){
   if(W.setMood) W.setMood(G.settings.mood);
   if(SR.Audio && SR.Audio.setMood) SR.Audio.setMood(G.settings.mood);
   document.body.classList.toggle('heal', !!G.healView);
+  syncHealMoodChip(!!G.healView);   // ♿ v144 — 저장된 힐링 뷰 복원 시에도 무드 칩 Tab 순서·숨김 상태 동기화
   if($('bHeal')){ $('bHeal').classList.toggle('on', !!G.healView); $('bHeal').setAttribute('aria-pressed', G.healView ? 'true' : 'false'); }   // ♿ v142 — 복원된 힐링 뷰 상태 aria-pressed 동기화
   if(W.setQuality) W.setQuality(G.settings.quality);
   try{ renderer.setPixelRatio(G.settings.quality === 'saver' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)); }catch(e){}
