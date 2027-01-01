@@ -3097,3 +3097,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 .lg-bar-col.active [data-lg-bar-dot], .lg-bar-col:focus-visible [data-lg-bar-dot]{transform:scale(1.4); z-index:4; outline:1px solid #fff3c4; outline-offset:-1px;}
 /* ♿ v140 — #sheet 일반 버튼(.btn)·닫기(.xbtn) 과 복원 대상 ☰ 메뉴(#openMenu) 키보드 :focus-visible 민트 링(어두운 시트 배경의 UA 기본 1px 링 대체 · 기존 막대·토글·점프 규칙 무수정) */
 #sheet .btn:focus-visible, #sheet .xbtn:focus-visible, #openMenu:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
+/* ♿ v141 — 설정 볼륨 슬라이더(input[type=range]) 키보드 :focus-visible 민트 링(어두운 시트의 UA 기본 1px 링 대체 · 트랙·썸 스타일 무수정) */
+.set-slider input[type=range]:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
