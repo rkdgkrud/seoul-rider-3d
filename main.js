@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v139';
+const APP_VER = 'v140';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1508,7 +1508,7 @@ function flash(){
   setTimeout(()=>f.classList.remove('on'), 380);
 }
 function openSheet(title, html, sheetId){
-  const wasOpen = baseSheetOpen();               // ♿ v139 — 가계부 재렌더(이미 열림)와 첫 열림을 구분해 포커스 복원 대상 보존
+  const wasOpen = baseSheetOpen();               // ♿ v140 — #sheet 재렌더(이미 열림)와 첫 열림을 구분해 포커스 복원 대상 보존(전 시트 공용)
   closeHudSheets();                              // v29.1 — 이동/메뉴 시트가 열려 있으면 자동으로 먼저 닫는다
   $('sheetTitle').textContent = title;
   $('sheetBody').innerHTML = html;
@@ -1516,10 +1516,10 @@ function openSheet(title, html, sheetId){
   G.sheetId = sheetId || null;
   $('sheetBody').scrollTop = 0;
   const s = SR.Audio; s.sfx('tap');
-  if(sheetId === 'ledger') ledgerFocusIn(wasOpen);   // ♿ v139 — 가계부 모달 열림 시 다이얼로그로 포커스 진입(새 노드/버튼 0)
+  sheetFocusIn(wasOpen);                         // ♿ v140 — #sheet 모달 열림 시 다이얼로그로 포커스 진입(가계부 한정 v139 → 전 시트 공용 · 새 노드/버튼 0)
 }
 function closeSheet(){
-  const wasLedger = (G.sheetId === 'ledger');   // ♿ v139 — 닫힘 시 포커스 복원 판정(G.sheetId 를 비우기 전에)
+  const wasOpen = baseSheetOpen();              // ♿ v140 — 열려 있던 시트만 닫힘 복원(전 시트 공용 · G.sheetId 를 비우기 전에)
   $('sheetWrap').classList.add('hidden');
   try { closeJrHistSheet(); } catch(e){}   // ⏳ v71 바텀시트가 닫히면 전체 상환 내역 시트도 함께 닫힘
   if(document.body.classList.contains('dt-gemshop')) document.body.classList.remove('dt-gemshop');   // v61 — 소개팅 위에 띄운 메인 다이아 상점 레이어 해제
@@ -1530,15 +1530,15 @@ function closeSheet(){
   G.resaleArm = null;                          // 🔁 v27 중고차 매각 2단계 확인 리셋
   // 시트를 닫으면 미구매 피팅 옷은 자동으로 원래 소유 옷으로 복원
   clearTryOn(true);
-  if(wasLedger) ledgerFocusRestore();            // ♿ v139 — 닫은 뒤 직전 포커스(없으면 ☰ 메뉴) 로 복원
+  if(wasOpen) sheetFocusRestore();               // ♿ v140 — 닫은 뒤 직전 포커스(없으면 ☰ 메뉴) 로 복원(전 시트 공용)
 }
-/* ♿ v139 — 가계부 모달 포커스 관리 단일 소스(#sheet role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1")
+/* ♿ v140 — #sheet 공용 모달 포커스 관리 단일 소스(v139 가계부 전용 → base 시트 전체로 확대 · #sheet role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1")
    · 열림: 다이얼로그(#sheet)로 포커스 진입(첫 열림에서만 직전 포커스 기억 · preventScroll) · 재렌더(이미 열림) 시엔 기억 보존
    · Tab/Shift+Tab: 시트 안의 보이는 활성 컨트롤(닫기 ✕ → 상단 버튼 → 막대 7 → ‹ › → 주간 토글 → 🏆/📉 점프 → 어제 토글) 안에서만 순환(끝→처음 · 처음→끝) · 시트 밖(배경 HUD)으로 새지 않음
-   · Esc: 가계부 닫기 · 닫힘: 직전 포커스(숨겨졌으면 #openMenu) 로 복원 · 전체 상환 내역 오버레이(jrHistWrap)가 위에 떠 있으면 양보
-   · 대상은 가계부(G.sheetId === 'ledger') 한정 — 다른 시트 동작 불변 · 새 저장 키 0 · 새 버튼 0 · 새 노드 0 · style.css 0줄 */
-let ledgerReturnFocus = null;
-function ledgerFocusables(){
+   · Esc: 시트 닫기(전역 핸들러 baseSheetOpen 분기) · 닫힘: 직전 포커스(숨겨졌으면 #openMenu) 로 복원 · 전체 상환 내역 오버레이(jrHistWrap)가 위에 떠 있으면 양보
+   · 대상은 base 시트 전체(#sheet) — 이동·메뉴 시트는 기존 그대로 · 새 저장 키 0 · 새 버튼 0 · 새 노드 0 · style.css +2줄(민트 링) */
+let sheetReturnFocus = null;
+function sheetFocusables(){
   const sec = document.getElementById('sheet'); if(!sec) return [];
   return Array.from(sec.querySelectorAll('button, [href], input, select, textarea, [tabindex], [role="button"]')).filter(el => {
     if(el.disabled === true) return false;
@@ -1549,26 +1549,26 @@ function ledgerFocusables(){
     return el.getClientRects().length > 0;
   });
 }
-function ledgerFocusIn(wasOpen){
+function sheetFocusIn(wasOpen){
   const sec = document.getElementById('sheet'); if(!sec) return false;
   if(!wasOpen){
     const a = document.activeElement;
-    ledgerReturnFocus = (a && a !== document.body && a !== document.documentElement && typeof a.focus === 'function' && !sec.contains(a)) ? a : null;
+    sheetReturnFocus = (a && a !== document.body && a !== document.documentElement && typeof a.focus === 'function' && !sec.contains(a)) ? a : null;
   }
   try { sec.focus({preventScroll:true}); } catch(e){ try { sec.focus(); } catch(e2){} }
   return document.activeElement === sec;
 }
-function ledgerFocusTrap(e){
+function sheetFocusTrap(e){
   const sec = document.getElementById('sheet'); if(!sec) return;
   const jhw = document.getElementById('jrHistWrap'); if(jhw && !jhw.classList.contains('hidden')) return;   // 위에 뜬 전체 상환 내역 오버레이에 양보
-  const list = ledgerFocusables(); if(!list.length) return;
+  const list = sheetFocusables(); if(!list.length) return;
   const first = list[0], last = list[list.length - 1], a = document.activeElement;
   if(!sec.contains(a)){ e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
   if(e.shiftKey && (a === first || a === sec)){ e.preventDefault(); last.focus(); return; }
   if(!e.shiftKey && a === last){ e.preventDefault(); first.focus(); return; }
 }
-function ledgerFocusRestore(){
-  const r = ledgerReturnFocus; ledgerReturnFocus = null;
+function sheetFocusRestore(){
+  const r = sheetReturnFocus; sheetReturnFocus = null;
   const vis = el => { if(!el || !document.contains(el)) return false; const cs = getComputedStyle(el); if(cs.display === 'none' || cs.visibility === 'hidden') return false; return el.getClientRects().length > 0; };
   const om = $('openMenu');
   const target = vis(r) ? r : (vis(om) ? om : null);
@@ -11546,14 +11546,14 @@ function setupUI(){
     const ext = $('privacyExt'); const href = (ext && ext.getAttribute('href')) || '';
     scrollPrivacyFrame(href.indexOf('#delete') >= 0 ? 'delete' : 'top');
   });
-  document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && baseSheetOpen() && G.sheetId === 'ledger'){ ledgerFocusTrap(e); return; } });   // ♿ v139 — 가계부 모달 포커스 트랩(Tab/Shift+Tab 이 시트 밖 배경 HUD 로 새지 않게)
+  document.addEventListener('keydown', e=>{ if(e.key === 'Tab' && baseSheetOpen()){ sheetFocusTrap(e); return; } });   // ♿ v140 — #sheet 공용 모달 포커스 트랩(전 시트 · Tab/Shift+Tab 이 시트 밖 배경 HUD 로 새지 않게)
   document.addEventListener('keydown', e=>{ if(e.key === 'Escape'){
     const jhw = $('jrHistWrap'); if(jhw && !jhw.classList.contains('hidden')){ closeJrHistSheet(); return; }   // ⏳ v71 전체 상환 내역 시트 Esc 닫기
     if(moveSheetOpen()){ closeMoveSheet(); return; }
     if(menuSheetOpen()){ closeMenuSheet(); return; }
     const pw = $('privacyWrap'); if(pw && !pw.classList.contains('hidden')){ closePrivacyModal(); return; }
     if(baseSheetOpen() && G.sheetId === 'weeklyRank'){ closeSheet(); return; }   // 🏆 v83 주간 랭킹 시트 Esc 1회 닫기 (v75 Esc 통일과 동일 접근성)
-    if(baseSheetOpen() && G.sheetId === 'ledger'){ closeSheet(); return; }   // ♿ v139 — 가계부 시트 Esc 닫기(닫힘 시 포커스 복원)
+    if(baseSheetOpen()){ closeSheet(); return; }   // ♿ v140 — #sheet 공용 Esc 닫기(가계부 한정 v139 → 전 시트 · 닫힘 시 포커스 복원 · weeklyRank 위 줄과 중복 무해)
   } });
   if($('bQuest')) $('bQuest').addEventListener('click', ()=>{ SR.Audio.unlock(); closeMenuSheet(); openQuests(); });
   $('bSound').addEventListener('click', ()=>{
@@ -12918,7 +12918,8 @@ function boot(){
     refreshLedgerKpi:refreshLedgerKpi, ledgerKpiInfo:ledgerKpiInfo, ledgerDeltaInfo:ledgerDeltaInfo, ledgerSafeInfo:ledgerSafeInfo,   // 🔄 v104 — 실시간 KPI 갱신·단일 계산 헬퍼 QA 훅
     refreshLedgerUpkeep:refreshLedgerUpkeep, ledgerPrepaidInfo:ledgerPrepaidInfo, ledgerPrepaidHtml:ledgerPrepaidHtml, ledgerNwPartsText:ledgerNwPartsText, ledgerMsInfo:ledgerMsInfo,   // ⛽🔧 v107 — 주유·정비 in-place 갱신·선불/순자산 헬퍼 QA 훅
     refreshLedgerDetail:refreshLedgerDetail, ledgerSheetHtml:ledgerSheetHtml, ledgerNodeKey:ledgerNodeKey,   // 🧾 v108 — 영수증 상세 in-place 동기화·단일 빌더·키 QA 훅
-    ledgerFocusables:ledgerFocusables, ledgerFocusIn:ledgerFocusIn, ledgerFocusTrap:ledgerFocusTrap, ledgerFocusRestore:ledgerFocusRestore, ledgerReturnFocus:()=>ledgerReturnFocus,   // ♿ v139 — 가계부 모달 포커스 진입/트랩/복원 헬퍼 QA 훅
+    sheetFocusables:sheetFocusables, sheetFocusIn:sheetFocusIn, sheetFocusTrap:sheetFocusTrap, sheetFocusRestore:sheetFocusRestore, sheetReturnFocus:()=>sheetReturnFocus,   // ♿ v140 — #sheet 공용 포커스 진입/트랩/복원 헬퍼 QA 훅
+    ledgerFocusables:sheetFocusables, ledgerFocusIn:sheetFocusIn, ledgerFocusTrap:sheetFocusTrap, ledgerFocusRestore:sheetFocusRestore, ledgerReturnFocus:()=>sheetReturnFocus,   // ♿ v139 이름 호환 별칭
     ledgerBarTitle:ledgerBarTitle,   // 📅 v109 — 최근 7일 막대 title/aria-label 비용 요약 헬퍼 QA 훅
     ledgerBarHpx:ledgerBarHpx,   // 📈 v119 — 막대·일평균 점선 공용 64px 스케일 함수 QA 훅
     ledgerPerDelInfo:ledgerPerDelInfo, ledgerPerDelHtml:ledgerPerDelHtml, ledgerPerDelSubHtml:ledgerPerDelSubHtml, ledgerPerDelSync:ledgerPerDelSync, ledgerWeekPerDelInfo:ledgerWeekPerDelInfo, ledgerBarDotInfo:ledgerBarDotInfo, ledgerCntFmt:ledgerCntFmt, ledgerBarPerAria:ledgerBarPerAria, ledgerPerDelSparkInfo:ledgerPerDelSparkInfo, ledgerPerDelSparkHtml:ledgerPerDelSparkHtml, ledgerPrevWeekPerDelInfo:ledgerPrevWeekPerDelInfo, ledgerPrevWeekPerDelHtml:ledgerPrevWeekPerDelHtml,   // 🛵 v123~v126 · 📈 v131 · 📈 v137 직전 주 대비 증감 헬퍼 QA 훅 — 오늘 건당 실수령·건당 단가·배달 0건 비용(벌금·사고·주유·정비) 경고·주간 건당 평균·막대 도트·주간 건당 실수령 스파크라인 헬퍼 QA 훅
