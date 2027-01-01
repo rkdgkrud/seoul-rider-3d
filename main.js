@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v146';
+const APP_VER = 'v147';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1485,7 +1485,7 @@ function toast(msg, kind, ms, opts){
   el.innerHTML = msg;
   el.setAttribute('data-toast', '1'); el.setAttribute('role', 'status');
   if(opts && opts.keep) el.setAttribute('data-toast-keep', '1');   // 🏆 v92 — 보호 토스트(TOAST_MAX 캡·채팅 FAB 정리에서 우선 유지)
-  el.setAttribute('tabindex', '0');               // ♿ v71 토스트 포커스 가능 — Enter/Space/Escape 로 닫기
+  el.setAttribute('tabindex', '-1');              // ♿ v147 토스트 비버튼 탭 스톱 정리 — 상태 알림(role=status)은 Tab 순서 제외(탭·클릭 닫기 · 프로그램 포커스 Enter/Space/Escape 닫기 = v71 유지)
   /* ⏳ v70 토스트 개별 탭 닫기 — 토스트 본문을 탭하면 즉시 DOM 제거 (#toasts 밴드는 pointer-events:none 유지 · .toast 본문에만 auto) */
   let gone = false;
   const tapClose = (ev)=>{
