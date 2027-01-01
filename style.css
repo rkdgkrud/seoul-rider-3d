@@ -3095,3 +3095,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 /* 📊 v127 — 선택된 막대(.lg-bar-col.active)의 건당 미니 도트 강조(scale 1.4 · 내곽 골드 링 · z-index 3→4 · 순수 CSS 선택자만 · DOM/노드 키 변화 0) + 주간 건당 평균 라벨 표본(N일 · M건) 병기 */
 /* 🎯 v128 — 키보드 :focus-visible 포커스만 있는 막대의 건당 도트도 같은 강조(선택 .active 규칙 선택자 확장 · 순수 CSS만 · 추가 DOM·노드 키 변화 0) */
 .lg-bar-col.active [data-lg-bar-dot], .lg-bar-col:focus-visible [data-lg-bar-dot]{transform:scale(1.4); z-index:4; outline:1px solid #fff3c4; outline-offset:-1px;}
+/* ♿ v140 — #sheet 일반 버튼(.btn)·닫기(.xbtn) 과 복원 대상 ☰ 메뉴(#openMenu) 키보드 :focus-visible 민트 링(어두운 시트 배경의 UA 기본 1px 링 대체 · 기존 막대·토글·점프 규칙 무수정) */
+#sheet .btn:focus-visible, #sheet .xbtn:focus-visible, #openMenu:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
