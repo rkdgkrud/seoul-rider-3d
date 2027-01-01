@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v135';
+const APP_VER = 'v136';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -8696,10 +8696,12 @@ function refreshLedgerUpkeep(){
   const tCol = body.querySelector('.lg-bars .lg-bar-col.is-today[data-bar-today="1"]');
   if(tCol){
     const tRec = {day:G.day, gross:tot.gross, cost:tot.cost, net:tot.net, deliveries:t.deliveries, fuelPaid:tot.fuelPaid, repairPaid:tot.repairPaid, fines:tot.fines, accidentFines:tot.accidentFines};
+    // ♿ v136 — 빌더와 같은 arr(history 최근 6일 + 오늘 tRec)로 SPK 를 다시 만들어 오늘 막대 aria-label 에도 '· 이번 주 최고/최저' 꼬리 유지(live==fresh · 순수 헬퍼라 회계 무변)
+    const tSpk = ledgerPerDelSparkInfo(G.ledger.history.slice(-6).concat([tRec]), ledgerBarSelDay);
     const tBt = ledgerBarTitle(tRec, true), tSel = (ledgerBarSelDay != null && Number(G.day) === ledgerBarSelDay);
     // ♿ v129 — 주유·정비 in-place 패치에서도 같은 '· 건당 ±₩X' 꼬리 유지(빌더와 같은 ledgerBarPerAria(ledgerBarDotInfo(tRec)) 단일 소스 · 0건이면 '')
     // ♿ v130 — 빌더와 같은 tRec 을 넘겨 gross > 0 이면 '(단가 ₩Y)' 까지 유지(live==fresh)
-    const tAl = tBt + ' · ' + (tSel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(ledgerBarDotInfo(tRec, 0, 0, false), tRec);
+    const tAl = tBt + ' · ' + (tSel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(ledgerBarDotInfo(tRec, 0, 0, false), tRec, tSpk);
     if(tCol.getAttribute('title') !== tBt) tCol.setAttribute('title', tBt);
     if(tCol.getAttribute('aria-label') !== tAl) tCol.setAttribute('aria-label', tAl);
     const det = tSel ? body.querySelector('[data-lg-bar-detail]') : null;
@@ -8815,8 +8817,10 @@ function ledgerCntFmt(n){
 /* ♿ v129 — 최근 7일 막대 aria-label 끝 '· 건당 ±₩X' 조각 단일 헬퍼(도트와 같은 ledgerBarDotInfo().per 재사용 · 새 계산 0)
    · deliveries 0(bd.on 없음)이면 '' = v128 aria-label 그대로 · '+' + U.won(p) / '−' + U.won(-p) / '₩0' · 비유한 per 방어 ''
    ♿ v130 — 선택적 2번째 인자 rec(그날 기록)의 gross > 0 이고 deliveries > 0 이면 매출 단가(Math.round(gross ÷ deliveries) ≥ 1원)를 '(단가 ₩Y)' 로 병기(ledgerPerDelInfo·ledgerBarDetailInfo 와 같은 공식·문구)
-   · rec 없음 / gross 0 / 단가 반올림 0원 / deliveries 0 이면 v129 문자열 그대로 */
-function ledgerBarPerAria(bd, rec){
+   · rec 없음 / gross 0 / 단가 반올림 0원 / deliveries 0 이면 v129 문자열 그대로
+   ♿ v136 — 선택적 3번째 인자 spk(스파크라인 SPK · ledgerPerDelSparkInfo 반환 · 단일 소스)의 유효 도트 값 기준: 그날 per === spk.max ' · 이번 주 최고' / === spk.min ' · 이번 주 최저'
+   · spk.show && !spk.flat 일 때만(단독 1일·flat 없음) · 중간값·0건(bd.on 없음)·arr 밖 날 → 덧붙임 없음 · spk 없으면 v135 문자열 그대로(하위호환) · 동점도 같은 값이면 각각 */
+function ledgerBarPerAria(bd, rec, spk){
   if(!bd || !bd.on) return '';
   const p = Number(bd.per);
   if(!isFinite(p)) return '';
@@ -8827,6 +8831,16 @@ function ledgerBarPerAria(bd, rec){
   if(g > 0 && dG > 0){
     const pg = Math.round(g / dG);
     if(pg > 0) s += ' (단가 ' + U.won(pg) + ')';
+  }
+  if(spk && spk.show === true && spk.flat !== true && rec && rec.day != null && Array.isArray(spk.pts)){
+    const dN = Number(rec.day);
+    for(const q of spk.pts){
+      if(q && q.ok && q.day != null && Number(q.day) === dN){
+        if(q.per === spk.max) s += ' · 이번 주 최고';
+        else if(q.per === spk.min) s += ' · 이번 주 최저';
+        break;
+      }
+    }
   }
   return s;
 }
@@ -8883,7 +8897,8 @@ function ledgerCapW(t){
    · 314px 한 줄 예산: ledgerCapW() 로 폭을 재어 완전 표기가 예산(300px)을 넘으면 단계적으로 축약 — '📍 Day D · 건당 ±₩P (N건 · 순 ±₩N)' → '📍 Day D · 건당 ±₩P (N건)' → '📍 Day D · 건당 ±₩P' (잘림 0 · 15자리 극단값도 안전)
    · trendVis = 화면용 컴팩트 추세 1줄 '최근 N일 추세 · ↗ 상승 +₩5,000 (+100%)'(터치에서도 추세 강도가 보이게 · 예산 초과 시 접두 → % → 화살표 순으로 축약) · 반환 키 추가(trendVis, pts[].del, pts[].net)
    📈 v135 — 선택 캡션에 이번 주 최고/최저 위치 배지: 유효 도트 값 기준(flat 이면 없음 · 동점도 같은 값이면 각각 표기) — per === max ' · ★ 최고' / per === min ' · ▼ 최저' · 배지를 붙인 단계부터 먼저 시도(완전+배지 → 건수만+배지 → 건당만+배지 → 배지 없이 건당만 · selExt '' 이면 v134 와 동일)
-   · ariaLabel = 스크린리더용 차트 요약 '최근 N일 건당 실수령 추이 그래프 · 최고 ±₩X · 최저 ±₩Y'(role=img aria-label · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조) · 반환 키 추가(ariaLabel) */
+   · ariaLabel = 스크린리더용 차트 요약 '최근 N일 건당 실수령 추이 그래프 · 최고 ±₩X · 최저 ±₩Y'(role=img aria-label · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조) · 반환 키 추가(ariaLabel)
+   📈 v136 — 직전 유효 기록일 대비 증감: 선택 도트 앞쪽 가장 가까운 유효 도트(ok · 0건 날 건너뜀) per 와 비교 — prevDiff = pts[selIdx].per − prevOk.per · selPrev = ' · 직전 대비 ' + sgn(prevDiff)(첫 유효일이면 prevDiff null · selPrev '') · 캡션 5단 축약(완전+배지+직전 → 건수만+배지+직전 → 건당만+배지+직전 → 건당만+배지 → 건당만 · selPrev '' 이면 v135 와 동일) · 반환 키 추가(prevDiff, selPrev) */
 function ledgerPerDelSparkInfo(arr, selDay){
   const W = 314, H = 28, PX = 8, PY = 4, IN = H - PY * 2;
   const a = Array.isArray(arr) ? arr : [];
@@ -8898,7 +8913,7 @@ function ledgerPerDelSparkInfo(arr, selDay){
   }
   const on = pts.filter(p => p.ok);
   const show = (on.length >= 2 && n >= 2);
-  if(!show) return {show:false, n:n, w:W, h:H, pts:pts, segs:[], zero:false, zeroY:H / 2, min:0, max:0, flat:false, title:'', trend:'flat', trendColor:'#ffeec2', trendArrow:'', trendDiff:0, trendPct:null, trendPctText:'', trendText:'', trendVis:'', ariaLabel:'', sel:false, selIdx:-1, selCap:''};
+  if(!show) return {show:false, n:n, w:W, h:H, pts:pts, segs:[], zero:false, zeroY:H / 2, min:0, max:0, flat:false, title:'', trend:'flat', trendColor:'#ffeec2', trendArrow:'', trendDiff:0, trendPct:null, trendPctText:'', trendText:'', trendVis:'', ariaLabel:'', sel:false, selIdx:-1, selCap:'', prevDiff:null, selPrev:''};
   let mn = on[0].per, mx = on[0].per;
   for(const p of on){ if(p.per < mn) mn = p.per; if(p.per > mx) mx = p.per; }
   const span = mx - mn, flat = (span === 0), spanOk = isFinite(span) && span > 0;
@@ -8938,15 +8953,25 @@ function ledgerPerDelSparkInfo(arr, selDay){
   // 📈 v135 — 이번 주 최고/최저 위치 배지(유효 도트 값 기준 · flat 이면 없음 · 동점도 같은 값이면 각각 표기): per === max → '★ 최고' · per === min → '▼ 최저'
   let selExt = '';
   if(selIdx >= 0 && !flat){ const e0 = pts[selIdx].per; if(e0 === mx) selExt = ' · ★ 최고'; else if(e0 === mn) selExt = ' · ▼ 최저'; }
+  // 📈 v136 — 직전 유효 기록일 대비 증감: 선택 도트 앞쪽에서 가장 가까운 유효 도트(ok · 0건 날은 건너뜀)의 per 와 비교 · 앞에 유효 도트가 없으면(첫 유효일) null = 증감 없음
+  let selPrev = '', prevDiff = null;
+  if(selIdx >= 0){
+    for(let i = selIdx - 1; i >= 0; i--){ if(pts[i].ok){ prevDiff = pts[selIdx].per - pts[i].per; break; } }
+    if(prevDiff !== null && !isFinite(prevDiff)) prevDiff = null;
+    if(prevDiff !== null) selPrev = ' · 직전 대비 ' + sgn(prevDiff);
+  }
   // 📈 v133 — 선택 도트의 정확 값 캡션(유효 선택 도트 1개일 때만 · 없으면 '' → 캡션 미출력 = 기존 높이 유지)
   // 📈 v134 — 그날 배달 건수·순수익 병기(pts[selIdx].del·net) + 314px 한 줄 예산(ledgerCapW ≤ 300) 안에서 단계적 축약(완전 → 건수만 → 건당만)
   // 📈 v135 — 배지(selExt)를 붙인 단계부터 먼저 시도: 완전+배지 → 건수만+배지 → 건당만+배지 → 배지 없이 건당만(극단값 방어 · selExt '' 이면 v134 와 동일)
+  // 📈 v136 — 직전 대비(selPrev)를 배지와 함께 앞세우고 5단 축약: 완전+배지+직전 → 건수만+배지+직전 → 건당만+배지+직전 → 건당만+배지 → 건당만(selPrev '' 이면 v135 와 동일)
   let selCap = '';
   if(selIdx >= 0){
     const s0 = pts[selIdx];
     const sTag = '📍 Day ' + s0.day + ' · 건당 ' + sgn(s0.per), sCnt = ledgerCntFmt(s0.del) + '건';
-    const sFull = sTag + ' (' + sCnt + ' · 순 ' + sgn(s0.net) + ')' + selExt, sMid = sTag + ' (' + sCnt + ')' + selExt, sTagE = sTag + selExt;
-    selCap = (ledgerCapW(sFull) <= 300) ? sFull : ((ledgerCapW(sMid) <= 300) ? sMid : ((ledgerCapW(sTagE) <= 300) ? sTagE : sTag));
+    const sFull = sTag + ' (' + sCnt + ' · 순 ' + sgn(s0.net) + ')', sMid = sTag + ' (' + sCnt + ')';
+    const cand = [sFull + selExt + selPrev, sMid + selExt + selPrev, sTag + selExt + selPrev, sTag + selExt, sTag];
+    for(let i = 0; i < cand.length; i++){ if(ledgerCapW(cand[i]) <= 300){ selCap = cand[i]; break; } }
+    if(!selCap) selCap = sTag;
   }
   // 📈 v134 — 터치(모바일)에서도 추세 강도가 보이도록 스파크라인 아래 컴팩트 1줄: '최근 N일 추세 · ↗ 상승 +₩X (+N%)' · 폭 예산 초과 시 접두 → % → 화살표 순으로 축약
   let trendVis = '최근 ' + n + '일 추세 · ' + trendText;
@@ -8957,7 +8982,7 @@ function ledgerPerDelSparkInfo(arr, selDay){
   const title = '최근 ' + n + '일 건당 실수령 추이 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn))) + ' · ' + trendText;
   // 📈 v135 — 스크린리더용 차트 요약(role=img aria-label · 화살표 기호 없이 최고·최저만 · 추세 강도는 추세 1줄 div 를 aria-describedby 로 참조해 낭독)
   const ariaLabel = '최근 ' + n + '일 건당 실수령 추이 그래프 · ' + (flat ? ('매일 ' + sgn(mx)) : ('최고 ' + sgn(mx) + ' · 최저 ' + sgn(mn)));
-  return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title, trend:trend, trendColor:trendColor, trendArrow:trendArrow, trendDiff:trendDiff, trendPct:trendPct, trendPctText:trendPctText, trendText:trendText, trendVis:trendVis, ariaLabel:ariaLabel, sel:(selIdx >= 0), selIdx:selIdx, selCap:selCap};
+  return {show:true, n:n, w:W, h:H, pts:pts, segs:segs, zero:zero, zeroY:zeroY, min:mn, max:mx, flat:flat, title:title, trend:trend, trendColor:trendColor, trendArrow:trendArrow, trendDiff:trendDiff, trendPct:trendPct, trendPctText:trendPctText, trendText:trendText, trendVis:trendVis, ariaLabel:ariaLabel, sel:(selIdx >= 0), selIdx:selIdx, selCap:selCap, prevDiff:prevDiff, selPrev:selPrev};
 }
 /* 📈 v131 — 주간 건당 실수령 스파크라인 마크업 빌더(단일 소스 · div[data-lg-wk-spark] > svg · ariaHidden · pointer-events none 비대화형 리프 · CSS 0줄: 인라인 style + SVG 표현 속성)
    · 0원 점선 #cfd6e6(범위에 0 포함 시) · 흑자 민트 #7ef0b5 / 적자 살몬 #ff8a9a / 0원 골드 #ffeec2 도트 · 추세선 polyline(0건 날에서 끊김 · 1점 구간은 도트만)
@@ -9557,7 +9582,8 @@ function ledgerSheetHtml(){
     const bd = ledgerBarDotInfo(d, avgNet, avgPx, showAvg);   // 📍 v126 — deliveries > 0 인 막대만 건당 흑자/적자 미니 도트(0건 미노출 · 라벨·pill 겹침 0)
     // ♿ v129 — deliveries > 0 인 막대 aria-label 끝에 '· 건당 ±₩X' 덧붙임(도트와 같은 bd.per 단일 소스 · 0건이면 ledgerBarPerAria(bd) '' → v128 aria-label 그대로)
     // ♿ v130 — 그날 기록 d 도 넘겨 gross > 0 이면 '(단가 ₩Y)' 병기(선택 요약과 같은 단가 공식)
-    const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(bd, d);
+    // ♿ v136 — 스파크라인 요약 정보도 넘겨 그날이 이번 주 최고/최저면 '· 이번 주 최고'/'· 이번 주 최저' 꼬리(개별 막대 포커스 시 낭독 · flat·단독 1일·중간값·0건 불변)
+    const bl = bt + ' · ' + (sel ? '선택됨 · 다시 누르면 요약 닫기' : '눌러서 그날 정산 요약') + ledgerBarPerAria(bd, d, SPK);
     return '<div class="lg-bar-col' + (n < 0 ? ' neg' : '') + (sel ? ' active' : '') + (isToday ? ' is-today' : '') + '" role="button" tabindex="0" aria-pressed="' + (sel ? 'true' : 'false') + '" data-lg-bar-hit="1"' + (isToday ? ' data-bar-today="1"' : '') + ' data-bar-day="' + d.day + '" title="' + bt + '" aria-label="' + bl + '"><div class="lg-bar' + (n < 0 ? ' neg' : '') + '" style="height:' + hpx + 'px" aria-hidden="true"></div>' + (isToday ? '<span class="lg-bar-today" data-lg-bar-today="1" aria-hidden="true">오늘</span>' : '') + (bd.on ? '<span data-lg-bar-dot="1" data-lg-bar-dot-dir="' + bd.dir + '" aria-hidden="true" style="' + bd.pos + '"></span>' : '') + '</div>';
   }).join('') + (showAvg ? '<div class="lg-bar-avg" data-lg-bar-avg="1" aria-hidden="true" style="' + avgPos + '" title="최근 ' + arr.length + '일 일평균 순수익 ' + wonS(avgNet) + '"></div><span data-lg-avg-lbl="1" aria-hidden="true" style="' + avgLblPos + '">' + avgLblTxt + '</span>' : '') + '</div>';
   h += '<div class="lg-daylbls">' + arr.map((d, di) => '<span class="lg-daylbl' + (di === arr.length - 1 ? ' is-today' : '') + '"' + (di === arr.length - 1 ? ' data-day-today="1"' : '') + '>' + dateOf(d.day) + '</span>').join('') + '</div>';
