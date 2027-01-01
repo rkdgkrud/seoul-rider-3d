@@ -3107,3 +3107,5 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 #bUp:focus-visible, #bDown:focus-visible, #bInterior:focus-visible, #bAction:focus-visible, #bShop:focus-visible, #bRest:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
 /* ♿ v145 — .pill.sm 보조 버튼(🚪 모드 배너 나가기·건너뛰기) 키보드 :focus-visible 민트 링(실내 모드 배너·영화 바의 UA 기본 1px 링 대체 · v140~v144 규칙·기존 .lg-* 규칙 무수정) */
 #bExit:focus-visible, #filmSkip:focus-visible{outline:2px solid #7ef0b5; outline-offset:2px;}
+/* ♿ v146 — 실내 도크 카드(.dcard) 키보드 :focus-visible 민트 링(가로 스크롤 .dock-list 안에서 잘리지 않도록 inset -2px · v140~v145 규칙·기존 .lg-* 규칙 무수정) */
+.dcard:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
