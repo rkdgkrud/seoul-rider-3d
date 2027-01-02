@@ -49,6 +49,21 @@ function centered(c, lines, y, size, color, lh){
    ============================================================ */
 const CLAW_TOP_Y = 98, CLAW_DROP_Y = 322, CLAW_PERFECT = 6, CLAW_EDGE = 14, CLAW_EDGE_P = 0.32;
 function clampN(v, a, b){ return Math.max(a, Math.min(b, v)); }
+/* ⌨️ v153 — 미니게임 4종 키보드 조작 헬퍼(minigames.js 단일 소스 · 사전 프로브 실측: buildControls 버튼이 pointerdown 뿐이라 Enter/Space 무반응)
+   · kbHold: 홀드 버튼(인형뽑기 ◀ ▶ · 라이딩 ⚡ 부스터) — Enter/Space keydown=누름(반복 무시) · keyup/blur=뗌
+   · kbTap: 탭 버튼(집게 내리기 · 🏀 슛!) — Enter/Space keydown=1회 실행(반복 무시) · keyup 기본 click 차단
+   · 키 이벤트는 버튼에서 stopPropagation → main.js window keydown 의 Enter(실내 스팟)·Space/Arrow 가로채기와 겹침 0 · 새 노드/버튼/저장 키 0 */
+const MG_KB_KEYS = ['Enter', ' ', 'Spacebar'];
+function mgKbKey(e){ return MG_KB_KEYS.indexOf(e.key) >= 0; }
+function kbHold(b, on, off){
+  b.addEventListener('keydown', e=>{ if(!mgKbKey(e)) return; e.preventDefault(); e.stopPropagation(); if(e.repeat) return; on(); b.classList.add('pressed'); });
+  const rel = e=>{ if(e.type === 'keyup'){ if(!mgKbKey(e)) return; e.preventDefault(); e.stopPropagation(); } if(off) off(); b.classList.remove('pressed'); };
+  b.addEventListener('keyup', rel); b.addEventListener('blur', rel);
+}
+function kbTap(b, on){
+  b.addEventListener('keydown', e=>{ if(!mgKbKey(e)) return; e.preventDefault(); e.stopPropagation(); if(!e.repeat) on(); });
+  b.addEventListener('keyup', e=>{ if(!mgKbKey(e)) return; e.preventDefault(); e.stopPropagation(); });
+}
 function hexToRgb(hex){
   const h = hex.replace('#',''); const n = parseInt(h.length === 3 ? h.split('').map(c=>c+c).join('') : h, 16);
   return { r:(n>>16)&255, g:(n>>8)&255, b:n&255 };
@@ -88,6 +103,7 @@ function createClaw(){
         const down = e=>{ e.preventDefault(); on(); b.classList.add('pressed'); };
         const up = ()=>{ if(off) off(); b.classList.remove('pressed'); };
         b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+        if(off) kbHold(b, on, off); else kbTap(b, on);   // ⌨️ v153 — 버튼 포커스 후 Enter/Space
         box.appendChild(b); return b; };
       btn('◀ 왼쪽', 'cyan', ()=>{ if(this.st) this.st.dir = -1; API().sfx('motor'); }, ()=>{ if(this.st && this.st.dir < 0) this.st.dir = 0; });
       btn('집게 내리기', 'gold', ()=>this.drop(), null);
@@ -608,8 +624,17 @@ function createShoot(){
       });
     },
     buildControls(box){
-      const b = document.createElement('button'); b.className = 'btn cyan'; b.textContent = '표적을 화면에서 탭!';
+      const b = document.createElement('button'); b.className = 'btn cyan'; b.textContent = '표적을 화면에서 탭! · 방향키 조준 + Enter 발사';
       b.addEventListener('pointerdown', e=>{ e.preventDefault(); }); box.appendChild(b);
+      // ⌨️ v153 — 방향키로 십자선 조준 이동(16px · 반복 허용 · onPointer 와 같은 경계) · Enter/Space 로 발사(연사 쿨다운 fireCd 유지)
+      b.addEventListener('keydown', e=>{
+        const s = this.st; if(!s || s.over) return;
+        const K = e.key; let dx = 0, dy = 0;
+        if(K === 'ArrowLeft') dx = -1; else if(K === 'ArrowRight') dx = 1; else if(K === 'ArrowUp') dy = -1; else if(K === 'ArrowDown') dy = 1;
+        if(dx || dy){ e.preventDefault(); e.stopPropagation(); s.aim.x = clampN(s.aim.x + dx * 16, 16, 344); s.aim.y = clampN(s.aim.y + dy * 16, 82, 392); return; }
+        if(mgKbKey(e)){ e.preventDefault(); e.stopPropagation(); if(!e.repeat) this.onPointer(s.aim.x, s.aim.y, 'down'); }
+      });
+      b.addEventListener('keyup', e=>{ if(mgKbKey(e) || e.key.indexOf('Arrow') === 0){ e.preventDefault(); e.stopPropagation(); } });
     },
     onPointer(x, y, kind){
       const s = this.st; if(!s || s.over) return;
@@ -1144,6 +1169,7 @@ function createBasket(){
     buildControls(box){
       const b = document.createElement('button'); b.className = 'btn buy'; b.textContent = '🏀 슛!';
       b.addEventListener('pointerdown', e=>{ e.preventDefault(); this.shoot(); });
+      kbTap(b, ()=>this.shoot());   // ⌨️ v153 — 버튼 포커스 후 Enter/Space 슛
       box.appendChild(b);
     },
     onPointer(x, y, kind){ if(kind === 'down') this.shoot(); },
@@ -1307,6 +1333,7 @@ function createRide(){
         b.addEventListener('pointerdown', e=>{ e.preventDefault(); down(); b.classList.add('pressed'); });
         const off = ()=>{ if(up) up(); b.classList.remove('pressed'); };
         b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+        if(up) kbHold(b, down, up); else kbTap(b, down);   // ⌨️ v153 — ◀ ▶ 는 탭(1레인) · ⚡ 부스터는 홀드
         box.appendChild(b); return b; };
       mk('◀', 'cyan', ()=>this.steer(-1));
       mk('⚡ 부스터', 'gold', ()=>{ if(this.st){ this.st.boosting = true; if(this.st.boost > 0.05) API().sfx('boost'); } }, ()=>{ if(this.st) this.st.boosting = false; });
