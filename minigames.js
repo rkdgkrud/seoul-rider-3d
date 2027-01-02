@@ -624,7 +624,8 @@ function createShoot(){
       });
     },
     buildControls(box){
-      const b = document.createElement('button'); b.className = 'btn cyan'; b.textContent = '표적을 화면에서 탭! · 방향키 조준 + Enter 발사';
+      const b = document.createElement('button'); b.className = 'btn cyan';
+      b.textContent = (window.matchMedia && window.matchMedia('(hover: hover)').matches) ? '표적을 화면에서 탭! · 방향키 조준 + Enter 발사' : '표적을 화면에서 탭!';   // 🎮 v158 — 터치 기기(hover:none)에서는 키보드 문구 제외(v155 ready 키보드 힌트 span 과 동일 기준)
       b.addEventListener('pointerdown', e=>{ e.preventDefault(); }); box.appendChild(b);
       // ⌨️ v153 — 방향키로 십자선 조준 이동(16px · 반복 허용 · onPointer 와 같은 경계) · Enter/Space 로 발사(연사 쿨다운 fireCd 유지)
       b.addEventListener('keydown', e=>{

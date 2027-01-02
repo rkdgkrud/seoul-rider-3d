@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v157';
+const APP_VER = 'v158';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1549,6 +1549,8 @@ function syncModalInert(){
   const terms = $('chatTerms');
   const termsOn = !!(top && top.id === 'chatWrap' && terms && !terms.classList.contains('hidden'));
   if(terms && terms.parentElement){ for(const sib of terms.parentElement.children){ if(sib !== terms && sib.hasAttribute('inert') !== termsOn){ if(termsOn) sib.setAttribute('inert', ''); else sib.removeAttribute('inert'); } } }
+  const chatBg = $('chatBg');   // ♿ v158 — 약관 모달 위에서 채팅 배경(#chatBg)까지 inert(배경 탭으로 채팅·약관이 함께 닫히던 누수 차단 · 닫힘 시 해제)
+  if(chatBg && chatBg.hasAttribute('inert') !== termsOn){ if(termsOn) chatBg.setAttribute('inert', ''); else chatBg.removeAttribute('inert'); }
 }
 SR.syncModalInert = syncModalInert;   // ♿ v157 — chat.js/minigames.js(IIFE) 에서 호출용
 /* ♿ v140 — #sheet 공용 모달 포커스 관리 단일 소스(v139 가계부 전용 → base 시트 전체로 확대 · #sheet role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1")
