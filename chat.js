@@ -625,7 +625,7 @@ function reportMsg(m){
   lsSet('reports', S.reports);
   renderList(false);
   showReportNotice();
-  flashHint('🚨 신고가 접수됐습니다. 추가 조치가 필요하면 rkdgkrud2@gmail.com 으로 알려 주세요.', 4500);
+  // ♿ v159 — 같은 문구가 #chatHint 와 #chatReportNotice 두 곳에 겹쳐 보이던 중복 힌트 제거(안내 상자 role=status 가 표시·낭독 담당)
   sfx('tap');
 }
 /* 🚨 신고 안내 — 이메일 링크 포함 명확 노출 */

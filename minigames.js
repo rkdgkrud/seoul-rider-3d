@@ -1642,6 +1642,7 @@ function buildReadyControls(){
   mgInfoShown = null;   // 🎮 v154 — ready 지시문은 기존 그대로(다음 play 시작 시 상태줄로 교체)
 }
 
+let mgInputGuardAt = 0;   // 🎮 v159 — play 시작 직후 0.3초 터치 가드(탭스루 방지: 시작 버튼 자리가 play 진입 즉시 캔버스/조작 버튼으로 바뀌어 두 번째 탭이 농구 즉시 슛·라이딩 즉시 차선 변경을 발동하던 문제 · 사전 프로브 실측)
 function startPlay(free){
   if(!free && performance.now() < retryUntil){ API().toast('⏳ 잠깐, 게임 준비 중이에요!', null, 1200); return; }
   clearRetryLock();
@@ -1652,6 +1653,7 @@ function startPlay(free){
   }
   syncCash();
   cur.reset(); cur.phase = 'play'; cur.t = 0; cur.over = false;
+  mgInputGuardAt = performance.now() + 300;   // 🎮 v159 — 시작 직후 0.3초 터치 가드(두 번째 접촉 차단 · 키보드 Enter 조작 무변)
   $('mgResult').classList.add('hidden'); $('mgResult').innerHTML = '';
   clearControls();
   cur.buildControls($('mgControls'));
@@ -1833,13 +1835,16 @@ function close(){
 /* 이벤트 연결 */
 if(cv){
   const toXY = e=>{ const r = cv.getBoundingClientRect(); return {x:(e.clientX - r.left) / r.width * W, y:(e.clientY - r.top) / r.height * H}; };
-  cv.addEventListener('pointerdown', e=>{ if(!cur || cur.phase !== 'play') return; e.preventDefault(); const p = toXY(e); if(cur.onPointer) cur.onPointer(p.x, p.y, 'down'); });
+  cv.addEventListener('pointerdown', e=>{ if(performance.now() < mgInputGuardAt) return; if(!cur || cur.phase !== 'play') return; e.preventDefault(); const p = toXY(e); if(cur.onPointer) cur.onPointer(p.x, p.y, 'down'); });   // 🎮 v159 — 시작 직후 0.3초 캔버스 터치 가드
   cv.addEventListener('pointermove', e=>{ if(!cur || cur.phase !== 'play' || !cur.onPointer) return; const p = toXY(e); cur.onPointer(p.x, p.y, 'move'); });
   cv.addEventListener('pointerup', e=>{ if(!cur || cur.phase !== 'play' || !cur.onPointer) return; const p = toXY(e); cur.onPointer(p.x, p.y, 'up'); });
   cv.addEventListener('pointercancel', e=>{ if(!cur || cur.phase !== 'play' || !cur.onPointer) return; const p = toXY(e); cur.onPointer(p.x, p.y, 'up'); });
 }
 const closeBtn = $('mgClose'); if(closeBtn) closeBtn.addEventListener('click', mgArmOrClose);   // ♿ v151 — play 중 1탭은 2탭 가드(오탭 참가비 몰수 방지)
 const bgBtn = $('mgBg'); if(bgBtn) bgBtn.addEventListener('click', mgArmOrClose);
+/* 🎮 v159 — play 시작 직후 0.3초 #mgControls 캡처 pointerdown 가드(새로 그려진 조작 버튼으로 첫 탭이 관통하는 것 차단 · 포인터만 · 키보드 Enter·v153 kbHold/kbTap 무변) */
+const mgCtlGuard = $('mgControls');
+if(mgCtlGuard) mgCtlGuard.addEventListener('pointerdown', e=>{ if(performance.now() < mgInputGuardAt){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 /* ♿ v150 — 문서 keydown(capture): 오락실 열림 중 Tab 트랩(패널 안 순환 · 바깥 포커스 회수) · Esc 정책(ready·end 닫기 / 진행 중 play 무시) */
 document.addEventListener('keydown', e=>{
   if(!mgWrapVisible()) return;
