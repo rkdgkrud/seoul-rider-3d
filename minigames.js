@@ -1808,6 +1808,7 @@ function open(id){
   syncCash();
   clearRetryLock();
   $('mgWrap').classList.remove('hidden'); $('mgWrap').setAttribute('aria-hidden', 'false');
+  SR.syncModalInert();   // ♿ v157 — 오락실 열림 동안 배경 루트 inert(#mgWrap 최상위)
   document.body.classList.add('mg-open'); mgQuitArmAt = 0;   // ♿ v151 — 오락실 열림 동안 #toasts z-index 68(패널 위 안내 토스트)
   buildReadyControls();
   if(!wasOpen) mgFocusIn();   // ♿ v150 — 첫 열림에서 opener 기억 후 #mgPanel 진입(재열림 시 기억 보존)
@@ -1821,6 +1822,7 @@ function close(){
   if(cur && cur.phase === 'play'){ /* 진행 중 닫기 = 포기(환불 없음) */ }
   cur = null;
   const w = $('mgWrap'); if(w){ w.classList.add('hidden'); w.setAttribute('aria-hidden', 'true'); }
+  SR.syncModalInert();   // ♿ v157 — 닫힘 inert 해제(포커스 복원 전)
   document.body.classList.remove('mg-open'); mgQuitArmAt = 0;   // ♿ v151 — 오락실 닫힘 시 토스트 z-index 원복 · 2탭 가드 초기화
   if(SR.GameAPI) SR.GameAPI.save();
   if(wasOpen) mgFocusRestore();   // ♿ v150 — 닫힘 시 직전 컨트롤(없으면 같은 게임 .dcard → #bExit) 복원
