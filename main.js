@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v159';
+const APP_VER = 'v160';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -10566,6 +10566,7 @@ function completeDelivery(){
       })();
   $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(netPay);
   hudEls.receipt.classList.remove('hidden');
+  { const rr = $('rcRows'); if(rr){ rr.classList.remove('rc-end'); rr.classList.toggle('rc-more', rr.scrollHeight > rr.clientHeight + 1); } }   // 🧾 v160 — 행이 넘쳐 스크롤될 때만 아래 페이드 스크롤 힌트(.rc-more)
   G.receiptTimer = 8;
   rcHover = false; rcTouchPause = false; rcTitleTxt = ''; syncReceiptSec();   // 🧾 v153 — 제목에 남은 초 표시 시작('🧾 배달 완료! · 8초 후 닫힘') · v154 터치 일시정지 초기화
   // 📺 보상형 광고 ①: 영수증 [광고 보고 보상 2배] (배달 1건당 1회)
@@ -11744,6 +11745,8 @@ function setupUI(){
   $('rcClose').addEventListener('click', hideReceipt);
   if($('rcAdDouble')) $('rcAdDouble').addEventListener('click', claimReceiptAdDouble);
   const rcEl = $('receipt');   // 🧾 v153 — 마우스 호버 중 자동 닫힘 타이머 정지(터치 pointerenter 는 무시)
+  const rcRowsEl = $('rcRows');   // 🧾 v160 — 영수증 행 스크롤이 끝에 닿으면 페이드 힌트(.rc-end) 해제
+  if(rcRowsEl) rcRowsEl.addEventListener('scroll', ()=>{ rcRowsEl.classList.toggle('rc-end', rcRowsEl.scrollHeight > rcRowsEl.clientHeight + 1 && rcRowsEl.scrollTop + rcRowsEl.clientHeight >= rcRowsEl.scrollHeight - 2); });
   if(rcEl){
     rcEl.addEventListener('pointerenter', e=>{ if(e.pointerType === 'mouse') rcHover = true; });
     rcEl.addEventListener('pointerleave', ()=>{ rcHover = false; });
