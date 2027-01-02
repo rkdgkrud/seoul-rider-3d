@@ -3135,3 +3135,6 @@ body.mg-open #toasts{z-index:68;}
 .rc-rows::-webkit-scrollbar{display:none;}
 .rc-rows.rc-more{-webkit-mask-image:linear-gradient(#000 calc(100% - 18px), rgba(0,0,0,0)); mask-image:linear-gradient(#000 calc(100% - 18px), rgba(0,0,0,0));}
 .rc-rows.rc-more.rc-end{-webkit-mask-image:none; mask-image:none;}
+/* ♿ v161 — 채팅 닉네임 편집 입력칸(#chatNickInput) 36→44px(같은 44px 통일 규칙 · 기본 .chat-nickform input height:36px 무수정) · 🧾 v161 최대 영수증 행 스크롤(.rc-rows) 키보드 :focus-visible 민트 링(UA 1px rgb(16,16,16) 대체 · 마스크에 안 잘리게 inset -2px · v140~v160 규칙 무수정) */
+#chatNickInput{height:44px;}
+.rc-rows:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}

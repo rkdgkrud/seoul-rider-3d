@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v160';
+const APP_VER = 'v161';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -10686,7 +10686,8 @@ function setupInput(){
 
   window.addEventListener('keydown', e=>{
     const rng = !!(e.target && e.target.matches && e.target.matches('input[type="range"]'));   // ♿ v141 — 설정 볼륨 슬라이더 포커스 중에는 Arrow/Space 기본 조작(값 변경·input 이벤트)을 가로채지 않는다
-    if(!rng) input.keys[e.code] = true;
+    const rcScr = !!(e.target && e.target.closest && e.target.closest('#rcRows'));   // 🧾 v161 — 최대 영수증 행 스크롤(.rc-rows)에 키보드 포커스가 있으면 Arrow/Space 는 스크롤 기본 동작에 맡긴다(주행 입력·가로채기 제외)
+    if(!rng && !rcScr) input.keys[e.code] = true;
     if(window.SR && SR.MG && SR.MG.isOpen && SR.MG.isOpen()){ if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code) >= 0) e.preventDefault(); return; }
     if(e.code === 'KeyF' && G.mode === 'drive') dismount();
     else if(e.code === 'KeyF' && G.mode === 'foot') mountIfNear();
@@ -10694,7 +10695,7 @@ function setupInput(){
       if(G.mode === 'foot' && G.nearPortal) enterPortal(G.nearPortal);
       else if(G.mode === 'interior' && G.promptSpot) doSpotAction(G.promptSpot);
     }
-    if(!rng && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
+    if(!rng && !rcScr && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', e=>{ input.keys[e.code] = false; });
 }
