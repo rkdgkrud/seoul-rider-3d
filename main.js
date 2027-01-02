@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v155';
+const APP_VER = 'v156';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -7417,6 +7417,7 @@ function claimReceiptAdDouble(){
    · 읽는 중 = 마우스 호버(pointerenter/leave · pointerType==='mouse') 또는 #receipt 안 키보드 포커스(:focus-visible) → 남은 시간 정지(벗어나면 남은 시간부터 재개 · 터치 pointerenter 는 정지 안 함)
    · 제목(.rc-title) 기존 텍스트 노드만 '🧾 배달 완료! · N초 후 닫힘' / '🧾 배달 완료! · ⏸ 읽는 중' — 값이 바뀔 때만 DOM 쓰기(새 노드 0 · 타이머 상수 8초·hideReceipt 경로 무수정) */
 let rcHover = false, rcTouchPause = false, rcTitleTxt = '';
+let rcHintTxt = '';   // 🧾 v156 — #rcHint 표시 문구 캐시(같은 텍스트 노드 인플레이스 · 값 변경 시에만 DOM 쓰기)
 function rcReading(){
   const rc = hudEls.receipt; if(!rc || rc.classList.contains('hidden')) return false;
   if(rcHover || rcTouchPause) return true;
@@ -7428,10 +7429,23 @@ function syncReceiptSec(){
   const rc = hudEls.receipt; if(!rc || rc.classList.contains('hidden')) return;
   const t = rc.querySelector('.rc-title'); if(!t) return;
   const txt = rcTouchPause ? '⏸ 읽는 중 · 카드를 탭하면 재개' : (rcReading() ? '🧾 배달 완료! · ⏸ 읽는 중' : ('🧾 배달 완료! · ' + Math.max(1, Math.ceil(G.receiptTimer)) + '초 후 닫힘'));   // 🧾 v154 — 터치 탭 일시정지는 재개 안내 문구
-  if(txt === rcTitleTxt) return;
-  rcTitleTxt = txt;
-  for(const n of t.childNodes){ if(n.nodeType === 3){ n.nodeValue = txt; return; } }
-  t.textContent = txt;
+  if(txt !== rcTitleTxt){
+    rcTitleTxt = txt;
+    let done = false;
+    for(const n of t.childNodes){ if(n.nodeType === 3){ n.nodeValue = txt; done = true; break; } }
+    if(!done) t.textContent = txt;
+  }
+  // 🧾 v156 — 터치 일시정지 중에는 #rcHint 도 '⏸ 일시정지 · 남은 N초' 로 전환(평소엔 v155 발견성 문구 그대로 · 같은 텍스트 노드 인플레이스)
+  const hint = $('rcHint');
+  if(hint){
+    const htxt = rcTouchPause ? ('⏸ 일시정지 · 남은 ' + Math.max(1, Math.ceil(G.receiptTimer)) + '초') : '👆 카드를 탭하면 일시정지 · 다시 탭하면 재개';
+    if(htxt !== rcHintTxt){
+      rcHintTxt = htxt;
+      let hdone = false;
+      for(const n of hint.childNodes){ if(n.nodeType === 3){ n.nodeValue = htxt; hdone = true; break; } }
+      if(!hdone) hint.textContent = htxt;
+    }
+  }
 }
 function hideReceipt(){
   const wasOpen = !!G.receipt;
