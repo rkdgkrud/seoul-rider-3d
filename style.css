@@ -3125,3 +3125,8 @@ body.mg-open #toasts{z-index:68;}
 /* 🎮 v155 — 미니게임 ready 지시문 키보드 안내: 호버 가능한(키보드) 기기에서만 1줄 표시(터치 기기 ready 높이 무변 · v153 키보드 조작은 포커스 후 Enter/Space) */
 .mg-kbhint{display:none; margin-top:2px; color:#9fe8ff;}
 @media (hover: hover){ .mg-kbhint{display:block;} }
+/* ♿ v159 — 채팅 신고 안내 닫기(.crn-x 24→44px 터치 영역 · 시각 원형 24px 은 ::before 유지) · 차단 바 '모두 해제' 44px 탭 타깃 + .crn-x 키보드 :focus-visible 민트 링(UA 1px rgb(16,16,16) 대체 · v140~v158 규칙 무수정) */
+.chat-report-notice .crn-x{position:relative; width:44px; height:44px; min-width:44px; min-height:44px; margin:-10px -8px -10px 0; background:transparent;}
+.chat-report-notice .crn-x::before{content:''; position:absolute; left:50%; top:50%; width:24px; height:24px; border-radius:50%; background:rgba(255,255,255,.08); transform:translate(-50%,-50%); z-index:-1;}
+#chatPanel .chat-report-notice .crn-x:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
+#chatPanel .chat-blocked button{min-height:44px; padding:0 8px;}
