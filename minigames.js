@@ -1588,6 +1588,40 @@ function clearControls(){
   box.style.display = '';
 }
 function stop(){ if(raf){ cancelAnimationFrame(raf); raf = 0; } }
+/* 🎮 v154 — #mgInfo 를 진행 상태줄로 전환(사전 프로브 실측: ready 지시문이 play·결과 화면에도 그대로 65~97px · 남은 시간/점수 DOM 텍스트 0)
+   · ready = 기존 cur.info 그대로 · play = 1줄 상태줄(남은 초·점수 등 · 값이 바뀔 때만 DOM 쓰기) · end = 비움
+   · 새 노드/버튼/CSS/저장 키 0 · 캔버스 HUD·게임 규칙·보상 무수정 · 인형뽑기 조준줄은 고정 문구라 v151 T3 infoTxt 동일성 유지 */
+let mgInfoShown = null;
+function mgStatusText(c, t){
+  const s = (c && c.st) || {};
+  if(c.id === 'shoot'){
+    const remain = Math.max(0, (s.dur || 14) - t - (s.timeLoss || 0));
+    return '⏱ ' + Math.ceil(remain) + '초 남음 · 🎯 ' + (s.hits || 0) + '/12' + (s.bombsHit ? ' · 💣 -' + s.bombsHit : '');
+  }
+  if(c.id === 'basket'){
+    const remain = Math.max(0, (s.dur || 20) - t);
+    return '⏱ ' + Math.ceil(remain) + '초 남음 · 🏀 ' + (s.score || 0) + '점 · 슛 ' + (s.shots || 0);
+  }
+  if(c.id === 'ride'){
+    const remain = Math.max(0, (s.dur || 30) - t);
+    return '⏱ ' + Math.ceil(remain) + '초 남음 · 🛣 ' + ((s.lane || 0) + 1) + '/3 레인 · 충돌 ' + (s.collisions || 0);
+  }
+  if(c.id === 'claw'){
+    if(s.ph === 'aim') return '◀ ▶ 이동 · [집게 내리기]로 낚기 · 중앙 ±6px 확정!';
+    if(s.hint) return s.hint;
+    return ({down:'⬇️ 집게 내리는 중…', grab:'✊ 집는 중…', up:'⬆️ 끌어올리는 중…', move:'🏆 경품 이동 중…', release:'🎁 경품 받는 중…'})[s.ph] || '⏳ 진행 중…';
+  }
+  return '';
+}
+function syncMgInfo(c, t){
+  const el = $('mgInfo'); if(!el) return;
+  const txt = (c && c.phase === 'play') ? mgStatusText(c, t) : '';
+  if(txt === mgInfoShown) return;
+  mgInfoShown = txt;
+  if(el.children.length){ el.textContent = txt; return; }   // ready 지시문(<b> 포함) → 상태줄 텍스트 1노드로 교체
+  for(const n of el.childNodes){ if(n.nodeType === 3){ n.nodeValue = txt; return; } }   // 이후에는 같은 텍스트 노드 인플레이스
+  el.textContent = txt;
+}
 
 function buildReadyControls(){
   const box = $('mgControls'); box.innerHTML = '';
@@ -1604,6 +1638,7 @@ function buildReadyControls(){
   box.appendChild(closeB);
   const info = $('mgInfo');
   info.innerHTML = cur.info + (can ? '' : '<br><b style="color:#ff9aa8">현금이 부족해요 — 배달을 뛰거나 포인트를 모아 오세요!</b>');
+  mgInfoShown = null;   // 🎮 v154 — ready 지시문은 기존 그대로(다음 play 시작 시 상태줄로 교체)
 }
 
 function startPlay(free){
@@ -1620,6 +1655,7 @@ function startPlay(free){
   clearControls();
   cur.buildControls($('mgControls'));
   mgFocusPanel();   // ♿ v150 — 컨트롤 재생성(포커스 원 노드 제거) 뒤 #mgPanel 로 포커스 회수
+  syncMgInfo(cur, 0);   // 🎮 v154 — play 진입 즉시 #mgInfo 를 상태줄로 전환
   API().sfx('coin');
   lastT = performance.now() / 1000;
 }
@@ -1676,6 +1712,7 @@ function finishGame(){
   closeB.addEventListener('click', close);
   cbox.appendChild(closeB);
   mgFocusPanel();   // ♿ v150 — 결과 화면 컨트롤 재생성 뒤 #mgPanel 로 포커스 회수
+  syncMgInfo(cur, cur.t);   // 🎮 v154 — 결과 화면에서는 상태줄을 비운다(ready 지시문 잔존 0)
 }
 
 function loop(ms){
@@ -1685,6 +1722,7 @@ function loop(ms){
   if(cur.phase === 'play'){
     cur.t += dt;
     cur.update(dt, cur.t);
+    syncMgInfo(cur, cur.t);   // 🎮 v154 — play 중 1줄 상태줄(남은 시간·점수 · 변경 시에만 DOM 쓰기)
   }
   if(ctx){
     ctx.clearRect(0, 0, W, H);

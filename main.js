@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v153';
+const APP_VER = 'v154';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -7416,10 +7416,10 @@ function claimReceiptAdDouble(){
 /* 🧾 v153 — 영수증 8초 자동 닫힘 완화(사전 프로브 실측: 포커스·호버 중에도 타이머 감소 · 타이머 0 자동 닫힘 시 포커스 BODY 낙하 · 제목은 '🧾 배달 완료!' 고정)
    · 읽는 중 = 마우스 호버(pointerenter/leave · pointerType==='mouse') 또는 #receipt 안 키보드 포커스(:focus-visible) → 남은 시간 정지(벗어나면 남은 시간부터 재개 · 터치 pointerenter 는 정지 안 함)
    · 제목(.rc-title) 기존 텍스트 노드만 '🧾 배달 완료! · N초 후 닫힘' / '🧾 배달 완료! · ⏸ 읽는 중' — 값이 바뀔 때만 DOM 쓰기(새 노드 0 · 타이머 상수 8초·hideReceipt 경로 무수정) */
-let rcHover = false, rcTitleTxt = '';
+let rcHover = false, rcTouchPause = false, rcTitleTxt = '';
 function rcReading(){
   const rc = hudEls.receipt; if(!rc || rc.classList.contains('hidden')) return false;
-  if(rcHover) return true;
+  if(rcHover || rcTouchPause) return true;
   const a = document.activeElement;
   if(!a || !rc.contains(a)) return false;
   try { return a.matches(':focus-visible'); } catch(e){ return false; }
@@ -7427,7 +7427,7 @@ function rcReading(){
 function syncReceiptSec(){
   const rc = hudEls.receipt; if(!rc || rc.classList.contains('hidden')) return;
   const t = rc.querySelector('.rc-title'); if(!t) return;
-  const txt = rcReading() ? '🧾 배달 완료! · ⏸ 읽는 중' : ('🧾 배달 완료! · ' + Math.max(1, Math.ceil(G.receiptTimer)) + '초 후 닫힘');
+  const txt = rcTouchPause ? '⏸ 읽는 중 · 카드를 탭하면 재개' : (rcReading() ? '🧾 배달 완료! · ⏸ 읽는 중' : ('🧾 배달 완료! · ' + Math.max(1, Math.ceil(G.receiptTimer)) + '초 후 닫힘'));   // 🧾 v154 — 터치 탭 일시정지는 재개 안내 문구
   if(txt === rcTitleTxt) return;
   rcTitleTxt = txt;
   for(const n of t.childNodes){ if(n.nodeType === 3){ n.nodeValue = txt; return; } }
@@ -7436,7 +7436,7 @@ function syncReceiptSec(){
 function hideReceipt(){
   const wasOpen = !!G.receipt;
   hudEls.receipt.classList.add('hidden'); G.receiptTimer = 0; G.receipt = null;
-  rcHover = false; rcTitleTxt = '';   // 🧾 v153 — 다음 영수증은 남은 초 표시부터 다시 시작
+  rcHover = false; rcTouchPause = false; rcTitleTxt = '';   // 🧾 v153/v154 — 다음 영수증은 남은 초 표시부터 다시 시작
   if(wasOpen) maybeDeliveryInterstitial();
 }
 function maybeDeliveryInterstitial(){
@@ -10519,7 +10519,7 @@ function completeDelivery(){
   $('rcRows').innerHTML = h; $('rcTotal').textContent = U.won(netPay);
   hudEls.receipt.classList.remove('hidden');
   G.receiptTimer = 8;
-  rcHover = false; rcTitleTxt = ''; syncReceiptSec();   // 🧾 v153 — 제목에 남은 초 표시 시작('🧾 배달 완료! · 8초 후 닫힘')
+  rcHover = false; rcTouchPause = false; rcTitleTxt = ''; syncReceiptSec();   // 🧾 v153 — 제목에 남은 초 표시 시작('🧾 배달 완료! · 8초 후 닫힘') · v154 터치 일시정지 초기화
   // 📺 보상형 광고 ①: 영수증 [광고 보고 보상 2배] (배달 1건당 1회)
   G.receipt = {total: total, doubled: false};
   G.receiptAdBusy = false;
@@ -11696,7 +11696,18 @@ function setupUI(){
   $('rcClose').addEventListener('click', hideReceipt);
   if($('rcAdDouble')) $('rcAdDouble').addEventListener('click', claimReceiptAdDouble);
   const rcEl = $('receipt');   // 🧾 v153 — 마우스 호버 중 자동 닫힘 타이머 정지(터치 pointerenter 는 무시)
-  if(rcEl){ rcEl.addEventListener('pointerenter', e=>{ if(e.pointerType === 'mouse') rcHover = true; }); rcEl.addEventListener('pointerleave', ()=>{ rcHover = false; }); }
+  if(rcEl){
+    rcEl.addEventListener('pointerenter', e=>{ if(e.pointerType === 'mouse') rcHover = true; });
+    rcEl.addEventListener('pointerleave', ()=>{ rcHover = false; });
+    // 🧾 v154 — 터치 탭(버튼 제외)으로 읽는 중 정지 ↔ 다시 탭하면 재개 · 마우스 클릭은 v153 호버 그대로
+    rcEl.addEventListener('click', e=>{
+      if(hudEls.receipt.classList.contains('hidden')) return;
+      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if(btn){ if(rcTouchPause){ rcTouchPause = false; syncReceiptSec(); } return; }
+      if(e.pointerType === 'mouse') return;
+      rcTouchPause = !rcTouchPause; syncReceiptSec();
+    });
+  }
   $('sheetClose').addEventListener('click', closeSheet);
   $('sheetBg').addEventListener('click', closeSheet);
   $('filmSkip').addEventListener('click', ()=>{ if(I.film.on) I.skipFilm(); });
@@ -12927,9 +12938,9 @@ function frame(ms){
       $('callTimer').style.transform = 'scaleX(' + clamp(1 - G.call.t / G.call.life, 0, 1) + ')';
       syncCallSec();   // ⏳ v152 — 남은 수락 시간 숫자(1초 단위 변경 시에만 DOM 갱신)
       if(G.call.t >= G.call.life) dismissCall();
-    } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen() && !G.healView){
+    } else if(!G.delivery && G.mode !== 'interior' && !sheetOpen() && !G.healView && !rcTouchPause){   // 🧾 v154 — 영수증 터치 일시정지 중에는 콜 타이머도 멈춤
       G.callTimer -= dt;
-      if(G.callTimer <= 0) makeCall();
+      if(G.callTimer <= 0 && !(G.receipt && G.receiptTimer > 0)) makeCall();   // 🧾 v154 — 영수증이 열려 있으면 닫힌 뒤 새 콜
     }
   }
   const adBusy = !!(SR.Ads && SR.Ads.isBusy && SR.Ads.isBusy());
