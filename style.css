@@ -3118,3 +3118,9 @@ body.fit-open #sheetWrap, body.fit-open #moveWrap, body.fit-open #menuWrap, body
 #chatPanel .cq:focus-visible, #chatPanel .cm-more:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
 /* ♿ v151 — 오락실 오버레이(#mgWrap z-index 66) 위로 안전 안내 토스트(#toasts)가 보이도록 body.mg-open 일 때만 z-index 68(기존 body.* #toasts 승격 패턴 · v140~v150 규칙 무수정) */
 body.mg-open #toasts{z-index:68;}
+/* 🧾 v155 — 영수증 터치 일시정지 발견성: 호버 없는(터치) 기기에서만 제목 아래 1줄 힌트(데스크톱은 v153 호버 정지 그대로 · v140~v154 규칙 무수정) */
+.rc-hint{display:none; font-size:10.5px; line-height:1.25; text-align:center; color:rgba(232,238,255,.74); margin:-4px 0 8px; letter-spacing:-.01em; white-space:nowrap;}
+@media (hover: none){ .rc-hint{display:block;} }
+/* 🎮 v155 — 미니게임 ready 지시문 키보드 안내: 호버 가능한(키보드) 기기에서만 1줄 표시(터치 기기 ready 높이 무변 · v153 키보드 조작은 포커스 후 Enter/Space) */
+.mg-kbhint{display:none; margin-top:2px; color:#9fe8ff;}
+@media (hover: hover){ .mg-kbhint{display:block;} }
