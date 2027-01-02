@@ -3130,3 +3130,8 @@ body.mg-open #toasts{z-index:68;}
 .chat-report-notice .crn-x::before{content:''; position:absolute; left:50%; top:50%; width:24px; height:24px; border-radius:50%; background:rgba(255,255,255,.08); transform:translate(-50%,-50%); z-index:-1;}
 #chatPanel .chat-report-notice .crn-x:focus-visible{outline:2px solid #7ef0b5; outline-offset:-2px;}
 #chatPanel .chat-blocked button{min-height:44px; padding:0 8px;}
+/* 🧾 v160 — 영수증 행이 많을 때(장거리·초장거리·구역·배달통·폭우·피크·케이크·안전운전 보너스 등 후반 13행+) 상단 HUD·구역 배지까지 올라가 겹치거나 화면 밖으로 잘리던 것 방지: 행 영역(.rc-rows)만 상단 HUD(safe-t+110) 아래에서 멈추고 스크롤(합계·버튼 고정 · 기본 영수증 레이아웃 무변 · v140~v159 규칙 무수정) */
+.rc-rows{max-height:calc(100vh - var(--safe-t) - var(--safe-b) - 566px); max-height:calc(100dvh - var(--safe-t) - var(--safe-b) - 566px); overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scrollbar-width:none;}
+.rc-rows::-webkit-scrollbar{display:none;}
+.rc-rows.rc-more{-webkit-mask-image:linear-gradient(#000 calc(100% - 18px), rgba(0,0,0,0)); mask-image:linear-gradient(#000 calc(100% - 18px), rgba(0,0,0,0));}
+.rc-rows.rc-more.rc-end{-webkit-mask-image:none; mask-image:none;}
