@@ -571,7 +571,7 @@ function openChat(){
   w.classList.remove('hidden'); w.setAttribute('aria-hidden', 'false');
   SR.syncModalInert();   // ♿ v157 — 채팅 열림 동안 배경 루트 inert(#chatWrap 최상위 · #toasts 유지)
   $('chatFab').classList.add('hidden');
-  closeNickEdit();
+  closeNickEdit(true);   // ♿ v161 — 열기 시에는 포커스 복원 없이(뒤에서 #chatPanel 로 진입)
   const h = $('chatHint'); if(h) h.classList.add('hidden');
   updateHeader();
   renderList(true);
@@ -584,7 +584,7 @@ function openChat(){
 function closeChat(){
   if(!S.open) return;
   S.open = false;
-  closeNickEdit();
+  closeNickEdit(true);   // ♿ v161 — 닫힘 시에는 포커스 복원 없이(뒤에서 chatReturnRestore 가 연 자리로 복원)
   closeTermsModal(); pendingSend = null;
   hideReportNotice();
   const w = $('chatWrap');
@@ -604,11 +604,13 @@ function openNickEdit(){
   inp.value = S.nick;
   try{ inp.focus(); inp.select(); }catch(e){}
 }
-function closeNickEdit(){
+function closeNickEdit(noFocus){
   const f = $('chatNickForm'), btn = $('chatNickBtn');
   if(!f) return;
+  const wasOpen = !f.classList.contains('hidden');   // ♿ v161 — 편집 중이었을 때만 저장·취소·Esc 후 #chatNickBtn 로 포커스 복원(채팅 열기·닫기 호출은 noFocus=true 로 건너뜀)
   f.classList.add('hidden');
   if(btn) btn.classList.remove('hidden');
+  if(wasOpen && noFocus !== true && btn){ try{ btn.focus({preventScroll:true}); }catch(e){} }
 }
 
 /* ---------- 신고 / 차단 ---------- */
