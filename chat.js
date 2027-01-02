@@ -141,12 +141,14 @@ function openTermsModal(pending){
   const wasHidden = m.classList.contains('hidden');
   if(wasHidden){ const a = document.activeElement; termsReturnFocus = (a && a !== document.body && a !== document.documentElement && !m.contains(a)) ? a : null; }   // ♿ v149 — 닫힘 복원 대상(첫 열림만)
   m.classList.remove('hidden'); m.setAttribute('aria-hidden', 'false');
+  SR.syncModalInert();   // ♿ v157 — 약관 모달 위에서 #chatPanel 나머지 형제 inert
   try{ const inp = $('chatInput'); if(inp && document.activeElement === inp) inp.blur(); }catch(e){}
   chatFocus(m);   // ♿ v149 — 약관 모달로 포커스 진입
 }
 function closeTermsModal(restore){
   const m = $('chatTerms'); if(!m || m.classList.contains('hidden')) return;
   m.classList.add('hidden'); m.setAttribute('aria-hidden', 'true');
+  SR.syncModalInert();   // ♿ v157 — 약관 모달 닫힘 inert 해제(복원 전)
   if(restore) termsReturnRestore(); else termsReturnFocus = null;   // ♿ v149 — 사용자 닫기(동의·거부·Esc)만 복원 · closeChat 은 채팅 복원에 맡긴다
 }
 function applyTermsGate(){
@@ -567,6 +569,7 @@ function openChat(){
   hideTicker();
   const w = $('chatWrap');
   w.classList.remove('hidden'); w.setAttribute('aria-hidden', 'false');
+  SR.syncModalInert();   // ♿ v157 — 채팅 열림 동안 배경 루트 inert(#chatWrap 최상위 · #toasts 유지)
   $('chatFab').classList.add('hidden');
   closeNickEdit();
   const h = $('chatHint'); if(h) h.classList.add('hidden');
@@ -586,6 +589,7 @@ function closeChat(){
   hideReportNotice();
   const w = $('chatWrap');
   w.classList.add('hidden'); w.setAttribute('aria-hidden', 'true');
+  SR.syncModalInert();   // ♿ v157 — 닫힘 inert 해제(포커스 복원 전)
   sync();
   chatReturnRestore();   // ♿ v149 — 닫힘 시 연 자리(없으면 #chatFab) 로 포커스 복원
   sfx('tap');

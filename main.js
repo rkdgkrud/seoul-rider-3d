@@ -5,7 +5,7 @@ const SR = window.SR, U = SR.U, D = SR.DATA, W = SR.World, I = SR.I, A = SR.Acto
 const $ = id => document.getElementById(id);
 const clamp = U.clamp;
 /* 📈 v101 — 앱 버전 단일 상수(설정 시트 버전 표기 · data-app-ver 에서 공용 사용) */
-const APP_VER = 'v156';
+const APP_VER = 'v157';
 
 /* ============ 상태 ============ */
 const G = SR.G = {
@@ -1513,6 +1513,7 @@ function openSheet(title, html, sheetId){
   $('sheetTitle').textContent = title;
   $('sheetBody').innerHTML = html;
   $('sheetWrap').classList.remove('hidden');
+  syncModalInert();                             // ♿ v157 — 모달 배경 inert 동기화(최상위 #sheetWrap)
   G.sheetId = sheetId || null;
   $('sheetBody').scrollTop = 0;
   const s = SR.Audio; s.sfx('tap');
@@ -1521,6 +1522,7 @@ function openSheet(title, html, sheetId){
 function closeSheet(){
   const wasOpen = baseSheetOpen();              // ♿ v140 — 열려 있던 시트만 닫힘 복원(전 시트 공용 · G.sheetId 를 비우기 전에)
   $('sheetWrap').classList.add('hidden');
+  syncModalInert();                              // ♿ v157 — 시트 닫힘 inert 해제(위 개인정보 모달이 남아 있으면 그 루트 유지)
   try { closeJrHistSheet(); } catch(e){}   // ⏳ v71 바텀시트가 닫히면 전체 상환 내역 시트도 함께 닫힘
   if(document.body.classList.contains('dt-gemshop')) document.body.classList.remove('dt-gemshop');   // v61 — 소개팅 위에 띄운 메인 다이아 상점 레이어 해제
   if(G.sheetId === 'event') G.event = null;   // 🎭 v19 선택하지 않고 닫은 이벤트는 버린다
@@ -1532,6 +1534,23 @@ function closeSheet(){
   clearTryOn(true);
   if(wasOpen) sheetFocusRestore();               // ♿ v140 — 닫은 뒤 직전 포커스(없으면 ☰ 메뉴) 로 복원(전 시트 공용)
 }
+/* ♿ v157 — 모달 배경 inert 단일 동기화(syncModalInert): 최상위 열린 모달 루트 1개만 남기고 나머지 body 자식 inert(스크린리더·키보드로 배경 HUD 노출 차단 · #toasts 는 유지)
+   · 우선순위(z-index): 개인정보 #privacyWrap(300) → 구상권 내역 #jrHistWrap(240) → 시트 #sheetWrap(60/80) → 오락실 #mgWrap(66) → 이동 #moveWrap → 메뉴 #menuWrap(60) → 채팅 #chatWrap(58)
+   · #chatTerms(채팅 위 이용 규칙 모달)가 떠 있으면 #chatPanel 의 나머지 형제도 inert · 열림/닫힘 경로에서 포커스 복원 전에 동기 호출(겹침 해제 시 자동 복원) · 새 노드/버튼/저장 키 0 · style.css 무수정 */
+const MODAL_INERT_ROOTS = ['privacyWrap', 'jrHistWrap', 'sheetWrap', 'mgWrap', 'moveWrap', 'menuWrap', 'chatWrap'];
+function syncModalInert(){
+  let top = null;
+  for(const id of MODAL_INERT_ROOTS){ const el = $(id); if(el && !el.classList.contains('hidden')){ top = el; break; } }
+  for(const el of document.body.children){
+    if(el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.id === 'toasts') continue;
+    const want = !!top && el !== top;
+    if(el.hasAttribute('inert') !== want){ if(want) el.setAttribute('inert', ''); else el.removeAttribute('inert'); }
+  }
+  const terms = $('chatTerms');
+  const termsOn = !!(top && top.id === 'chatWrap' && terms && !terms.classList.contains('hidden'));
+  if(terms && terms.parentElement){ for(const sib of terms.parentElement.children){ if(sib !== terms && sib.hasAttribute('inert') !== termsOn){ if(termsOn) sib.setAttribute('inert', ''); else sib.removeAttribute('inert'); } } }
+}
+SR.syncModalInert = syncModalInert;   // ♿ v157 — chat.js/minigames.js(IIFE) 에서 호출용
 /* ♿ v140 — #sheet 공용 모달 포커스 관리 단일 소스(v139 가계부 전용 → base 시트 전체로 확대 · #sheet role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1")
    · 열림: 다이얼로그(#sheet)로 포커스 진입(첫 열림에서만 직전 포커스 기억 · preventScroll) · 재렌더(이미 열림) 시엔 기억 보존
    · Tab/Shift+Tab: 시트 안의 보이는 활성 컨트롤(닫기 ✕ → 상단 버튼 → 막대 7 → ‹ › → 주간 토글 → 🏆/📉 점프 → 어제 토글) 안에서만 순환(끝→처음 · 처음→끝) · 시트 밖(배경 HUD)으로 새지 않음
@@ -1609,8 +1628,8 @@ function hudSheetFocusRestore(id){
   try { el.focus({preventScroll:true}); } catch(e){ try { el.focus(); } catch(e2){} }
   return document.activeElement === el;
 }
-function closeMoveSheet(){ const w = $('moveWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was){ const ob = $('openMove'); if(ob) ob.setAttribute('aria-expanded', 'false'); hudSheetFocusRestore('openMove'); } }   // ♿ v143 — opener aria-expanded 동기화
-function closeMenuSheet(){ const w = $('menuWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was){ const ob = $('openMenu'); if(ob) ob.setAttribute('aria-expanded', 'false'); hudSheetFocusRestore('openMenu'); } }   // ♿ v143 — opener aria-expanded 동기화
+function closeMoveSheet(){ const w = $('moveWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was){ syncModalInert(); const ob = $('openMove'); if(ob) ob.setAttribute('aria-expanded', 'false'); hudSheetFocusRestore('openMove'); } }   // ♿ v143 — opener aria-expanded 동기화 · ♿ v157 — 닫힘 inert 해제(포커스 복원 전)
+function closeMenuSheet(){ const w = $('menuWrap'); const was = !!(w && !w.classList.contains('hidden')); if(w) w.classList.add('hidden'); if(was){ syncModalInert(); const ob = $('openMenu'); if(ob) ob.setAttribute('aria-expanded', 'false'); hudSheetFocusRestore('openMenu'); } }   // ♿ v143 — opener aria-expanded 동기화 · ♿ v157 — 닫힘 inert 해제(포커스 복원 전)
 function closeHudSheets(){ closeMoveSheet(); closeMenuSheet(); }
 function openMoveSheet(){
   if(!G.started || G.fading || baseSheetOpen()) return;
@@ -1618,6 +1637,7 @@ function openMoveSheet(){
   const w = $('moveWrap'); if(!w) return;
   SR.Audio.unlock(); SR.Audio.sfx('tap');
   w.classList.remove('hidden');
+  syncModalInert();                               // ♿ v157 — 모달 배경 inert 동기화(최상위 #moveWrap)
   const ob = $('openMove'); if(ob) ob.setAttribute('aria-expanded', 'true');   // ♿ v143 — opener aria-expanded 동기화
   updateMoveSheetState();
   hudSheetFocusIn(w);                             // ♿ v141 — 이동 시트 다이얼로그로 포커스 진입
@@ -1628,6 +1648,7 @@ function openMenuSheet(){
   const w = $('menuWrap'); if(!w) return;
   SR.Audio.unlock(); SR.Audio.sfx('tap');
   w.classList.remove('hidden');
+  syncModalInert();                               // ♿ v157 — 모달 배경 inert 동기화(최상위 #menuWrap)
   const ob = $('openMenu'); if(ob) ob.setAttribute('aria-expanded', 'true');   // ♿ v143 — opener aria-expanded 동기화
   updateMenuSheetState();
   hudSheetFocusIn(w);                             // ♿ v141 — 메뉴 시트 다이얼로그로 포커스 진입
@@ -2043,12 +2064,14 @@ function showDock(){
   const a = I.active; if(!a || !a.dock) return hideDock();
   const dk = a.dock;
   let cards = [];
+  let dockHint = '탭해서 바로 구매';   // ♿ v157 — 도크 종류별 헤더 힌트(#dockHint 고정 문구가 '무료 입어보기'·'미니게임 참여'·'주문'·'관람'·'무료' 도크와 모순)
   const cashNow = ()=>G.cash;
   const outfitLabel = {jacket:'자켓', pants:'팬츠', helmet:'헬멧'};
   if(dk.kind === 'clothes'){
     const items = D.outfits.filter(o=>o.floor===dk.floor);
     const eff = effectiveOutfit();
     $('dockTitle').textContent = '🛍 ' + D.floors[dk.floor].label + ' ' + D.floors[dk.floor].short + ' — 탭하면 무료 입어보기';
+    dockHint = '탭 = 피팅 후 구매';   // ♿ v157
     for(const it of items){
       const fitting = !!(G.tryon && G.tryon.items && G.tryon.items[it.cat] && G.tryon.items[it.cat].id === it.id);
       const using = eff[it.cat].id === it.id && !fitting;
@@ -2060,6 +2083,7 @@ function showDock(){
     }
   } else if(dk.kind === 'toys'){
     $('dockTitle').textContent = '🎮 8F 장난감·오락실 — 탭해서 미니게임 시작';
+    dockHint = '탭 = 미니게임 참여';   // ♿ v157
     const arc = [
       {id:'claw', ic:'🧸', name:'인형뽑기', fx:'1회 ₩10,000 · 스킨/가구', price:10000},
       {id:'shoot', ic:'🎯', name:'사격 게임', fx:'1회 ₩20,000 · 14초 12/12 → ₩100만', price:20000},
@@ -2080,6 +2104,7 @@ function showDock(){
     }
   } else if(dk.kind === 'tuning'){
     $('dockTitle').textContent = '🔧 라이더 튜닝샵 — 업그레이드';
+    dockHint = '탭 = 업그레이드';   // ♿ v157
     const sl = D.scooterLevels[G.scooterLv-1], ns = D.scooterLevels[G.scooterLv];
     cards.push('<button class="dcard' + (ns && G.cash < ns.price ? ' poor' : '') + (ns?'':' using') + '" data-act="upSpeed">'
       + '<div class="dc-top"><span class="ic">⚡</span><span class="nm">스쿠터 속도 Lv.' + sl.lv + (ns ? ' → Lv.' + ns.lv : ' MAX') + '</span></div>'
@@ -2092,6 +2117,7 @@ function showDock(){
       + '<div class="pr">' + (nb ? U.won(nb.price) : 'MAX') + '</div></button>');
   } else if(dk.kind === 'cinema'){
     $('dockTitle').textContent = '🎬 10F 시네마 — 상영 중';
+    dockHint = '탭 = 관람권 구매';   // ♿ v157
     const c = D.cinema;
     cards.push('<button class="dcard' + (G.cash < c.price ? ' poor' : '') + '" style="width:160px" data-act="film">'
       + '<div class="dc-top"><span class="ic">🎟️</span><span class="nm">' + c.title + '<br><small style="opacity:.65;font-weight:600">상영시간 ' + c.dur + '초 · 팝콘+콜라</small></span></div>'
@@ -2099,6 +2125,7 @@ function showDock(){
       + '<div class="pr">' + U.won(c.price) + '</div></button>');
   } else if(dk.kind === 'restaurant'){
     $('dockTitle').textContent = '🍜 명동칼국수 — 메뉴 (탭해서 주문)';
+    dockHint = '탭 = 주문';   // ♿ v157
     for(const it of D.restaurant.menu){
       cards.push('<button class="dcard' + (G.cash < it.price ? ' poor' : '') + '" data-act="eat" data-id="' + it.id + '">'
         + '<div class="dc-top"><span class="ic">' + it.ic + '</span><span class="nm">' + it.name + '</span></div>'
@@ -2107,7 +2134,9 @@ function showDock(){
     }
   } else {
     const list = D.docks[dk.kind] || [];
-    $('dockTitle').textContent = '🛍 ' + D.floors[a.floor].label + ' ' + D.floors[a.floor].short + ' — 탭해서 구매';
+    const freeDock = (dk.kind === 'observatory');   // ♿ v157 — 13F 전망대는 카드가 '야경 감상 (무료)' 뿐인데 제목이 '탭해서 구매'
+    $('dockTitle').textContent = '🛍 ' + D.floors[a.floor].label + ' ' + D.floors[a.floor].short + (freeDock ? ' — 탭하면 무료 관람' : ' — 탭해서 구매');
+    if(freeDock) dockHint = '무료 감상';   // ♿ v157
     for(const it of list){
       cards.push('<button class="dcard' + (G.cash < it.price ? ' poor' : '') + '" data-act="consume" data-id="' + it.id + '" data-kind="' + dk.kind + '">'
         + '<div class="dc-top"><span class="ic">' + it.ic + '</span><span class="nm">' + it.name + '</span></div>'
@@ -2115,6 +2144,7 @@ function showDock(){
         + '<div class="pr">' + (it.price === 0 ? '무료' : U.won(it.price)) + '</div></button>');
     }
   }
+  $('dockHint').textContent = dockHint;   // ♿ v157 — 도크 종류별 힌트(구매 도크는 기존 '탭해서 바로 구매' 그대로)
   $('dockList').innerHTML = cards.join('');
   $('dock').classList.remove('hidden');
   document.body.classList.add('dock-on'); G.dockOn = true;
@@ -6372,12 +6402,14 @@ function openJrHistSheet(){
   const body = document.getElementById('jrHistBody');
   if(body){ body.innerHTML = jeonseRecoveryHistSheetHtml(); body.scrollTop = 0; }
   w.classList.remove('hidden');
+  syncModalInert();   // ♿ v157 — 구상권 내역 열림(최상위 #jrHistWrap · 아래 시트 inert)
   document.body.classList.add('jr-hist-open');
   try { SR.Audio.sfx('tap'); } catch(e){}
 }
 function closeJrHistSheet(){
   const w = document.getElementById('jrHistWrap');
   if(w) w.classList.add('hidden');
+  if(w) syncModalInert();   // ♿ v157 — 닫힘 inert 해제(아래 시트가 남아 있으면 그 루트로 복원)
   document.body.classList.remove('jr-hist-open');
 }
 /* ⏳ v71 즉시 반환 보증금(퇴거·월세 전환·단계 이동) 잉여 → 기존 구상권 자동 상환 (1회 멱등 키 · 미리보기) */
@@ -12565,6 +12597,7 @@ function openPrivacyModal(anchor){
   if(title) title.textContent = isDelete ? '🗑 데이터 삭제 안내' : '📄 개인정보처리방침';
   if(ext) ext.setAttribute('href', url);
   wrap.classList.remove('hidden'); wrap.setAttribute('aria-hidden', 'false');
+  syncModalInert();   // ♿ v157 — 개인정보 모달 열림(최상위 #privacyWrap · 아래 시트/배경 inert)
   if(frame){
     if(frame.getAttribute('src') !== url){ frame.setAttribute('src', url); }
     else { setTimeout(()=>scrollPrivacyFrame(isDelete ? 'delete' : 'top'), 30); }
@@ -12575,6 +12608,7 @@ function closePrivacyModal(){
   const wrap = $('privacyWrap'); if(!wrap) return;
   const wasOpen = !wrap.classList.contains('hidden');
   wrap.classList.add('hidden'); wrap.setAttribute('aria-hidden', 'true');
+  syncModalInert();   // ♿ v157 — 닫힘 inert 해제(아래 시트/배경 복원 · 포커스 복원 전)
   const frame = $('privacyFrame'); if(frame && frame.getAttribute('src')) frame.setAttribute('src', 'about:blank');
   if(wasOpen) privacyFocusRestore();   // ♿ v150 — 닫힘 시 직전 컨트롤 복원
 }
