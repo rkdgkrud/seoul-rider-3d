@@ -1919,6 +1919,7 @@ body.call-on .buffs{top:calc(var(--safe-t) + 382px);}
 .chat-tab{height:44px;}
 .cq{height:44px;}
 .chat-send{height:44px;}
+#chatInput{height:44px;}   /* 💬 v156 — 채팅 입력칸 42→44px(같은 44px 통일 블록 · v29.1 누락 보정) */
 .chat-nickform .btn{min-height:44px;}
 .chat-terms-bar button{min-height:44px;}
 /* 기존 시트 내부의 작은 보조 버튼들도 엄지 기준 44px로 통일 */
